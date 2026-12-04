@@ -128,6 +128,30 @@ export function TopicSkeleton() {
   );
 }
 
+// Shared by Bookmarks, Revision and Progress: a header card and a list of rows.
+export function ListPageSkeleton() {
+  return (
+    <div className="space-y-[clamp(0.75rem,2vh,1.5rem)] animate-fade-in-up">
+      <div className="rounded-xl border border-border/60 bg-card px-4 sm:px-5 py-[clamp(0.75rem,2vh,1.25rem)] shadow-sm backdrop-blur-md card-glass-line space-y-2">
+        <Skeleton className="h-7 w-32" />
+        <Skeleton className="h-4 w-64" />
+      </div>
+
+      <div className="divide-y rounded-lg border border-border/70 bg-surface shadow-xs backdrop-blur-md">
+        {[...Array(6)].map((_, i) => (
+          <div key={i} className="flex items-center justify-between gap-3 p-3">
+            <div className="space-y-1.5">
+              <Skeleton className="h-4 w-48 sm:w-64" />
+              <Skeleton className="h-3 w-28 sm:w-40" />
+            </div>
+            <Skeleton className="h-5 w-16 rounded" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function PracticeSkeleton() {
   return (
     <div className="space-y-[clamp(0.75rem,2vh,1.5rem)] animate-fade-in-up">

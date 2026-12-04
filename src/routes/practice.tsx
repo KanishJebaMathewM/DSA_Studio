@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ProgressBar } from "@/components/ProgressBar";
@@ -28,7 +28,12 @@ export const Route = createFileRoute("/practice")({
       { property: "og:description", content: "Choose a topic to start practicing." },
     ],
   }),
-  component: PracticePage,
+  // Skeleton until hydration so stored progress never flashes as 0 (#17).
+  component: () => (
+    <ClientOnly fallback={<PracticePending />}>
+      <PracticePage />
+    </ClientOnly>
+  ),
 });
 
 function PracticePage() {

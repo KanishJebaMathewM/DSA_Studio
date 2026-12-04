@@ -1,11 +1,20 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { ClientOnly, createFileRoute } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
+import { ListPageSkeleton } from "@/components/LoadingSkeletons";
 import { ProblemTable, type ProblemTableRow } from "@/components/ProblemTable";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { ALL_PLACEMENTS, PROBLEM_MAP } from "@/data/problems";
 import { useProgress } from "@/lib/progress-store";
 import { useGlobalSearch } from "@/lib/search-context";
+
+function BookmarksPending() {
+  return (
+    <AppShell title="Bookmarks">
+      <ListPageSkeleton />
+    </AppShell>
+  );
+}
 
 export const Route = createFileRoute("/bookmarks")({
   head: () => ({
@@ -16,7 +25,12 @@ export const Route = createFileRoute("/bookmarks")({
       { property: "og:description", content: "Bookmarked DSA problems." },
     ],
   }),
-  component: BookmarksPage,
+  // Skeleton until hydration so stored progress never flashes as empty (#17).
+  component: () => (
+    <ClientOnly fallback={<BookmarksPending />}>
+      <BookmarksPage />
+    </ClientOnly>
+  ),
 });
 
 function BookmarksPage() {

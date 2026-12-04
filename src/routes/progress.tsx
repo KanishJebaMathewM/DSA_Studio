@@ -1,10 +1,19 @@
 import { useMemo } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
+import { ListPageSkeleton } from "@/components/LoadingSkeletons";
 import { ProgressBar } from "@/components/ProgressBar";
 import { PROBLEM_MAP, TOPICS, UNIQUE_PROBLEM_IDS } from "@/data/problems";
 import { useProgress } from "@/lib/progress-store";
 import { useGlobalSearch } from "@/lib/search-context";
+
+function ProgressPending() {
+  return (
+    <AppShell title="Progress">
+      <ListPageSkeleton />
+    </AppShell>
+  );
+}
 
 export const Route = createFileRoute("/progress")({
   head: () => ({
@@ -18,7 +27,12 @@ export const Route = createFileRoute("/progress")({
       { property: "og:description", content: "Detailed DSA practice progress overview." },
     ],
   }),
-  component: ProgressPage,
+  // Skeleton until hydration so stored progress never flashes as 0 (#17).
+  component: () => (
+    <ClientOnly fallback={<ProgressPending />}>
+      <ProgressPage />
+    </ClientOnly>
+  ),
 });
 
 function topicStats(slug: string, progress: ReturnType<typeof useProgress>) {

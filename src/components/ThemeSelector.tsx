@@ -7,8 +7,16 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 
 export function ThemeSelector() {
-  const { mode, preset, isArtworkEnabled, toggle, setPreset, cyclePreset, setIsArtworkEnabled } =
-    useTheme();
+  const {
+    mode,
+    preset,
+    isArtworkEnabled,
+    isPreferenceRestored,
+    toggle,
+    setPreset,
+    cyclePreset,
+    setIsArtworkEnabled,
+  } = useTheme();
   const [isOpen, setIsOpen] = useState(false);
 
   const isDark = mode === "dark";
@@ -45,7 +53,11 @@ export function ThemeSelector() {
         aria-label={isDark ? "Switch to day mode" : "Switch to night mode"}
         title={isDark ? "Switch to day mode" : "Switch to night mode"}
       >
-        {isDark ? (
+        {/* The saved mode is only known in the browser. Until it is restored,
+            keep the slot empty so a dark-mode user never sees the moon flash (#17). */}
+        {!isPreferenceRestored ? (
+          <span aria-hidden="true" className="h-[var(--icon-sm)] w-[var(--icon-sm)]" />
+        ) : isDark ? (
           <Sun className="h-[var(--icon-sm)] w-[var(--icon-sm)]" />
         ) : (
           <Moon className="h-[var(--icon-sm)] w-[var(--icon-sm)]" />

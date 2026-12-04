@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowRight,
   BookOpenCheck,
@@ -45,7 +45,13 @@ export const Route = createFileRoute("/")({
       },
     ],
   }),
-  component: Dashboard,
+  // Progress lives in localStorage, which the server can't read. Show the
+  // skeleton until hydration so the first paint never shows 0 progress (#17).
+  component: () => (
+    <ClientOnly fallback={<DashboardPending />}>
+      <Dashboard />
+    </ClientOnly>
+  ),
 });
 
 function Dashboard() {

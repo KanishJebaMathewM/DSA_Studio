@@ -1,6 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { ClientOnly, createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ListPageSkeleton } from "@/components/LoadingSkeletons";
 import { ProblemTable, type ProblemTableRow } from "@/components/ProblemTable";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,14 @@ import { useProgress } from "@/lib/progress-store";
 import { useGlobalSearch } from "@/lib/search-context";
 import { getVisualizationForProblem } from "@/lib/visualizations/registry";
 
+function RevisionPending() {
+  return (
+    <AppShell title="Revision">
+      <ListPageSkeleton />
+    </AppShell>
+  );
+}
+
 export const Route = createFileRoute("/revision")({
   head: () => ({
     meta: [
@@ -25,7 +34,12 @@ export const Route = createFileRoute("/revision")({
       { property: "og:description", content: "Problems flagged for revision." },
     ],
   }),
-  component: RevisionPage,
+  // Skeleton until hydration so stored progress never flashes as empty (#17).
+  component: () => (
+    <ClientOnly fallback={<RevisionPending />}>
+      <RevisionPage />
+    </ClientOnly>
+  ),
 });
 
 function RevisionPage() {

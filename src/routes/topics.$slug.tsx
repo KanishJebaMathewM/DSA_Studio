@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createFileRoute, notFound, useParams } from "@tanstack/react-router";
+import { ClientOnly, createFileRoute, notFound, useParams } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
 import { LevelAccordion } from "@/components/LevelAccordion";
 import { ProgressBar } from "@/components/ProgressBar";
@@ -48,7 +48,12 @@ export const Route = createFileRoute("/topics/$slug")({
       ],
     };
   },
-  component: TopicPage,
+  // Skeleton until hydration so stored progress never flashes as 0 (#17).
+  component: () => (
+    <ClientOnly fallback={<TopicPending />}>
+      <TopicPage />
+    </ClientOnly>
+  ),
 });
 
 function TopicPage() {
