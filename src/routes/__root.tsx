@@ -19,6 +19,7 @@ import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { PersistentWorkspaceLayout } from "@/components/AppShell";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
+import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/lib/auth/AuthProvider";
 import { getCurrentUser } from "@/lib/auth/auth.functions";
 
@@ -177,6 +178,7 @@ function RootComponent() {
                   <Outlet />
                 </PersistentWorkspaceLayout>
 
+                <Toaster />
                 <Analytics />
                 <SpeedInsights />
               </SidebarProvider>

@@ -4,6 +4,7 @@
 // implementation can replace it later without touching UI code.
 
 import { useSyncExternalStore } from "react";
+import { z } from "zod";
 
 export interface ProgressEntry {
   completed: boolean;
@@ -15,6 +16,22 @@ export interface ProgressEntry {
 }
 
 export type ProgressMap = Record<string, ProgressEntry>;
+
+const progressEntrySchema = z.object({
+  completed: z.boolean(),
+  needsRevision: z.boolean(),
+  bookmarked: z.boolean(),
+  notes: z.string(),
+  completedAt: z.string().nullable(),
+  lastRevisedAt: z.string().nullable(),
+});
+
+export const progressExportSchema = z.object({
+  version: z.literal(1),
+  progress: z.record(z.string(), progressEntrySchema),
+});
+
+export type ProgressExport = z.infer<typeof progressExportSchema>;
 
 const STORAGE_KEY = "dsa-sheet-progress-v1";
 
@@ -219,6 +236,18 @@ export const progressRepo = {
   resetAll(): void {
     pending.clear();
     pendingReset = true;
+    view = null;
+    notify();
+    scheduleCommit();
+  },
+  importProgress(imported: ProgressMap, mode: "merge" | "replace"): void {
+    if (mode === "replace") {
+      pending.clear();
+      pendingReset = true;
+    }
+    // A merge queues only imported entries. commit() applies them to the latest
+    // stored map after the lock is acquired, preserving other tabs' new entries.
+    for (const [id, entry] of Object.entries(imported)) pending.set(id, entry);
     view = null;
     notify();
     scheduleCommit();
