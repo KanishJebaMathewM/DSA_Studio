@@ -6,13 +6,8 @@ import { ProgressBar } from "@/components/ProgressBar";
 import { EmptyState } from "@/components/EmptyState";
 import { TopicVisualizations } from "@/components/visualizations/TopicVisualizations";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { ProblemFilters } from "@/components/ProblemFilters";
+import { matchesProblemFilters, type ProblemFilterValues } from "@/lib/problem-filters";
 import { getTopic, PROBLEM_MAP } from "@/data/problems";
 import { useProgress } from "@/lib/progress-store";
 import { useGlobalSearch } from "@/lib/search-context";
@@ -56,9 +51,8 @@ function TopicPage() {
   const progress = useProgress();
   const { query, setQuery } = useGlobalSearch();
 
-  const [difficulty, setDifficulty] = useState<string>("all");
-  const [status, setStatus] = useState<string>("all");
-  const [platform, setPlatform] = useState<string>("all");
+  const [filters, setFilters] = useState<ProblemFilterValues>({});
+  const { difficulty, platform, status } = filters;
 
   const allLevels = useMemo(
     () => topic.levels ?? topic.parts?.flatMap((p) => p.levels) ?? [],
@@ -91,8 +85,7 @@ function TopicPage() {
     };
   }, [allLevels, progress]);
 
-  const filtersActive =
-    query.trim() !== "" || difficulty !== "all" || status !== "all" || platform !== "all";
+  const filtersActive = Boolean(query.trim() || difficulty || status || platform);
 
   const filteredLevels = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -108,19 +101,12 @@ function TopicPage() {
             !topic.name.toLowerCase().includes(q)
           )
             return false;
-          if (difficulty !== "all" && pr.difficulty !== difficulty) return false;
-          if (platform !== "all" && pr.platform !== platform) return false;
-          const e = progress[pr.id];
-          if (status === "solved" && !e?.completed) return false;
-          if (status === "unsolved" && e?.completed) return false;
-          if (status === "revision" && !e?.needsRevision) return false;
-          if (status === "bookmarked" && !e?.bookmarked) return false;
-          return true;
+          return matchesProblemFilters(pr, progress[pr.id], filters);
         });
         return { ...lvl, problems };
       })
       .filter((lvl) => lvl.problems.length > 0);
-  }, [allLevels, query, difficulty, status, platform, progress, topic.name]);
+  }, [allLevels, query, filters, progress, topic.name]);
 
   const filterKey = `${query}|${difficulty}|${status}|${platform}`;
   const prevFilterKeyRef = useRef(filterKey);
@@ -148,9 +134,7 @@ function TopicPage() {
   }, [filtersActive, filteredLevels, openLevelId, filterKey]);
 
   const clear = () => {
-    setDifficulty("all");
-    setStatus("all");
-    setPlatform("all");
+    setFilters({});
     setQuery("");
   };
 
@@ -162,7 +146,9 @@ function TopicPage() {
             <h2 className="text-fluid-2xl font-bold tracking-tight text-foreground break-words">
               {topic.name}
             </h2>
-            <p className="mt-1 max-w-2xl text-fluid-sm text-muted-foreground">{topic.description}</p>
+            <p className="mt-1 max-w-2xl text-fluid-sm text-muted-foreground">
+              {topic.description}
+            </p>
             <div className="mt-[clamp(0.5rem,1.4vh,1rem)] flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
               <ProgressBar value={pct} className="w-full sm:max-w-[clamp(20rem,28vw,32rem)]" />
               <div className="text-fluid-xs font-medium text-muted-foreground shrink-0">
@@ -178,40 +164,9 @@ function TopicPage() {
 
       {/* Filters */}
       <div className="mb-[clamp(0.5rem,1.5vh,1rem)] flex flex-wrap items-center gap-2">
-        <FilterSelect
-          value={difficulty}
-          onChange={setDifficulty}
-          placeholder="Difficulty"
-          options={[
-            { v: "all", l: "All difficulties" },
-            { v: "Easy", l: "Easy" },
-            { v: "Medium", l: "Medium" },
-            { v: "Hard", l: "Hard" },
-          ]}
-        />
-        <FilterSelect
-          value={platform}
-          onChange={setPlatform}
-          placeholder="Platform"
-          options={[
-            { v: "all", l: "All platforms" },
-            { v: "LeetCode", l: "LeetCode" },
-            { v: "GFG", l: "GFG" },
-            { v: "CSES", l: "CSES" },
-            { v: "AtCoder", l: "AtCoder" },
-          ]}
-        />
-        <FilterSelect
-          value={status}
-          onChange={setStatus}
-          placeholder="Status"
-          options={[
-            { v: "all", l: "All status" },
-            { v: "solved", l: "Solved" },
-            { v: "unsolved", l: "Unsolved" },
-            { v: "revision", l: "Needs Revision" },
-            { v: "bookmarked", l: "Bookmarked" },
-          ]}
+        <ProblemFilters
+          filters={filters}
+          onChange={(update) => setFilters((previous) => ({ ...previous, ...update }))}
         />
         {filtersActive && (
           <Button
@@ -250,32 +205,5 @@ function TopicPage() {
         </div>
       )}
     </AppShell>
-  );
-}
-
-function FilterSelect({
-  value,
-  onChange,
-  placeholder,
-  options,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder: string;
-  options: { v: string; l: string }[];
-}) {
-  return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className="h-[var(--ctrl-md)] w-[calc(50%-0.25rem)] sm:w-[clamp(9.5rem,12vw,13rem)] border-border/70 bg-surface shadow-xs backdrop-blur-md text-fluid-xs">
-        <SelectValue placeholder={placeholder} />
-      </SelectTrigger>
-      <SelectContent className="max-h-[min(15rem,var(--radix-select-content-available-height))] max-w-[calc(100vw-2rem)]">
-        {options.map((o) => (
-          <SelectItem key={o.v} value={o.v}>
-            {o.l}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
   );
 }

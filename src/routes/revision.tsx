@@ -3,6 +3,12 @@ import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { ProblemTable, type ProblemTableRow } from "@/components/ProblemTable";
 import { EmptyState } from "@/components/EmptyState";
+import { ProblemFilters } from "@/components/ProblemFilters";
+import {
+  matchesProblemFilters,
+  validateProblemFilters,
+  type ProblemFilterValues,
+} from "@/lib/problem-filters";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -11,12 +17,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ALL_PLACEMENTS, PROBLEM_MAP } from "@/data/problems";
+import { ALL_PLACEMENTS, PROBLEM_MAP, TOPICS } from "@/data/problems";
 import { useProgress } from "@/lib/progress-store";
 import { useGlobalSearch } from "@/lib/search-context";
 import { getVisualizationForProblem } from "@/lib/visualizations/registry";
 
+function validateRevisionSearch(
+  search: Record<string, unknown>,
+): ProblemFilterValues & { topic?: string } {
+  const filters = validateProblemFilters(search, true);
+  const topic = TOPICS.find(({ slug }) => slug === search.topic)?.slug;
+  return topic ? { ...filters, topic } : filters;
+}
+
 export const Route = createFileRoute("/revision")({
+  validateSearch: validateRevisionSearch,
   head: () => ({
     meta: [
       { title: "Revision — DSA Studio" },
@@ -31,11 +46,16 @@ export const Route = createFileRoute("/revision")({
 function RevisionPage() {
   const progress = useProgress();
   const { query, setQuery } = useGlobalSearch();
-  const [topic, setTopic] = useState("all");
-  const [difficulty, setDifficulty] = useState("all");
+  const filters = Route.useSearch({ select: validateRevisionSearch, structuralSharing: true });
+  const navigate = Route.useNavigate();
+  const topic = filters.topic ?? "all";
+  const updateFilters = (update: ProblemFilterValues & { topic?: string }) =>
+    void navigate({ search: (previous) => ({ ...validateRevisionSearch(previous), ...update }) });
   const [view, setView] = useState("list");
   const q = query.trim().toLowerCase();
-  const filtersActive = q !== "" || topic !== "all" || difficulty !== "all";
+  const filtersActive = Boolean(
+    q || filters.topic || filters.difficulty || filters.platform || filters.status,
+  );
 
   const seenMatching = new Set<string>();
   const seenRevision = new Set<string>();
@@ -52,7 +72,7 @@ function RevisionPage() {
 
     if (seenMatching.has(pl.problemId)) continue;
     if (topic !== "all" && pl.topicSlug !== topic) continue;
-    if (difficulty !== "all" && pr.difficulty !== difficulty) continue;
+    if (!matchesProblemFilters(pr, progress[pr.id], filters)) continue;
     if (q && !pr.title.toLowerCase().includes(q) && !pl.topicName.toLowerCase().includes(q))
       continue;
 
@@ -80,20 +100,8 @@ function RevisionPage() {
     {
       label: "Topic",
       value: topic,
-      onChange: setTopic,
+      onChange: (value: string) => updateFilters({ topic: value === "all" ? undefined : value }),
       options: [["all", "All topics"], ...topics],
-    },
-    {
-      label: "Difficulty",
-      value: difficulty,
-      onChange: setDifficulty,
-      options: [
-        ["all", "All difficulties"],
-        ["Easy", "Easy"],
-        ["Medium", "Medium"],
-        ["Hard", "Hard"],
-        ["Unverified", "Unverified"],
-      ],
     },
     {
       label: "View",
@@ -108,8 +116,7 @@ function RevisionPage() {
 
   const clearFilters = () => {
     setQuery("");
-    setTopic("all");
-    setDifficulty("all");
+    void navigate({ search: {} });
   };
 
   return (
@@ -143,6 +150,7 @@ function RevisionPage() {
             </SelectContent>
           </Select>
         ))}
+        <ProblemFilters filters={filters} onChange={updateFilters} includeUnverified />
         {filtersActive && (
           <Button
             variant="ghost"
@@ -161,7 +169,7 @@ function RevisionPage() {
         filtersActive ? (
           <EmptyState
             title="No revision problems match your filters"
-            description="Try another topic, difficulty or search term."
+            description="Try a different filter or search term."
           />
         ) : (
           <EmptyState
