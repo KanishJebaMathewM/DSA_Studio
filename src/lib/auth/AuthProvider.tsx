@@ -12,6 +12,7 @@ import { useRef } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { resolveSessionState } from "./session-state";
 import { redirectAfterSignOut } from "./navigation";
+import { hasVolatileProgress } from "../progress-store";
 
 interface AuthProviderProps {
   children: ReactNode;
@@ -107,6 +108,22 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
   async function signOut() {
     setError(null);
 
+    // Warn before losing memory-only pending edits.
+
+    if (hasVolatileProgress()) {
+      const confirmed = window.confirm(
+        "Some progress is only stored in memory. Signing out may lose these changes. Sign out anyway?",
+      );
+
+      if (!confirmed) {
+        const message = "Sign-out cancelled. Synchronize your pending progress first.";
+
+        setError(message);
+
+        throw new Error(message);
+      }
+    }
+
     try {
       const supabase = getSupabaseBrowserClient();
 
@@ -119,12 +136,17 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
       }
 
       setUser(null);
+
       setStatus("unauthenticated");
 
-      // Reload a public route and discard private in-memory state.
+      // Preserve the existing logout behavior.
+      // Reload the public route and discard private
+      // in-memory application state.
+
       redirectAfterSignOut();
     } catch (err) {
       setError("Unable to sign out. Please try again.");
+
       throw err;
     }
   }

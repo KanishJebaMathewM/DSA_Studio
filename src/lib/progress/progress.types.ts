@@ -1,0 +1,73 @@
+import type { ProgressEntry } from "../progress-store";
+
+export type ProgressPatch = Partial<ProgressEntry>;
+
+export interface ProgressRow {
+  problem_id: string;
+  completed: boolean;
+  bookmarked: boolean;
+  needs_revision: boolean;
+  notes: string;
+  completed_at: string | null;
+  last_revised_at: string | null;
+}
+
+export interface ProgressRecord {
+  problemId: string;
+  entry: ProgressEntry;
+}
+
+export type DatabaseProgressPatch = Partial<Omit<ProgressRow, "problem_id">>;
+
+export const PROGRESS_COLUMNS =
+  "problem_id,completed,bookmarked,needs_revision,notes,completed_at,last_revised_at";
+
+export function toProgressRecord(row: ProgressRow): ProgressRecord {
+  return {
+    problemId: row.problem_id,
+    entry: {
+      completed: row.completed,
+      bookmarked: row.bookmarked,
+      needsRevision: row.needs_revision,
+      notes: row.notes,
+      completedAt: row.completed_at,
+      lastRevisedAt: row.last_revised_at,
+    },
+  };
+}
+
+export function toDatabasePatch(patch: ProgressPatch): DatabaseProgressPatch {
+  const result: DatabaseProgressPatch = {};
+
+  if (patch.completed !== undefined) {
+    result.completed = patch.completed;
+  }
+
+  if (patch.bookmarked !== undefined) {
+    result.bookmarked = patch.bookmarked;
+  }
+
+  if (patch.needsRevision !== undefined) {
+    result.needs_revision = patch.needsRevision;
+  }
+
+  if (patch.notes !== undefined) {
+    result.notes = patch.notes;
+  }
+
+  if (patch.completedAt !== undefined) {
+    result.completed_at = patch.completedAt;
+  }
+
+  if (patch.lastRevisedAt !== undefined) {
+    result.last_revised_at = patch.lastRevisedAt;
+  }
+
+  return result;
+}
+
+export function assertExpectedUser(verifiedUserId: string, expectedUserId: string): void {
+  if (verifiedUserId !== expectedUserId) {
+    throw new Error("Your authentication session has changed.");
+  }
+}

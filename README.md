@@ -52,7 +52,6 @@ Profile initialization requires the Supabase database schema and RLS policies. S
 - Keep GitHub client secrets and Supabase service-role keys private.
 - Authentication remains optional when Supabase is not configured.
 
-
 # 🚀 DSA Studio — Data Structures & Algorithms Practice Tracker
 
 <div align="center">
@@ -242,6 +241,156 @@ Foundation (Phases 1–8)  ──►  Intermediate (Phases 9–15)  ──►  A
 23. **Graphs — Node-Based**: Adjacency-list graphs built from node references — graph cloning, Disjoint Set Union, weighted shortest paths, and strongly connected components. Complements the grid-focused Graphs track.
 
 ---
+
+## Progress Synchronization
+
+DSA Studio supports cloud-based progress synchronization for authenticated users while preserving the existing localStorage-based experience for guests.
+
+### Features
+
+- Persistent completion status, bookmarks, revision flags and personal notes.
+- Progress synchronization across authenticated browser sessions and devices.
+- Optimistic UI updates with an offline operation queue.
+- Automatic synchronization when connectivity is restored.
+- Account-specific local caching.
+- Idempotent mutation retries to prevent duplicate operations.
+- Row Level Security (RLS) for account-level data isolation.
+
+### Guest and Authenticated Behavior
+
+| Feature                      | Guest              | Authenticated User                   |
+| ---------------------------- | ------------------ | ------------------------------------ |
+| Progress storage             | localStorage       | Supabase PostgreSQL                  |
+| Offline updates              | Supported          | Supported through pending operations |
+| Cross-device synchronization | Not supported      | Supported                            |
+| Account-specific cache       | Not applicable     | Supported                            |
+| Automatic synchronization    | Local browser only | Cloud synchronization                |
+
+Guest progress remains under the original `dsa-sheet-progress-v1` localStorage key. Signing in does not automatically import guest progress into the authenticated account.
+
+### Database Schema
+
+Progress synchronization uses two additional database tables.
+
+#### `user_progress`
+
+Stores progress for each authenticated user and problem.
+
+| Column          | Type        | Description                                 |
+| --------------- | ----------- | ------------------------------------------- |
+| user_id         | UUID        | References the authenticated user           |
+| problem_id      | TEXT        | Unique problem identifier within an account |
+| completed       | BOOLEAN     | Problem completion status                   |
+| bookmarked      | BOOLEAN     | Bookmark status                             |
+| needs_revision  | BOOLEAN     | Revision flag                               |
+| notes           | TEXT        | Personal problem notes                      |
+| completed_at    | TIMESTAMPTZ | Completion timestamp                        |
+| last_revised_at | TIMESTAMPTZ | Last revision timestamp                     |
+| created_at      | TIMESTAMPTZ | Record creation timestamp                   |
+| updated_at      | TIMESTAMPTZ | Last modification timestamp                 |
+
+The composite primary key `(user_id, problem_id)` prevents duplicate progress records for the same problem and account.
+
+#### `user_progress_operations`
+
+Stores operation identifiers and request hashes to support safe mutation retries.
+
+Each operation is identified by `(user_id, operation_id)`. Replaying an already-applied operation does not repeat its database mutation.
+
+### Synchronization Strategy
+
+Authenticated progress changes are first recorded in an account-specific local operation queue and immediately reflected in the UI.
+
+The synchronization engine processes pending operations sequentially and submits authenticated requests to Supabase through server functions.
+
+The database RPC `apply_user_progress_operation` applies field-level updates and records operation identifiers within a transaction.
+
+Successfully processed operations are acknowledged and removed from the pending queue. Failed operations remain available for subsequent retries.
+
+Confirmed cloud progress is cached separately from pending optimistic changes.
+
+Synchronization is triggered by:
+
+- Initial application load.
+- Progress modifications.
+- Network reconnection.
+- Window focus.
+- Browser visibility changes.
+- Periodic refresh while the application is visible.
+
+Web Locks are used where available to coordinate synchronization between browser tabs.
+
+### Security
+
+- Server functions verify the authenticated session before accessing progress records.
+- Row Level Security restricts progress access to the owning account.
+- Expected account identifiers are validated against the authenticated user.
+- Database mutations use validated field-level patches.
+- Anonymous access to authenticated progress tables and the synchronization RPC is restricted.
+- Account switching disposes the previous account's active repository.
+- Guest data is kept separate from authenticated progress data.
+
+### Offline Behavior
+
+Previously confirmed progress is available from the account-specific local cache when the application is running offline.
+
+Pending changes are retained locally and retried when connectivity returns.
+
+If persistent browser storage is unavailable, new operations may be retained temporarily in memory. A warning is displayed because memory-only operations cannot survive a page reload.
+
+### Local Development
+
+Start the local Supabase environment and apply pending migrations:
+
+```bash
+npx supabase@3.5.0 start
+npx supabase@3.5.0 db push --local
+```
+
+Configure the application's Supabase environment variables using the appropriate development project URL and publishable key.
+
+Start the application:
+
+```bash
+npm install
+npm run dev
+```
+
+Use the existing GitHub OAuth setup to test authenticated progress synchronization.
+
+### Testing
+
+Run the progress synchronization regression tests:
+
+```bash
+npx vitest run --config vitest.config.ts progress-
+```
+
+Run database tests and schema validation:
+
+```bash
+npx supabase@3.5.0 test db
+npx supabase@3.5.0 db lint --schema public --level warning --fail-on warning
+```
+
+Run TypeScript verification, application tests and production build:
+
+```bash
+npx tsc --noEmit
+npm run test
+npm run build
+```
+
+### Current Limitations
+
+- Cross-device synchronization uses periodic refresh rather than Supabase Realtime.
+- Memory-only pending operations cannot survive browser restarts.
+- Cross-tab ordering guarantees are weaker in browsers without Web Locks.
+- Account-specific local caching does not provide encrypted local storage.
+- Cached progress does not make the entire application available offline.
+- The operation deduplication ledger currently has no automatic retention policy.
+  For implementation details, see the
+  [Progress Synchronization Architecture](docs/progress-sync.md).
 
 ## 🏛️ Classical Algorithm Coverage
 

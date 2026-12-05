@@ -21,6 +21,7 @@ import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
 import { AuthProvider } from "@/lib/auth/AuthProvider";
 import { getCurrentUser } from "@/lib/auth/auth.functions";
+import { ProgressSyncProvider } from "@/lib/progress/ProgressSyncProvider";
 
 function NotFoundComponent() {
   return (
@@ -161,28 +162,31 @@ function MobileSidebarCloser() {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
   const { user } = Route.useLoaderData();
 
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider initialUser={user}>
-        <ThemeProvider>
-          <SoundscapeProvider>
-            <SearchProvider>
-              <SidebarProvider>
-                <MobileSidebarCloser />
+        <ProgressSyncProvider>
+          <ThemeProvider>
+            <SoundscapeProvider>
+              <SearchProvider>
+                <SidebarProvider>
+                  <MobileSidebarCloser />
 
-                {/* Required: nested routes render here. */}
-                <PersistentWorkspaceLayout>
-                  <Outlet />
-                </PersistentWorkspaceLayout>
+                  <PersistentWorkspaceLayout>
+                    <Outlet />
+                  </PersistentWorkspaceLayout>
 
-                <Analytics />
-                <SpeedInsights />
-              </SidebarProvider>
-            </SearchProvider>
-          </SoundscapeProvider>
-        </ThemeProvider>
+                  <Analytics />
+
+                  <SpeedInsights />
+                </SidebarProvider>
+              </SearchProvider>
+            </SoundscapeProvider>
+          </ThemeProvider>
+        </ProgressSyncProvider>
       </AuthProvider>
     </QueryClientProvider>
   );
