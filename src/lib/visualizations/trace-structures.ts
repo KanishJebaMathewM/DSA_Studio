@@ -509,7 +509,6 @@ export function graphDistances(raw: string) {
   return steps;
 }
 
-
 export function dijkstra(raw: string) {
   const parts = raw.split("|");
 
@@ -517,12 +516,13 @@ export function dijkstra(raw: string) {
     invalid("Use weighted edges like A-B:4, A-C:2 | A.");
   }
 
-  const source = parts[1].trim().toUpperCase();
+  const sourceInput = parts[1].trim();
 
-  if (!/^[A-Z]$/.test(source)) {
+  if (!/^[A-Za-z]$/.test(sourceInput)) {
     invalid("The source must be a single letter from A to Z.");
   }
 
+  const source = sourceInput.toUpperCase();
   const edgeParts = parts[0].split(",");
 
   if (edgeParts.length < 1 || edgeParts.length > 15) {
@@ -534,16 +534,15 @@ export function dijkstra(raw: string) {
   const adjacency = new Map<string, [string, number][]>();
 
   for (const part of edgeParts) {
-    const match = part
-      .trim()
-      .toUpperCase()
-      .match(/^([A-Z])\s*-\s*([A-Z])\s*:\s*(-?\d+)$/);
+    const match = part.trim().match(/^([A-Za-z])\s*-\s*([A-Za-z])\s*:\s*(-?\d+)$/);
 
     if (!match) {
       invalid("Use weighted edges in the form A-B:4.");
     }
 
-    const [, from, to, weightText] = match;
+    const [, fromInput, toInput, weightText] = match;
+    const from = fromInput.toUpperCase();
+    const to = toInput.toUpperCase();
     const weight = Number(weightText);
 
     if (!Number.isSafeInteger(weight)) {
@@ -595,9 +594,7 @@ export function dijkstra(raw: string) {
   const show = (selected?: string, currentEdge?: string) => {
     const activeEdgeIndex = currentEdge
       ? edges.findIndex(
-          ([from, to]) =>
-            currentEdge === `${from}-${to}` ||
-            currentEdge === `${to}-${from}`,
+          ([from, to]) => currentEdge === `${from}-${to}` || currentEdge === `${to}-${from}`,
         )
       : -1;
 
@@ -612,9 +609,7 @@ export function dijkstra(raw: string) {
 
       lane(
         "Tentative distances from " + source,
-        vertices.map((node) =>
-          distances.get(node) === Infinity ? "∞" : distances.get(node)!,
-        ),
+        vertices.map((node) => (distances.get(node) === Infinity ? "∞" : distances.get(node)!)),
         {
           active: selected ? [vertices.indexOf(selected)] : [],
           captions: vertices,
@@ -630,7 +625,7 @@ export function dijkstra(raw: string) {
       "Initialize tentative distances",
       "Set the source to zero. Every other vertex starts at infinity.",
       1,
-      show(source),
+      show(),
       {
         Source: source,
         "Selected vertex": "None",
@@ -655,14 +650,15 @@ export function dijkstra(raw: string) {
     // No more reachable vertices remain.
     if (selected === undefined) break;
 
+    // Settle the selected vertex before relaxing its edges.
     visited.add(selected);
 
     steps.push(
       frame(
-        "Select " + selected,
-        "Choose the unvisited vertex with the smallest tentative distance (" +
+        "Select and settle " + selected,
+        "Choose the unvisited vertex with the smallest finite tentative distance (" +
           minimum +
-          "), not the next vertex in a FIFO queue.",
+          ").",
         2,
         show(selected),
         {
@@ -686,24 +682,18 @@ export function dijkstra(raw: string) {
 
       steps.push(
         frame(
-          updated
-            ? "Relax edge " + selected + "—" + neighbor
-            : "Keep distance to " + neighbor,
-
+          updated ? "Relax edge " + selected + "—" + neighbor : "Keep distance to " + neighbor,
           updated
             ? `The route through ${selected} costs ${minimum} + ${weight} = ${candidate}, improving ${previous === Infinity ? "∞" : previous}.`
             : `The route through ${selected} costs ${candidate}, which does not improve ${previous}.`,
-
           3,
           show(selected, `${selected}-${neighbor}`),
-
           {
             "Selected vertex": selected,
             "Current edge": `${selected}-${neighbor}`,
             "Edge weight": weight,
             Candidate: candidate,
-            "Previous distance":
-              previous === Infinity ? "∞" : previous,
+            "Previous distance": previous === Infinity ? "∞" : previous,
             Updated: updated ? "Yes" : "No",
           },
         ),
@@ -711,19 +701,16 @@ export function dijkstra(raw: string) {
     }
   }
 
-  // Record the final shortest distance to every vertex.
   steps.push(
     frame(
       "Final shortest distances",
       "All reachable vertices are settled. Unreachable vertices remain at infinity.",
-      4,
+      5,
       show(),
       Object.fromEntries(
         vertices.map((node) => [
           "Distance to " + node,
-          distances.get(node) === Infinity
-            ? "∞"
-            : distances.get(node)!,
+          distances.get(node) === Infinity ? "∞" : distances.get(node)!,
         ]),
       ),
     ),
