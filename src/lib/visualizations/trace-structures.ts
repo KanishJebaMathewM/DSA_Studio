@@ -658,7 +658,7 @@ export function dijkstra(raw: string) {
         "Select and settle " + selected,
         "Choose the unvisited vertex with the smallest finite tentative distance (" +
           minimum +
-          ").",
+          ") and settle it before relaxing its edges.",
         2,
         show(selected),
         {

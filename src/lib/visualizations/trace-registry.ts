@@ -421,9 +421,9 @@ export const TRACE_VISUALIZATIONS = [
     hint: "Weighted undirected edges in A-B:4 form, separated by commas | source vertex. Weights must be non-negative.",
     code: [
       "Set source distance to 0 and all other distances to infinity",
-      "Select the unvisited vertex with the smallest tentative distance",
+      "Select the unvisited vertex with the smallest finite tentative distance; stop if none remains, otherwise settle it",
       "For each unvisited neighbor, relax the edge using distance + weight",
-      "Mark the selected vertex settled and repeat; stop when no reachable vertex remains",
+      "Repeat from the selection step",
       "Return shortest distances; unreachable vertices remain at infinity",
     ],
     time: "O(V² + E)",
