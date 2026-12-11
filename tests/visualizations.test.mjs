@@ -145,7 +145,19 @@ test("Sorting steps never mutate earlier snapshots", () => {
     "each recorded step must remain stable for prev/next navigation",
   );
 });
+test("Graph input parser accepts valid edges and rejects malformed input", () => {
+  const valid = parseGraphInput("A-B, B-C");
+  assert.equal(valid.ok, true);
+  assert.deepEqual(valid.input.edges, [
+    ["A", "B"],
+    ["B", "C"],
+  ]);
+  assert.equal(valid.input.start, "A");
 
+  assert.equal(parseGraphInput("").ok, false);
+  assert.equal(parseGraphInput("AB").ok, false);
+  assert.equal(parseGraphInput("A-A").ok, false);
+});
 test("Dijkstra handles weighted shortest paths and edge cases", () => {
   const definition = getVisualization("dijkstra-shortest-path");
   assert.ok(definition, "Dijkstra lesson should be registered");
