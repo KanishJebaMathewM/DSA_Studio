@@ -237,4 +237,35 @@ describe("InteractiveVisualizer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pause execution" }));
     expect(screen.getByRole("button", { name: "Play execution" })).toBeDefined();
   });
+  it("exposes non-color cell states and readable step summaries in array and matrix lessons", () => {
+    const arrayLesson = getVisualization("array-operations")!;
+    const arrayView = render(<InteractiveVisualizer definition={arrayLesson} />);
+    expect(screen.getByRole("status").textContent).toContain("Step 1 of");
+    expect(screen.getByRole("group", { name: /Active cell, value/ })).toBeDefined();
+    arrayView.unmount();
+
+    const matrixLesson = getVisualization("spiral-matrix")!;
+    render(<InteractiveVisualizer definition={matrixLesson} />);
+    fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+    expect(screen.getByRole("group", { name: /Active cell, value/ })).toBeDefined();
+    expect(screen.getByRole("group", { name: /Processed cell, value/ })).toBeDefined();
+    expect(screen.getByRole("status").textContent).toContain("Visit (0, 0)");
+  });
+
+  it("keeps growth-rate chart values readable and labels discarded interval cells", () => {
+    const growthLesson = getVisualization("growth-rates")!;
+    render(<InteractiveVisualizer definition={growthLesson} />);
+    const chart = screen.getByLabelText("Operation counts on a fixed scale");
+    expect(chart.textContent).toContain("Constant");
+    expect(chart.textContent).toContain("Quadratic");
+    expect(screen.getByRole("status").textContent).toContain("Measure the first input");
+    cleanup();
+
+    const intervalLesson = getVisualization("interval-scheduling")!;
+    render(<InteractiveVisualizer definition={intervalLesson} />);
+    const timeline = screen.getByRole<HTMLInputElement>("slider", { name: "Step timeline" });
+    fireEvent.change(timeline, { target: { value: timeline.max } });
+    expect(screen.getByRole("group", { name: /Discarded cell, value/ })).toBeDefined();
+  });
+
 });
