@@ -241,6 +241,7 @@ describe("InteractiveVisualizer", () => {
     const arrayLesson = getVisualization("array-operations")!;
     const arrayView = render(<InteractiveVisualizer definition={arrayLesson} />);
     expect(screen.getByRole("status").textContent).toContain("Step 1 of");
+    fireEvent.click(screen.getByRole("button", { name: "Next step" }));
     expect(screen.getByRole("group", { name: /Active cell, value/ })).toBeDefined();
     arrayView.unmount();
 
