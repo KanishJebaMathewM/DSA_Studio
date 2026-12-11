@@ -247,6 +247,7 @@ describe("InteractiveVisualizer", () => {
     const matrixLesson = getVisualization("spiral-matrix")!;
     render(<InteractiveVisualizer definition={matrixLesson} />);
     fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next step" }));
     expect(screen.getByRole("group", { name: /Active cell, value/ })).toBeDefined();
     expect(screen.getByRole("group", { name: /Processed cell, value/ })).toBeDefined();
     expect(screen.getByRole("status").textContent).toContain("Visit (0, 0)");
