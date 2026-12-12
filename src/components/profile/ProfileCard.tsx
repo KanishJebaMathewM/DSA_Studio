@@ -1,5 +1,15 @@
-import { useState } from "react";
-import { ArrowUpRight, Copy, Rotate3D, Share2, Star, Github } from "lucide-react";
+import { useRef, useState } from "react";
+import {
+  ArrowUpRight,
+  Copy,
+  Rotate3D,
+  Share2,
+  Star,
+  Github,
+  Download,
+  Linkedin,
+  MessageCircle,
+} from "lucide-react";
 import { StudioLogo } from "@/components/StudioLogo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,10 +18,36 @@ import { palettes, platforms, type Card } from "@/lib/studio-card";
 export function ShareCard({ slug }: { slug: string }) {
   const [message, setMessage] = useState("");
   const url = new URL("/u/" + slug, window.location.origin).href;
-  async function share() {
+  const encoded = encodeURIComponent(url);
+  const title = "DSA Studio coding profile";
+  const services = [
+    {
+      name: "LinkedIn",
+      icon: <Linkedin />,
+      href: "https://www.linkedin.com/sharing/share-offsite/?url=" + encoded,
+    },
+    {
+      name: "X",
+      icon: (
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M3 3h5.8L21 21h-5.8z" fill="none" stroke="currentColor" strokeWidth="2" />
+          <path d="m3 21 7.8-9M13.4 11 21 3" stroke="currentColor" strokeWidth="2" />
+        </svg>
+      ),
+      href:
+        "https://twitter.com/intent/tweet?text=" + encodeURIComponent(title) + "&url=" + encoded,
+    },
+    {
+      name: "WhatsApp",
+      icon: <MessageCircle />,
+      href: "https://wa.me/?text=" + encodeURIComponent(title + " " + url),
+    },
+  ];
+  async function share(native: boolean) {
+    setMessage("");
     try {
-      if (navigator.share) {
-        await navigator.share({ title: "DSA Studio profile", url });
+      if (native) {
+        await navigator.share({ title, url });
         return;
       }
       await navigator.clipboard.writeText(url);
@@ -22,28 +58,78 @@ export function ShareCard({ slug }: { slug: string }) {
     }
   }
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Input
-        readOnly
-        value={url}
-        aria-label="Public profile link"
-        className="min-w-32 flex-1 text-xs"
-        onFocus={(e) => e.target.select()}
-      />
-      <Button variant="outline" size="sm" onClick={() => void share()}>
-        {typeof navigator.share === "function" ? <Share2 /> : <Copy />}Share
-      </Button>
+    <section aria-label="Share public profile" className="space-y-3 rounded-xl border bg-card p-3">
+      <h3 className="text-sm font-semibold">Share profile</h3>
+      <div className="flex flex-wrap gap-2">
+        {services.map(({ name, icon, href }) => (
+          <Button key={name} asChild size="sm" variant="outline" className="grow gap-1.5 px-2">
+            <a href={href} target="_blank" rel="noopener noreferrer">
+              {icon}
+              {name}
+            </a>
+          </Button>
+        ))}
+        {typeof navigator.share === "function" && (
+          <Button variant="outline" size="sm" onClick={() => void share(true)}>
+            <Share2 />
+            More
+          </Button>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        <Input
+          readOnly
+          value={url}
+          aria-label="Public profile link"
+          className="min-w-0 flex-1 text-xs"
+          onFocus={(e) => e.target.select()}
+        />
+        <Button variant="secondary" size="sm" onClick={() => void share(false)}>
+          <Copy />
+          Copy link
+        </Button>
+      </div>
       {message && (
-        <span role="status" className="text-xs">
+        <p role="status" className="text-xs">
           {message}
-        </span>
+        </p>
       )}
-    </div>
+    </section>
   );
 }
-
 export function ProfileCard({ card, date }: { card: Card; date?: string }) {
   const [back, flip] = useState(false);
+  const face = useRef<HTMLElement>(null);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState("");
+  async function download() {
+    const node = face.current;
+    if (!node || exporting) return;
+    setExporting(true);
+    setError("");
+    try {
+      const { toPng } = await import("html-to-image");
+      await Promise.all(Array.from(node.querySelectorAll("img"), (img) => img.decode()));
+      const png = await toPng(node, {
+        pixelRatio: Math.min(4, 1280 / node.offsetWidth),
+        skipFonts: true,
+        style: {
+          transform: "none",
+          height: node.offsetHeight + "px",
+          boxShadow: "none",
+          backfaceVisibility: "visible",
+        },
+      });
+      const a = document.createElement("a");
+      a.download = back ? "dsa-studio-progress.png" : "dsa-studio-profile.png";
+      a.href = png;
+      a.click();
+    } catch {
+      setError("Could not save the card image. Please try again.");
+    } finally {
+      setExporting(false);
+    }
+  }
   const [base, end, accent] = palettes[card.palette];
   const { stats } = card;
   const percent = stats.total ? Math.min(100, (100 * stats.solved) / stats.total) : 0;
@@ -58,6 +144,7 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
           {[false, true].map((reverse) => (
             <article
               key={String(reverse)}
+              ref={reverse === back ? face : undefined}
               inert={reverse !== back}
               aria-label={reverse ? "Studio progress" : "Coding profiles"}
               className="relative isolate col-start-1 row-start-1 flex min-h-80 min-w-0 flex-col overflow-hidden rounded-3xl border border-white/20 p-5 text-white shadow-xl sm:p-7"
@@ -65,46 +152,68 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
                 backfaceVisibility: "hidden",
                 transform: reverse ? "rotateY(180deg)" : "rotateY(0deg)",
                 background:
-                  "radial-gradient(ellipse at 100% 0%," +
+                  "radial-gradient(ellipse at 90% -20%," +
                   accent +
-                  "38, transparent 58%),linear-gradient(125deg," +
-                  base +
-                  "," +
+                  "45, transparent 59%),radial-gradient(ellipse at -20% 100%," +
+                  accent +
+                  "23, transparent 49%),linear-gradient(142deg," +
                   end +
+                  ", " +
+                  base +
+                  " 67%, " +
+                  base +
                   ")",
               }}
             >
-              <svg
+              <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-8 -right-14 -z-10 w-72 opacity-30"
-                viewBox="0 0 260 230"
-                fill="none"
-                stroke={accent}
+                className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
               >
-                {Array.from({ length: 16 }, (_, i) => (
-                  <ellipse
-                    key={i}
-                    cx="130"
-                    cy="112"
-                    rx={108 - i * 2}
-                    ry="56"
-                    transform={"rotate(" + (i * 5 - 65) + " 130 112)"}
-                  />
-                ))}
-              </svg>
+                <div
+                  className="absolute inset-0 opacity-20"
+                  style={{
+                    backgroundImage: "radial-gradient(" + accent + " 0.7px, transparent 0.9px)",
+                    backgroundSize: "15px 15px",
+                    maskImage:
+                      "linear-gradient(140deg,black,transparent 44%,transparent 67%,black)",
+                  }}
+                />
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      "linear-gradient(117deg,transparent 20%," +
+                      accent +
+                      "07 20%,transparent 47%,transparent 74%," +
+                      accent +
+                      "0a 74%,transparent)",
+                  }}
+                />
+                <StudioLogo className="absolute top-1/2 left-1/2 h-[95%] w-[78%] -translate-x-1/2 -translate-y-1/2 object-contain opacity-[0.14] brightness-0 invert" />
+              </div>
               <header className="flex items-center justify-between gap-2 text-xs font-bold">
-                <span className="flex items-center gap-2">
-                  <StudioLogo className="size-7 rounded-lg bg-white/95" />
+                <span className="flex items-center gap-2 text-sm tracking-tight">
+                  <StudioLogo className="size-8 rounded-xl bg-white" />
                   DSA Studio
                 </span>
                 <span className="rounded-full border border-white/20 bg-black/25 px-3 py-1 font-mono text-[10px] tracking-widest">
-                  {reverse ? "02 / STUDIO" : "01 / PROFILE"}
+                  {reverse ? "PROGRESS" : "PROFILE"}
                 </span>
               </header>
               {reverse ? (
                 <div className="my-auto space-y-5 py-6">
                   <div>
-                    <p className="truncate text-sm text-white/80">{card.name} · Roadmap progress</p>
+                    <div className="mb-6 flex items-center gap-3">
+                      {card.photo && (
+                        <img
+                          className="size-12 rounded-full object-cover ring-2 ring-white/30"
+                          src={card.photo}
+                          alt=""
+                        />
+                      )}
+                      <h2 className="text-xl font-bold [overflow-wrap:anywhere]">{card.name}</h2>
+                    </div>
+                    <p className="text-sm text-white/80"> Roadmap progress</p>
                     <p className="my-2 text-sm">
                       <strong className="text-4xl tracking-tight" style={{ color: accent }}>
                         {stats.solved}
@@ -139,7 +248,7 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
                   <div className="flex items-center gap-4 py-6">
                     {card.photo ? (
                       <img
-                        className="size-16 shrink-0 rounded-full object-cover ring-2 ring-white/40"
+                        className="size-16 shrink-0 rounded-full border-2 border-white/80 object-cover shadow-lg sm:size-20"
                         alt=""
                         src={card.photo}
                       />
@@ -152,18 +261,18 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
                       </span>
                     )}
                     <div className="min-w-0 [overflow-wrap:anywhere]">
-                      <h2 className="text-2xl font-bold tracking-tight">{card.name}</h2>
+                      <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">{card.name}</h2>
                       <p className="mt-1 text-sm text-white/80">{card.tagline}</p>
                     </div>
                   </div>
-                  <div className="mb-5 space-y-1.5">
+                  <div className="mb-5 divide-y divide-white/10 overflow-hidden rounded-2xl border border-white/15 bg-black/20">
                     {valid.map(({ site, handle, value, stars, followers, peak, difficulty }) => (
                       <a
                         key={site}
                         target="_blank"
                         rel="noopener noreferrer"
                         href={platforms[site][0] + handle}
-                        className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-xs transition-colors hover:bg-white/15"
+                        className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-xs sm:px-4 transition-colors hover:bg-white/15"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1 font-semibold">
@@ -219,7 +328,7 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
                       </a>
                     ))}
                     {!valid.length && (
-                      <p className="border-t border-white/20 pt-4 text-sm text-white/80">
+                      <p className="p-4 text-sm text-white/80">
                         Flip to see my DSA Studio progress.
                       </p>
                     )}
@@ -238,12 +347,21 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
           ))}
         </div>
       </div>
-      <div className="flex items-center justify-center gap-2">
-        <Button size="sm" variant="outline" onClick={() => flip(!back)}>
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <Button disabled={exporting} size="sm" variant="outline" onClick={() => flip(!back)}>
           <Rotate3D />
           {back ? "Show profiles" : "Flip to Studio stats"}
         </Button>
+        <Button size="sm" variant="outline" disabled={exporting} onClick={() => void download()}>
+          <Download />
+          {exporting ? "Saving..." : "Save PNG"}
+        </Button>
       </div>
+      {error && (
+        <p role="alert" className="text-sm">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

@@ -5,10 +5,10 @@ export function secureResponse(request: Request, response: Response) {
   const url = new URL(request.url);
   const headers = new Headers(response.headers);
   const isHtml = headers.get("Content-Type")?.toLowerCase().includes("text/html");
-  const isSharedSheet = url.pathname.startsWith("/s/");
+  const isSharedPage = url.pathname.startsWith("/s/") || url.pathname.startsWith("/u/");
 
   if (
-    isSharedSheet ||
+    isSharedPage ||
     headers.has("Set-Cookie") ||
     request.headers.has("Authorization") ||
     (isHtml && request.headers.has("Cookie"))
@@ -19,7 +19,7 @@ export function secureResponse(request: Request, response: Response) {
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");
   headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-  if (isSharedSheet) {
+  if (isSharedPage) {
     headers.set("Referrer-Policy", "no-referrer");
     headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
   } else if (!headers.has("Referrer-Policy")) {

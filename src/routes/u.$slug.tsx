@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { UserPlus, UserCheck } from "lucide-react";
 import { z } from "zod";
+import { getCardPreview } from "@/lib/card-preview.functions";
 import { useAuth } from "@/hooks/useAuth";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cardSchema } from "@/lib/studio-card";
@@ -9,8 +10,24 @@ import { ProfileCard, ShareCard } from "@/components/profile/ProfileCard";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/u/$slug")({
-  head: () => ({
-    meta: [{ title: "Coding profile | DSA Studio" }, { name: "robots", content: "noindex" }],
+  loader: ({ params }) => getCardPreview({ data: params.slug }),
+  head: ({ loaderData }) => ({
+    meta: [
+      { title: loaderData?.title ?? "Coding profile | DSA Studio" },
+      { name: "robots", content: "noindex" },
+      ...(loaderData
+        ? [
+            { property: "og:title", content: loaderData.title },
+            { property: "og:description", content: loaderData.description },
+            { property: "og:image", content: loaderData.image },
+            { property: "og:type", content: "profile" },
+            { name: "twitter:card", content: "summary" },
+            { name: "twitter:title", content: loaderData.title },
+            { name: "twitter:description", content: loaderData.description },
+            { name: "twitter:image", content: loaderData.image },
+          ]
+        : []),
+    ],
   }),
   component: PublicCard,
 });

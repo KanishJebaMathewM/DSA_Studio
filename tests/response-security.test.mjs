@@ -77,3 +77,12 @@ test("keeps the crawler and privacy policy on unavailable unlisted sheets", () =
   assert.equal(response.headers.get("Referrer-Policy"), "no-referrer");
   assert.equal(response.headers.get("X-Robots-Tag"), "noindex, nofollow, noarchive");
 });
+
+test("published card metadata cannot be cached after a profile is withdrawn", () => {
+  const response = secureResponse(
+    new Request("https://studio.example/u/card"),
+    new Response("profile"),
+  );
+  assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(response.headers.get("Referrer-Policy"), "no-referrer");
+});

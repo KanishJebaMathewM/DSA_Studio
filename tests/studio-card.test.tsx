@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { cardSchema, handleFor, type Card } from "@/lib/studio-card";
 import { importStats } from "@/lib/studio-card.server";
-import { ProfileCard } from "@/components/profile/ProfileCard";
+import { ProfileCard, ShareCard } from "@/components/profile/ProfileCard";
 
 const card: Card = {
   name: "Ada",
@@ -92,4 +92,21 @@ it("maps public stats for the other five sites and renders difficulty totals", a
   expect(await importStats("AtCoder", "ada")).toMatchObject({ value: 1100, peak: 1250 });
   expect((await importStats("HackerRank", "ada")).value).toBe(2);
   expect((await importStats("GeeksforGeeks", "ada")).value).toBe(78);
+});
+
+it("links each sharing service to the published card only", () => {
+  const slug = "dae9a0af-16d4-4c4b-a92c-3eebaf0610a4";
+  const url = new URL("/u/" + slug, window.location.origin).href;
+  render(<ShareCard slug={slug} />);
+  for (const [name, host] of [
+    ["LinkedIn", "www.linkedin.com"],
+    ["X", "twitter.com"],
+    ["WhatsApp", "wa.me"],
+  ]) {
+    const link = screen.getByRole("link", { name }) as HTMLAnchorElement;
+    const target = new URL(link.href);
+    expect(target.hostname).toBe(host);
+    expect(target.searchParams.get(name === "WhatsApp" ? "text" : "url")).toContain(url);
+    expect(link.rel).toContain("noreferrer");
+  }
 });
