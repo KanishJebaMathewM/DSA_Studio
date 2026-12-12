@@ -92,11 +92,11 @@ test("workspace navigation lives in the sidebar and Go Pro stays in the header",
   );
 });
 
-const lightThemeSurfaces = {
-  "clean-slate": "0.962 0.013 77",
-  "cozy-room": "0.956 0.024 80",
-  "greenhouse-studio": "0.957 0.027 87",
-  "mountain-observatory": "0.954 0.022 302",
+const surfaceHues = {
+  "clean-slate": 242,
+  "cozy-room": 13,
+  "greenhouse-studio": 180,
+  "mountain-observatory": 280,
 };
 
 for (const mode of ["light", "dark"]) {
@@ -110,30 +110,15 @@ for (const mode of ["light", "dark"]) {
     const progress = page.locator(".bg-surface").filter({
       has: page.getByText("DSA Progress", { exact: true }),
     });
-    for (const [preset, tint] of Object.entries(lightThemeSurfaces)) {
+    for (const [preset, hue] of Object.entries(surfaceHues)) {
       await page.evaluate((value) => {
         localStorage.setItem("dsa-studio-theme-preset", value);
       }, preset);
       await page.reload();
       await expect(page.locator("html")).toHaveAttribute("data-theme", preset);
-      const light = "oklch(" + tint + (preset === "clean-slate" ? ")" : " / 0.96)");
-      const surface =
-        mode === "light"
-          ? light
-          : await banner.evaluate((header, color) => {
-              const patch = document.createElement("span");
-              patch.hidden = true;
-              patch.style.backgroundColor =
-                "color-mix(in oklab, " +
-                getComputedStyle(header).backgroundColor +
-                " 83%, oklch(" +
-                color +
-                "))";
-              document.body.append(patch);
-              const expected = getComputedStyle(patch).backgroundColor;
-              patch.remove();
-              return expected;
-            }, tint);
+      const tone = mode === "light" ? "0.96 0.014" : "0.285 0.023";
+      const opacity = preset === "clean-slate" ? "" : " / 0.96";
+      const surface = `oklch(${tone} ${hue}${opacity})`;
       await expect(progress).toHaveCSS("background-color", surface);
       await expect(banner).not.toHaveCSS("background-color", surface);
     }
