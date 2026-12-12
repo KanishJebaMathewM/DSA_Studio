@@ -1,11 +1,11 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import type { ProgressMap } from "@/lib/progress-store";
 
 const WEEKS = 52;
-const CELL_SIZE = 13; // px — matches GitHub's heatmap cell
-const CELL_GAP = 3;  // px
-const DAY_LABEL_WIDTH = 28; // px reserved for Mon/Wed/Fri labels
+const CELL_SIZE = 11;
+const CELL_GAP = 3;
+const MONTH_GAP = 10;
 
 function dayKey(date: Date): string {
   const y = date.getFullYear();
@@ -22,18 +22,30 @@ function levelClass(count: number): string {
   return "bg-primary";
 }
 
-const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
 
-interface Cell {
+interface Month {
   key: string;
-  count: number;
-  future: boolean;
-  date: Date;
+  label: string;
+  cells: { key: string; count: number; weekday: number; column: number }[];
 }
 
 export function ActivityHeatmap({ progress }: { progress: ProgressMap }) {
-  const { columns, total, monthLabels } = useMemo(() => {
+  const scroller = useRef<HTMLDivElement>(null);
+  const { months, total } = useMemo(() => {
     const counts = new Map<string, number>();
     for (const entry of Object.values(progress)) {
       if (entry.completed && entry.completedAt) {
@@ -49,119 +61,74 @@ export function ActivityHeatmap({ progress }: { progress: ProgressMap }) {
     const start = new Date(today);
     start.setDate(today.getDate() - today.getDay() - (WEEKS - 1) * 7);
 
-    // Build columns (each column = one week, Sun→Sat)
-    const columns: Cell[][] = [];
+    const months: Month[] = [];
     let total = 0;
-
-    for (let w = 0; w < WEEKS; w++) {
-      const col: Cell[] = [];
-      for (let d = 0; d < 7; d++) {
-        const date = new Date(start);
-        date.setDate(start.getDate() + w * 7 + d);
-        const key = dayKey(date);
-        const count = counts.get(key) ?? 0;
-        const future = date > today;
-        if (!future) total += count;
-        col.push({ key, count, future, date });
+    // Split partial weeks at month boundaries without shifting the weekday rows.
+    for (const date = new Date(start); date <= today; date.setDate(date.getDate() + 1)) {
+      const key = dayKey(date);
+      const monthKey = key.slice(0, 7);
+      let month = months.at(-1);
+      if (!month || month.key !== monthKey) {
+        month = { key: monthKey, label: MONTH_NAMES[date.getMonth()], cells: [] };
+        months.push(month);
       }
-      columns.push(col);
+      const count = counts.get(key) ?? 0;
+      total += count;
+      const weekday = date.getDay();
+      const column =
+        Math.floor((month.cells.length + (month.cells[0]?.weekday ?? weekday)) / 7) + 1;
+      month.cells.push({ key, count, weekday, column });
     }
-
-    // Month labels: show label at the first column where the month changes.
-    // We track which column each month-change occurs at.
-    const monthLabels: { colIndex: number; label: string }[] = [];
-    let lastMonth = -1;
-    for (let w = 0; w < columns.length; w++) {
-      const firstDay = columns[w][0].date;
-      const month = firstDay.getMonth();
-      if (month !== lastMonth) {
-        // Don't show a label in the very last column — it would overflow.
-        if (w < WEEKS - 1) {
-          monthLabels.push({ colIndex: w, label: MONTH_NAMES[month] });
-        }
-        lastMonth = month;
-      }
-    }
-
-    return { columns, total, monthLabels };
+    return { months, total };
   }, [progress]);
 
-  const colStep = CELL_SIZE + CELL_GAP;
-  const gridWidth = WEEKS * colStep - CELL_GAP;
-  const gridHeight = 7 * colStep - CELL_GAP;
+  useEffect(() => {
+    const node = scroller.current;
+    if (node) node.scrollLeft = node.scrollWidth;
+  }, []);
 
+  const grid = { display: "grid", gridTemplateRows: `repeat(7, ${CELL_SIZE}px)`, gap: CELL_GAP };
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
-        <span className="font-semibold text-foreground">{total}</span> problems solved in the last 52 weeks.
+        <span className="font-semibold text-foreground">{total}</span> problems solved in the last
+        52 weeks.
       </p>
-
-      <div className="overflow-x-auto pb-2">
-        <div style={{ paddingLeft: DAY_LABEL_WIDTH }}>
-          {/* Month labels row */}
-          <div
-            className="relative mb-1"
-            style={{ width: gridWidth, height: 16 }}
-          >
-            {monthLabels.map(({ colIndex, label }) => (
-              <span
-                key={label + colIndex}
-                className="absolute text-xs text-muted-foreground"
-                style={{ left: colIndex * colStep }}
-              >
-                {label}
-              </span>
-            ))}
-          </div>
+      <div className="flex items-start gap-2 text-xs text-muted-foreground">
+        <div className="shrink-0 pt-5 text-right select-none" style={grid}>
+          {["", "Mon", "", "Wed", "", "Fri", ""].map((label, i) => (
+            <div key={i} style={{ lineHeight: CELL_SIZE + "px" }}>
+              {label}
+            </div>
+          ))}
         </div>
-
-        {/* Day labels + grid */}
-        <div className="flex gap-0" style={{ alignItems: "flex-start" }}>
-          {/* Day-of-week labels (Mon, Wed, Fri) */}
-          <div
-            className="flex flex-col text-xs text-muted-foreground select-none shrink-0"
-            style={{ width: DAY_LABEL_WIDTH, gap: CELL_GAP }}
-          >
-            {/* Sun=0, Mon=1, Tue=2, Wed=3, Thu=4, Fri=5, Sat=6 */}
-            {["", "Mon", "", "Wed", "", "Fri", ""].map((label, i) => (
-              <div
-                key={i}
-                style={{ height: CELL_SIZE, lineHeight: `${CELL_SIZE}px` }}
-                className="text-right pr-1"
-              >
-                {label}
+        <div
+          ref={scroller}
+          className="flex min-w-0 overflow-x-auto pb-2"
+          style={{ gap: MONTH_GAP }}
+        >
+          {months.map((month) => (
+            <div
+              key={month.key}
+              role="group"
+              aria-label={month.label + " " + month.key.slice(0, 4)}
+              className="shrink-0"
+            >
+              <div className="mb-1 h-4">{month.label}</div>
+              <div style={{ ...grid, gridAutoColumns: CELL_SIZE }}>
+                {month.cells.map((cell) => (
+                  <div
+                    key={cell.key}
+                    title={`${cell.count} solved on ${cell.key}`}
+                    className={`rounded-sm ${levelClass(cell.count)}`}
+                    style={{ gridColumn: cell.column, gridRow: cell.weekday + 1 }}
+                  />
+                ))}
               </div>
-            ))}
-          </div>
-
-          {/* Heatmap grid */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateRows: `repeat(7, ${CELL_SIZE}px)`,
-              gridAutoFlow: "column",
-              gridAutoColumns: CELL_SIZE,
-              gap: CELL_GAP,
-              width: gridWidth,
-              height: gridHeight,
-            }}
-          >
-            {columns.flat().map((cell) =>
-              cell.future ? (
-                <div key={cell.key} style={{ width: CELL_SIZE, height: CELL_SIZE }} />
-              ) : (
-                <div
-                  key={cell.key}
-                  title={`${cell.count} solved on ${cell.key}`}
-                  className={`rounded-sm ${levelClass(cell.count)}`}
-                  style={{ width: CELL_SIZE, height: CELL_SIZE }}
-                />
-              ),
-            )}
-          </div>
+            </div>
+          ))}
         </div>
       </div>
-
       {/* Legend */}
       <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
         <span>Less</span>

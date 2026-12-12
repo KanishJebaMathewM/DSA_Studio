@@ -42,6 +42,7 @@ export const cardSchema = z.object({
         stars: count.nullable(),
         followers: count.optional(),
         peak: count.optional(),
+        badge: z.enum(["Knight", "Guardian"]).optional(),
         difficulty: z.object({ easy: count, medium: count, hard: count }).optional(),
       }),
     )
