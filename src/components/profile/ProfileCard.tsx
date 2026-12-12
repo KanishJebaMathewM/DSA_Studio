@@ -5,6 +5,7 @@ import {
   Rotate3D,
   Share2,
   Star,
+  ShieldCheck,
   Github,
   Download,
   Linkedin,
@@ -273,72 +274,87 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
                     </div>
                   </div>
                   <div className="mb-5 divide-y divide-white/10 overflow-hidden rounded-2xl border border-white/15 bg-black/20">
-                    {valid.map(({ site, handle, value, stars, followers, peak, difficulty }) => (
-                      <div
-                        key={site}
-                        className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-xs sm:px-4"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1 font-semibold">
-                            {site === "GitHub" && <Github size={14} />}
-                            {site}
+                    {valid.map(
+                      ({ site, handle, value, stars, followers, peak, badge, difficulty }) => (
+                        <div
+                          key={site}
+                          className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-xs sm:px-4"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1 font-semibold">
+                              {site === "GitHub" && <Github size={14} />}
+                              {site}
+                            </div>
+                            <div className="truncate text-white/75">@{handle}</div>
+                            {site === "LeetCode" && badge && (
+                              <span
+                                className="mt-1 inline-flex items-center gap-1 rounded-full border border-current/20 bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold"
+                                style={{ color: accent }}
+                              >
+                                <ShieldCheck size={12} aria-hidden="true" />
+                                {badge}
+                              </span>
+                            )}
                           </div>
-                          <div className="truncate text-white/75">@{handle}</div>
+                          <span
+                            className="flex max-w-[56%] flex-wrap items-center justify-end gap-1 text-right font-medium tabular-nums"
+                            style={{ color: accent }}
+                          >
+                            {value !== null && value + " " + platforms[site][1]}
+                            {site === "GitHub" && stars !== null && (
+                              <>
+                                <Star size={13} aria-label="stars" />
+                                {stars}
+                              </>
+                            )}
+                            {followers !== undefined && (
+                              <span className="w-full text-[11px] text-white/80">
+                                {followers} followers
+                              </span>
+                            )}
+                            {peak !== undefined && (
+                              <span className="w-full text-[11px] text-white/80">
+                                {site === "LeetCode" ? "Peak rating" : "Peak"} {peak}
+                              </span>
+                            )}
+                          </span>
+                          <a
+                            aria-label={"Open " + site + " profile for " + handle}
+                            className="relative z-20 -my-1 grid size-9 shrink-0 place-items-center rounded-full bg-white/5 transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            href={platforms[site][0] + handle}
+                          >
+                            <ArrowUpRight size={16} />
+                          </a>
+                          {difficulty && (
+                            <div className="w-full space-y-1">
+                              <div
+                                aria-hidden="true"
+                                className="flex h-1.5 overflow-hidden rounded-full bg-white/10"
+                              >
+                                {[difficulty.easy, difficulty.medium, difficulty.hard].map(
+                                  (n, i) => (
+                                    <span
+                                      key={i}
+                                      style={{
+                                        width: (100 * n) / Math.max(1, value ?? 0) + "%",
+                                        background: ["#6ee7b7", "#fcd34d", "#fda4af"][i],
+                                      }}
+                                    />
+                                  ),
+                                )}
+                              </div>
+                              <div className="flex flex-wrap justify-between gap-1 text-[11px]">
+                                <span>Easy {difficulty.easy}</span>
+                                <span>Medium {difficulty.medium}</span>
+                                <span>Hard {difficulty.hard}</span>
+                              </div>
+                            </div>
+                          )}
                         </div>
-                        <span
-                          className="flex max-w-[56%] flex-wrap items-center justify-end gap-1 text-right font-medium tabular-nums"
-                          style={{ color: accent }}
-                        >
-                          {value !== null && value + " " + platforms[site][1]}
-                          {site === "GitHub" && stars !== null && (
-                            <>
-                              <Star size={13} aria-label="stars" />
-                              {stars}
-                            </>
-                          )}
-                          {followers !== undefined && (
-                            <span className="w-full text-[11px] text-white/80">
-                              {followers} followers
-                            </span>
-                          )}
-                          {peak !== undefined && (
-                            <span className="w-full text-[11px] text-white/80">Peak {peak}</span>
-                          )}
-                        </span>
-                        <a
-                          aria-label={"Open " + site + " profile for " + handle}
-                          className="relative z-20 -my-1 grid size-9 shrink-0 place-items-center rounded-full bg-white/5 transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          href={platforms[site][0] + handle}
-                        >
-                          <ArrowUpRight size={16} />
-                        </a>
-                        {difficulty && (
-                          <div className="w-full space-y-1">
-                            <div
-                              aria-hidden="true"
-                              className="flex h-1.5 overflow-hidden rounded-full bg-white/10"
-                            >
-                              {[difficulty.easy, difficulty.medium, difficulty.hard].map((n, i) => (
-                                <span
-                                  key={i}
-                                  style={{
-                                    width: (100 * n) / Math.max(1, value ?? 0) + "%",
-                                    background: ["#6ee7b7", "#fcd34d", "#fda4af"][i],
-                                  }}
-                                />
-                              ))}
-                            </div>
-                            <div className="flex flex-wrap justify-between gap-1 text-[11px]">
-                              <span>Easy {difficulty.easy}</span>
-                              <span>Medium {difficulty.medium}</span>
-                              <span>Hard {difficulty.hard}</span>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                      ),
+                    )}
                     {!valid.length && (
                       <p className="p-4 text-sm text-white/80">
                         Flip to see my DSA Studio progress.

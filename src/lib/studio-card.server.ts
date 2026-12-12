@@ -51,17 +51,33 @@ async function lookup(site: Platform, handle: string): Promise<Account> {
     }
     case "LeetCode": {
       const response = await read("https://leetcode.com/graphql/", {
-        query:
-          "query Card($username:String!){matchedUser(username:$username){submitStatsGlobal{acSubmissionNum{difficulty count}}}}",
+        query: `query Card($username: String!) {
+            matchedUser(username: $username) {
+              submitStatsGlobal { acSubmissionNum { difficulty count } }
+            }
+            userContestRanking(username: $username) { badge { name } }
+            userContestRankingHistory(username: $username) { attended rating }
+          }`,
         variables: { username: handle },
       });
       const rows = z
         .array(z.object({ difficulty: z.string(), count: z.number() }))
         .parse(response.data.matchedUser.submitStatsGlobal.acSubmissionNum);
+      const history = response.data.userContestRankingHistory;
+      const ratings = Array.isArray(history)
+        ? history.flatMap((entry) =>
+            entry?.attended === true && Number.isFinite(entry.rating) && entry.rating > 0
+              ? [entry.rating as number]
+              : [],
+          )
+        : [];
+      const badge = response.data.userContestRanking?.badge?.name;
       const solved = (level: string) => metric(rows.find((row) => row.difficulty === level)?.count);
       return {
         ...base,
         value: solved("All"),
+        ...(ratings.length ? { peak: Math.round(Math.max(...ratings)) } : {}),
+        ...(badge === "Knight" || badge === "Guardian" ? { badge } : {}),
         difficulty: { easy: solved("Easy"), medium: solved("Medium"), hard: solved("Hard") },
       };
     }

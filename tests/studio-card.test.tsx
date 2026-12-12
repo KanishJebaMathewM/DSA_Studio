@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { cardSchema, handleFor, type Card } from "@/lib/studio-card";
 import { importStats } from "@/lib/studio-card.server";
+import { ActivityHeatmap } from "@/components/profile/ActivityHeatmap";
 import { ProfileCard, ShareCard } from "@/components/profile/ProfileCard";
 
 const card: Card = {
@@ -15,6 +16,7 @@ const card: Card = {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 it("limits published fields and destinations", () => {
   expect(handleFor("LeetCode", "https://leetcode.com/u/ada/")).toBe("ada");
@@ -98,6 +100,8 @@ it("maps public stats for the other five sites and renders difficulty totals", a
   vi.stubGlobal("fetch", fetch);
   const leet = await importStats("LeetCode", "ada");
   expect(leet.value).toBe(20);
+  expect(leet.peak).toBeUndefined();
+  expect(leet.badge).toBeUndefined();
   render(<ProfileCard card={{ ...card, links: [leet] }} />);
   expect(screen.getByText("Medium 10")).toBeTruthy();
   expect(await importStats("CodeChef", "ada")).toMatchObject({ value: 1200, peak: 1500 });
@@ -121,4 +125,68 @@ it("links each sharing service to the published card only", () => {
     expect(target.searchParams.get(name === "WhatsApp" ? "text" : "url")).toContain(url);
     expect(link.rel).toContain("noreferrer");
   }
+});
+
+it.each(["Knight", "Guardian", null])(
+  "uses attended contest peaks and the reported badge %s",
+  async (badge) => {
+    const data = {
+      matchedUser: {
+        submitStatsGlobal: {
+          acSubmissionNum: ["All", "Easy", "Medium", "Hard"].map((difficulty) => ({
+            difficulty,
+            count: 0,
+          })),
+        },
+      },
+      userContestRanking: { badge: badge ? { name: badge } : null },
+      userContestRankingHistory: [
+        { attended: false, rating: 2800 },
+        { attended: true, rating: 2150.9 },
+        { attended: true, rating: 1920 },
+      ],
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data }) }));
+    const account = await importStats("LeetCode", "sample" + badge);
+    const snapshot = cardSchema.parse({ ...card, links: [account] });
+    render(<ProfileCard card={snapshot} />);
+    expect(screen.getByText("Peak rating 2151")).toBeTruthy();
+    if (badge) expect(screen.getByText(badge)).toBeTruthy();
+    else expect(screen.queryByText(/Knight|Guardian/)).toBeNull();
+  },
+);
+
+it("separates months midweek and keeps each date on its weekday", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2026, 0, 3, 12));
+  const solved = {
+    completed: true,
+    needsRevision: false,
+    bookmarked: false,
+    notes: "",
+    lastRevisedAt: null,
+  };
+  const { container } = render(
+    <ActivityHeatmap
+      progress={{
+        a: { ...solved, completedAt: "2025-12-31T12:00:00" },
+        b: { ...solved, completedAt: "2026-01-01T12:00:00" },
+      }}
+    />,
+  );
+  const dec = screen.getByRole("group", { name: "Dec 2025" });
+  const jan = screen.getByRole("group", { name: "Jan 2026" });
+  expect(dec.nextElementSibling).toBe(jan);
+  expect(dec.parentElement?.style.gap).toBe("10px");
+  const wed = screen.getByTitle("1 solved on 2025-12-31");
+  const thu = screen.getByTitle("1 solved on 2026-01-01");
+  expect(dec.contains(wed) && jan.contains(thu)).toBe(true);
+  expect(wed.style.gridRow).toBe("4");
+  expect(thu.style.gridRow).toBe("5");
+  expect(thu.style.gridColumn).toBe("1");
+  expect(
+    new Set(Array.from(container.querySelectorAll("[title]"), (node) => node.getAttribute("title")))
+      .size,
+  ).toBe(364);
+  expect(screen.getByText("2")).toBeTruthy();
 });
