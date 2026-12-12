@@ -39,6 +39,9 @@ export const cardSchema = z.object({
         handle: z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,59}$/),
         value: count.nullable(),
         stars: count.nullable(),
+        followers: count.optional(),
+        peak: count.optional(),
+        difficulty: z.object({ easy: count, medium: count, hard: count }).optional(),
       }),
     )
     .max(names.length),
@@ -52,29 +55,3 @@ export const cardSchema = z.object({
 });
 export type Card = z.infer<typeof cardSchema>;
 export type Account = Card["links"][number];
-
-export async function importStats(site: "GitHub" | "Codeforces", handle: string) {
-  if (!handleFor(site, handle) || handle !== handleFor(site, handle)) throw Error("Invalid handle");
-  const signal = AbortSignal.timeout(15000);
-  async function read(url: string) {
-    const response = await fetch(url, {
-      signal,
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-    });
-    if (!response.ok) throw Error("Unavailable");
-    return response.json();
-  }
-  if (site === "Codeforces") {
-    const data = await read("https://codeforces.com/api/user.info?handles=" + handle);
-    return { value: count.parse(data.result[0].rating), stars: null };
-  }
-  const base = "https://api.github.com/users/" + handle;
-  const value = count.parse((await read(base)).public_repos);
-  let stars = 0;
-  for (let page = 1; page <= Math.ceil(value / 100); page++) {
-    const repos = await read(base + "/repos?type=owner&per_page=100&page=" + page);
-    for (const repo of repos) stars += count.parse(repo.stargazers_count);
-  }
-  return { value, stars };
-}

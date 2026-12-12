@@ -157,7 +157,7 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
                     </div>
                   </div>
                   <div className="mb-5 space-y-1.5">
-                    {valid.map(({ site, handle, value, stars }) => (
+                    {valid.map(({ site, handle, value, stars, followers, peak, difficulty }) => (
                       <a
                         key={site}
                         target="_blank"
@@ -173,7 +173,7 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
                           <div className="truncate text-white/75">@{handle}</div>
                         </div>
                         <span
-                          className="flex flex-wrap items-center gap-1 font-medium tabular-nums"
+                          className="flex max-w-[56%] flex-wrap items-center justify-end gap-1 text-right font-medium tabular-nums"
                           style={{ color: accent }}
                         >
                           {value !== null && value + " " + platforms[site][1]}
@@ -183,8 +183,39 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
                               {stars}
                             </>
                           )}
+                          {followers !== undefined && (
+                            <span className="w-full text-[11px] text-white/80">
+                              {followers} followers
+                            </span>
+                          )}
+                          {peak !== undefined && (
+                            <span className="w-full text-[11px] text-white/80">Peak {peak}</span>
+                          )}
                         </span>
                         <ArrowUpRight size={14} />
+                        {difficulty && (
+                          <div className="w-full space-y-1">
+                            <div
+                              aria-hidden="true"
+                              className="flex h-1.5 overflow-hidden rounded-full bg-white/10"
+                            >
+                              {[difficulty.easy, difficulty.medium, difficulty.hard].map((n, i) => (
+                                <span
+                                  key={i}
+                                  style={{
+                                    width: (100 * n) / Math.max(1, value ?? 0) + "%",
+                                    background: ["#6ee7b7", "#fcd34d", "#fda4af"][i],
+                                  }}
+                                />
+                              ))}
+                            </div>
+                            <div className="flex flex-wrap justify-between gap-1 text-[11px]">
+                              <span>Easy {difficulty.easy}</span>
+                              <span>Medium {difficulty.medium}</span>
+                              <span>Hard {difficulty.hard}</span>
+                            </div>
+                          </div>
+                        )}
                       </a>
                     ))}
                     {!valid.length && (
@@ -196,7 +227,7 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
                 </>
               )}
               <footer className="mt-auto flex flex-wrap justify-between gap-1 text-[11px] text-white/75">
-                <span>{reverse ? "Practice snapshot" : "Member-provided stats"}</span>
+                <span>{reverse ? "Practice snapshot" : "Coding profiles"}</span>
                 <span>
                   {date
                     ? new Date(date).toLocaleDateString("en", { dateStyle: "medium" })

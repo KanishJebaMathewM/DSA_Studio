@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
-import { cardSchema, handleFor, importStats, type Card } from "@/lib/studio-card";
+import { cardSchema, handleFor, type Card } from "@/lib/studio-card";
+import { importStats } from "@/lib/studio-card.server";
 import { ProfileCard } from "@/components/profile/ProfileCard";
 
 const card: Card = {
@@ -36,15 +37,59 @@ it("flips between platform links and a practice snapshot", () => {
 it("sums stars across repository pages and loads Codeforces rating", async () => {
   const fetch = vi.fn();
   for (const payload of [
-    { public_repos: 101 },
+    { public_repos: 101, followers: 11 },
     Array(100).fill({ stargazers_count: 1 }),
     [{ stargazers_count: 20 }],
-    { result: [{ rating: 1410 }] },
+    { result: [{ rating: 1410, maxRating: 1560 }] },
   ])
     fetch.mockResolvedValueOnce({ ok: true, json: async () => payload });
   vi.stubGlobal("fetch", fetch);
-  expect(await importStats("GitHub", "ada")).toEqual({ value: 101, stars: 120 });
-  expect(await importStats("Codeforces", "ada")).toEqual({ value: 1410, stars: null });
+  expect(await importStats("GitHub", "ada")).toMatchObject({
+    value: 101,
+    stars: 120,
+    followers: 11,
+  });
+  expect(await importStats("Codeforces", "ada")).toMatchObject({
+    value: 1410,
+    stars: null,
+    peak: 1560,
+  });
   await expect(importStats("GitHub", "bad/url")).rejects.toThrow();
   expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+it("maps public stats for the other five sites and renders difficulty totals", async () => {
+  const fetch = vi.fn();
+  for (const payload of [
+    {
+      data: {
+        matchedUser: {
+          submitStatsGlobal: {
+            acSubmissionNum: ["All", "Easy", "Medium", "Hard"].map((difficulty, i) => ({
+              difficulty,
+              count: [20, 4, 10, 6][i],
+            })),
+          },
+        },
+      },
+    },
+    { success: true, currentRating: 1200, highestRating: 1500 },
+    [
+      { IsRated: true, NewRating: 1250 },
+      { IsRated: true, NewRating: 1100 },
+      { IsRated: false, NewRating: 0 },
+    ],
+    { status: true, models: [{}, {}] },
+    { data: { total_problems_solved: "78" } },
+  ])
+    fetch.mockResolvedValueOnce({ ok: true, json: async () => payload });
+  vi.stubGlobal("fetch", fetch);
+  const leet = await importStats("LeetCode", "ada");
+  expect(leet.value).toBe(20);
+  render(<ProfileCard card={{ ...card, links: [leet] }} />);
+  expect(screen.getByText("Medium 10")).toBeTruthy();
+  expect(await importStats("CodeChef", "ada")).toMatchObject({ value: 1200, peak: 1500 });
+  expect(await importStats("AtCoder", "ada")).toMatchObject({ value: 1100, peak: 1250 });
+  expect((await importStats("HackerRank", "ada")).value).toBe(2);
+  expect((await importStats("GeeksforGeeks", "ada")).value).toBe(78);
 });

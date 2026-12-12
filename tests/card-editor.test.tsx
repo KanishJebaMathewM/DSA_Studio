@@ -1,0 +1,52 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, fireEvent, screen, waitFor } from "@testing-library/react";
+import { it, expect, vi } from "vitest";
+import { CardStudio } from "@/components/profile/CardStudio";
+import { fetchCardStats } from "@/lib/studio-card.functions";
+
+vi.mock("@/lib/studio-card.functions", () => ({ fetchCardStats: vi.fn() }));
+vi.mock("@/lib/supabase/client", () => ({
+  getSupabaseBrowserClient: () => ({
+    from: () => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+    }),
+    rpc: async () => ({ data: [], error: null }),
+  }),
+}));
+
+it("starts collapsed, fetches by ID, and isolates failed or edited accounts", async () => {
+  vi.mocked(fetchCardStats).mockResolvedValueOnce([
+    { site: "GitHub", handle: "ada", value: 7, stars: 22 },
+    null,
+  ]);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CardStudio
+        owner="local"
+        name="Ada"
+        stats={{ total: 100, solved: 15, activeDays: 3, currentStreak: 1, longestStreak: 2 }}
+      />
+    </QueryClientProvider>,
+  );
+  const open = await screen.findByRole("button", { name: "Create profile card" });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  fireEvent.click(open);
+  expect(screen.queryByRole("spinbutton")).toBeNull();
+  const github = screen.getByLabelText("GitHub ID");
+  fireEvent.change(github, { target: { value: "@ada" } });
+  fireEvent.change(screen.getByLabelText("CodeChef ID"), { target: { value: "other" } });
+  fireEvent.click(screen.getByRole("button", { name: "Fetch stats" }));
+  await screen.findByText(/Stats unavailable/);
+  expect(fetchCardStats).toHaveBeenCalledWith({
+    data: [
+      { site: "GitHub", handle: "ada" },
+      { site: "CodeChef", handle: "other" },
+    ],
+  });
+  expect(screen.getByText(/7 repos/)).toBeTruthy();
+  fireEvent.change(github, { target: { value: "different" } });
+  expect(screen.queryByText(/7 repos/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Publish card" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByLabelText("GitHub ID")).toBeNull());
+});

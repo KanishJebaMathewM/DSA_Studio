@@ -1,20 +1,19 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, Globe, LockKeyhole, Plus, X } from "lucide-react";
+import { Check, Globe, LockKeyhole, Plus, ChartNoAxesCombined } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   cardSchema,
   handleFor,
-  importStats,
   names,
   palettes,
-  platforms,
   type Card,
-  type Account,
+  type Platform,
 } from "@/lib/studio-card";
+import { fetchCardStats } from "@/lib/studio-card.functions";
 import { ProfileCard, ShareCard } from "./ProfileCard";
 
 type Props = { owner: string; name: string; stats: Card["stats"] | null };
@@ -122,7 +121,12 @@ function Editor({ initial, name, stats, owner }: Props & { initial: Saved | null
   );
   const [busy, start] = useState(false);
   const [feedback, tell] = useState("");
-  const [editing, edit] = useState(!initial);
+  const [editing, edit] = useState(false);
+  const [changed, mark] = useState<Platform[]>([]);
+  const [unavailable, report] = useState<Platform[]>([]);
+  const [fetching, loading] = useState(false);
+  const invalid = draft.links.filter((x) => !handleFor(x.site, x.handle));
+
   const card = {
     ...draft,
     stats: stats ?? draft.stats,
@@ -132,8 +136,29 @@ function Editor({ initial, name, stats, owner }: Props & { initial: Saved | null
     tell("");
     set({ ...draft, ...patch });
   }
-  function update(item: Account, patch: Partial<Account>) {
-    change({ links: draft.links.map((link) => (link === item ? { ...item, ...patch } : link)) });
+  function setHandle(site: Platform, handle: string) {
+    const links = draft.links.filter((item) => item.site !== site);
+    if (handle.trim()) links.push({ site, handle, value: null, stars: null });
+    links.sort((a, b) => names.indexOf(a.site) - names.indexOf(b.site));
+    change({ links });
+    report(unavailable.filter((x) => x !== site));
+    mark([...changed.filter((x) => x !== site), ...(handle.trim() ? [site] : [])]);
+  }
+  async function refresh() {
+    if (invalid.length || !card.links.length || fetching) return;
+    loading(true);
+    try {
+      const results = await fetchCardStats({
+        data: card.links.map(({ site, handle }) => ({ site, handle })),
+      });
+      change({ links: card.links.map((item, i) => results[i] ?? item) });
+      report(card.links.filter((_, i) => !results[i]).map((item) => item.site));
+      mark([]);
+    } catch {
+      tell("Unable to fetch profiles. Check your connection and try again.");
+    } finally {
+      loading(false);
+    }
   }
   async function run(action: () => Promise<void>, error: string) {
     start(true);
@@ -155,9 +180,7 @@ function Editor({ initial, name, stats, owner }: Props & { initial: Saved | null
       }
       const check = cardSchema.safeParse(snapshot);
       if (!check.success) {
-        tell(
-          "Check your display name, handles and whole-number stats. Remove empty platform rows.",
-        );
+        tell("Check your display name and profile IDs.");
         return;
       }
       const { data, error } = await getSupabaseBrowserClient()
@@ -178,6 +201,21 @@ function Editor({ initial, name, stats, owner }: Props & { initial: Saved | null
       );
     }, "Could not save the card. Try again.");
   }
+  if (!saved && !editing)
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-semibold">Profile card</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Bring your coding profiles and Studio progress together on one shareable card.
+          </p>
+        </div>
+        <Button onClick={() => edit(true)}>
+          <Plus />
+          Create profile card
+        </Button>
+      </div>
+    );
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -210,7 +248,7 @@ function Editor({ initial, name, stats, owner }: Props & { initial: Saved | null
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={busy}
+                  disabled={busy || fetching}
                   onClick={() => save(false, true)}
                 >
                   Make private
@@ -231,7 +269,72 @@ function Editor({ initial, name, stats, owner }: Props & { initial: Saved | null
               </Button>
             </>
           ) : (
-            <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm">
+            <fieldset disabled={busy || fetching} className="min-w-0 space-y-4 text-sm">
+              <div className="space-y-3">
+                <h3 className="font-semibold">Coding profiles</h3>
+                <p className="text-xs text-muted-foreground">
+                  Enter just your public IDs. Leave unused platforms blank. CodeChef ratings come
+                  from the community API at codechef-api.vercel.app.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {names.map((site) => {
+                    const item = draft.links.find((link) => link.site === site);
+                    const bad = item && !handleFor(site, item.handle);
+                    return (
+                      <label className="min-w-0 space-y-1" key={site}>
+                        <span className="flex items-center justify-between gap-1 text-xs font-medium">
+                          {site}
+                          {item &&
+                            !changed.includes(site) &&
+                            !unavailable.includes(site) &&
+                            item.value !== null && (
+                              <Check aria-label="Loaded" className="size-4 text-success" />
+                            )}
+                        </span>
+                        <Input
+                          aria-label={site + " ID"}
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          placeholder="Username"
+                          maxLength={150}
+                          value={item?.handle ?? ""}
+                          aria-invalid={!!bad}
+                          onChange={(e) => setHandle(site, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void refresh();
+                            }
+                          }}
+                        />
+                        {bad && <span className="text-xs text-destructive">Check this ID.</span>}
+                        {unavailable.includes(site) && (
+                          <span className="text-xs text-muted-foreground">
+                            {item?.value != null
+                              ? "Could not refresh. Previous stats retained."
+                              : "Stats unavailable. Only the link will be saved."}
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+                <Button
+                  type="button"
+                  className="w-full"
+                  variant="outline"
+                  disabled={!card.links.length || !!invalid.length}
+                  onClick={() => void refresh()}
+                >
+                  <ChartNoAxesCombined />
+                  {fetching
+                    ? "Fetching stats..."
+                    : changed.length || !card.links.length
+                      ? "Fetch stats"
+                      : "Refresh stats"}
+                </Button>
+                {fetching && <p role="status">Looking up public profiles...</p>}
+              </div>
               <div className="flex flex-wrap gap-3">
                 {Object.entries(palettes).map(([key, [base, end, accent]]) => (
                   <button
@@ -287,119 +390,46 @@ function Editor({ initial, name, stats, owner }: Props & { initial: Saved | null
                   Remove photo
                 </Button>
               )}
-              <div className="space-y-2">
-                <h3 className="font-semibold">Coding profiles</h3>
-                <p className="text-xs text-muted-foreground">
-                  Add a handle or profile URL. Enter stats manually or import public data from
-                  GitHub and Codeforces.
-                </p>
-                {draft.links.map((item) => (
-                  <div key={item.site} className="space-y-2 rounded-xl border bg-background/50 p-3">
-                    <div className="flex items-center justify-between">
-                      <strong>{item.site}</strong>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={"Remove " + item.site}
-                        onClick={() => change({ links: draft.links.filter((x) => x !== item) })}
-                      >
-                        <X />
-                      </Button>
-                    </div>
-                    <Input
-                      aria-label={item.site + " handle"}
-                      placeholder="Handle or profile URL"
-                      maxLength={150}
-                      value={item.handle}
-                      onChange={(e) =>
-                        update(item, { handle: e.target.value, value: null, stars: null })
-                      }
-                    />
-                    <div className="flex flex-wrap items-end gap-2">
-                      {(["value", "stars"] as const).map((key) =>
-                        key === "stars" && item.site !== "GitHub" ? null : (
-                          <label key={key} className="min-w-20 flex-1 text-xs capitalize">
-                            {key === "stars" ? "Stars" : platforms[item.site][1]}
-                            <Input
-                              type="number"
-                              min={0}
-                              max={999999999}
-                              value={item[key] ?? ""}
-                              onChange={(e) =>
-                                update(item, {
-                                  [key]: e.target.value === "" ? null : Number(e.target.value),
-                                })
-                              }
-                            />
-                          </label>
-                        ),
-                      )}
-                      {(item.site === "GitHub" || item.site === "Codeforces") && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={!handleFor(item.site, item.handle)}
-                          onClick={() =>
-                            void run(async () => {
-                              if (item.site === "GitHub" || item.site === "Codeforces")
-                                update(
-                                  item,
-                                  await importStats(item.site, handleFor(item.site, item.handle)),
-                                );
-                            }, "Could not import stats. Check the handle or enter them manually.")
-                          }
-                        >
-                          Import
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                <div className="flex flex-wrap gap-1">
-                  {names
-                    .filter((site) => !draft.links.some((x) => x.site === site))
-                    .map((site) => (
-                      <Button
-                        key={site}
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          change({
-                            links: [...draft.links, { site, handle: "", value: null, stars: null }],
-                          })
-                        }
-                      >
-                        <Plus />
-                        {site}
-                      </Button>
-                    ))}
-                </div>
-              </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 Publishing shares both sides with anyone who has the link. Notes, email and
                 individual solves stay private.
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button disabled={!stats} onClick={() => save(true)}>
+                <Button disabled={!stats || changed.length > 0} onClick={() => save(true)}>
                   {saved?.published ? "Update public card" : "Publish card"}
                 </Button>
                 {!saved?.published && (
-                  <Button disabled={!stats} variant="outline" onClick={() => save(false)}>
+                  <Button
+                    disabled={!stats || changed.length > 0}
+                    variant="outline"
+                    onClick={() => save(false)}
+                  >
                     Save privately
                   </Button>
                 )}
-                {saved && (
+                {
                   <Button
                     variant="ghost"
                     onClick={() => {
-                      set(saved.snapshot);
+                      set(
+                        saved?.snapshot ?? {
+                          ...draft,
+                          links: [],
+                          name: name.slice(0, 50),
+                          tagline: "",
+                          photo: "",
+                          palette: "Lagoon",
+                        },
+                      );
+                      mark([]);
+                      report([]);
                       edit(false);
                       tell("");
                     }}
                   >
                     Cancel
                   </Button>
-                )}
+                }
               </div>
             </fieldset>
           )}
