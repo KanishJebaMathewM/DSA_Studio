@@ -22,6 +22,11 @@ import {
   trie,
 } from "./trace-structures.ts";
 import type { TraceInput, TraceStep, TraceVisualizationDefinition } from "./types.ts";
+import {
+  ARRAY_OPERATIONS_ID,
+  ARRAY_OPERATION_CODE,
+  traceArrayOperation,
+} from "./array-operations.ts";
 
 interface Lesson {
   id: string;
@@ -89,6 +94,21 @@ function defineLesson(lesson: Lesson): TraceVisualizationDefinition {
 }
 
 export const TRACE_VISUALIZATIONS = [
+  {
+    id: ARRAY_OPERATIONS_ID,
+    topicSlug: "arrays",
+    name: "Array Operations",
+    description: "Trace indexed access, edits, shifts, scans, and swaps on the same array.",
+    insight:
+      "Reading or writing a known slot takes constant time. Inserting or deleting in the middle can move every later element.",
+    input: "4, 7, -2, 9 | insert | 1 | 5",
+    hint: "Choose an operation. Array indices start at zero.",
+    code: ARRAY_OPERATION_CODE,
+    time: "O(n)",
+    space: "O(1) per operation",
+    reference: "Array_(data_structure)",
+    trace: (input: string) => traceArrayOperation(input).steps,
+  },
   {
     id: "growth-rates",
     topicSlug: "math",

@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Github, LogOut, UserRound, Loader2 } from "lucide-react";
+import { LogIn, LogOut, UserRound, Loader2 } from "lucide-react";
 
 import { Link } from "@tanstack/react-router";
 
@@ -57,8 +57,8 @@ export function UserMenu() {
   if (!isAuthenticated || !user) {
     return (
       <Button asChild variant="outline" size="sm" className="shrink-0 gap-2">
-        <Link to="/login" search={{ next: "/" }} aria-label="Sign in with GitHub">
-          <Github className="size-4" />
+        <Link to="/login" search={{ next: "/" }} aria-label="Sign in">
+          <LogIn className="size-4" />
 
           <span className="hidden sm:inline">Sign in</span>
         </Link>
@@ -66,7 +66,7 @@ export function UserMenu() {
     );
   }
 
-  const displayName = user.name ?? user.username ?? "GitHub User";
+  const displayName = user.name ?? user.username ?? "DSA Studio user";
 
   return (
     <DropdownMenu>

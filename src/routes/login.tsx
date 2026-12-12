@@ -4,7 +4,7 @@ import { ShieldCheck, ArrowLeft } from "lucide-react";
 import { StudioLogo } from "@/components/StudioLogo";
 
 import { Button } from "@/components/ui/button";
-import { GitHubSignInButton } from "@/components/auth/GitHubSignInButton";
+import { OAuthSignInButtons } from "@/components/auth/OAuthSignInButtons";
 import { getSafeRedirect } from "@/lib/auth/redirect";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -14,7 +14,7 @@ interface LoginSearch {
 }
 
 const errorMessages: Record<string, string> = {
-  oauth_cancelled: "GitHub authorization was cancelled. You can try again.",
+  oauth_cancelled: "Sign-in was cancelled. You can try again.",
 
   missing_code: "The authentication response was incomplete.",
 
@@ -64,7 +64,7 @@ function LoginPage() {
           <h1 className="text-2xl font-bold tracking-tight">Welcome to DSA Studio</h1>
 
           <p className="text-sm text-muted-foreground">
-            Sign in to access your personal workspace and future cloud-based learning features.
+            Sign in to access your personal workspace and sync your learning progress.
           </p>
         </div>
 
@@ -87,7 +87,7 @@ function LoginPage() {
               </Button>
             </div>
           ) : (
-            <GitHubSignInButton next={next} />
+            <OAuthSignInButtons next={next} />
           )}
 
           <div className="relative">

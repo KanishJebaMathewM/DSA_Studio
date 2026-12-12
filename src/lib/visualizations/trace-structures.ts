@@ -9,7 +9,10 @@ export function recursion(raw: string) {
     lane(
       "Call stack",
       stack.map((n) => n + "!"),
-      { active: [stack.length - 1] },
+      {
+        spatial: "stack",
+        active: [stack.length - 1],
+      },
     ),
   ];
   const steps = [
@@ -53,6 +56,7 @@ export function heap(raw: string) {
   const heapValues: number[] = [];
   const show = (active: number[] = []) => [
     lane("Heap storage", heapValues, {
+      spatial: "heap",
       active,
       captions: heapValues.map((_, index) =>
         index === 0 ? "root" : "parent " + Math.floor((index - 1) / 2),
@@ -284,6 +288,7 @@ export function spiral(raw: string) {
   const show = (active?: number) => [
     ...rows.map((row, index) =>
       lane("Row " + index, row, {
+        spatial: "matrix-row",
         active: range(columns).filter((col) => index * columns + col === active),
         complete: range(columns).filter((col) => visited.has(index * columns + col)),
       }),

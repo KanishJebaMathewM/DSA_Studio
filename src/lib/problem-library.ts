@@ -26,15 +26,53 @@ export interface LibrarySearch {
   problem?: string;
 }
 
-const catalog = new Map<string, { problem: Problem; placements: Placement[] }>();
-for (const placement of ALL_PLACEMENTS) {
-  const entry = catalog.get(placement.problemId);
-  if (entry) {
-    entry.placements.push(placement);
-  } else {
+interface CatalogEntry {
+  problem: Problem;
+  placements: { placement: Placement; searchable: string }[];
+}
+
+function buildCatalog() {
+  const byId = new Map<string, CatalogEntry>();
+  const byTopic = new Map<string, Set<CatalogEntry>>();
+  for (const placement of ALL_PLACEMENTS) {
     const problem = getProblem(placement.problemId);
-    if (problem) catalog.set(problem.id, { problem, placements: [placement] });
+    if (!problem) continue;
+    let entry = byId.get(problem.id);
+    if (!entry) {
+      entry = { problem, placements: [] };
+      byId.set(problem.id, entry);
+    }
+    entry.placements.push({
+      placement,
+      searchable: [
+        problem.title,
+        problem.id,
+        problem.platform,
+        problem.difficulty,
+        placement.topicName,
+        placement.levelTitle,
+        placement.partTitle,
+      ]
+        .join(" ")
+        .toLowerCase(),
+    });
   }
+  for (const entry of byId.values()) {
+    for (const { placement } of entry.placements) {
+      let topicEntries = byTopic.get(placement.topicSlug);
+      if (!topicEntries) {
+        topicEntries = new Set();
+        byTopic.set(placement.topicSlug, topicEntries);
+      }
+      topicEntries.add(entry);
+    }
+  }
+  return { byId, byTopic };
+}
+
+let catalog: ReturnType<typeof buildCatalog> | undefined;
+function getCatalog() {
+  return (catalog ??= buildCatalog());
 }
 
 function option<T extends string>(options: readonly T[], value: unknown): T | undefined {
@@ -46,7 +84,7 @@ export function validateLibrarySearch(search: Record<string, unknown>): LibraryS
   return {
     q: q || undefined,
     topic:
-      typeof search.topic === "string" && ALL_PLACEMENTS.some((p) => p.topicSlug === search.topic)
+      typeof search.topic === "string" && getCatalog().byTopic.has(search.topic)
         ? getTopic(search.topic)?.slug
         : undefined,
     difficulty: option(LIBRARY_DIFFICULTIES, search.difficulty),
@@ -58,7 +96,7 @@ export function validateLibrarySearch(search: Record<string, unknown>): LibraryS
         ? search.page
         : undefined,
     problem:
-      typeof search.problem === "string" && catalog.has(search.problem)
+      typeof search.problem === "string" && getCatalog().byId.has(search.problem)
         ? search.problem
         : undefined,
   };
@@ -67,8 +105,15 @@ export function validateLibrarySearch(search: Record<string, unknown>): LibraryS
 export function findLibraryProblems(search: LibrarySearch, progress: ProgressMap = {}) {
   const terms = search.q?.toLowerCase().split(/\s+/) ?? [];
   const results: { problem: Problem; placement: Placement }[] = [];
-  for (const { problem, placements } of catalog.values()) {
-    if (search.problem && search.problem !== problem.id) continue;
+  const { byId, byTopic } = getCatalog();
+  let entries: Iterable<CatalogEntry> = byId.values();
+  if (search.problem) {
+    const entry = byId.get(search.problem);
+    entries = entry ? [entry] : [];
+  } else if (search.topic) {
+    entries = byTopic.get(search.topic) ?? [];
+  }
+  for (const { problem, placements } of entries) {
     if (search.difficulty && search.difficulty !== problem.difficulty) continue;
     if (search.platform && search.platform !== problem.platform) continue;
     const entry = progress[problem.id];
@@ -77,23 +122,12 @@ export function findLibraryProblems(search: LibrarySearch, progress: ProgressMap
     if (search.status === "revision" && !entry?.needsRevision) continue;
     if (search.status === "bookmarked" && !entry?.bookmarked) continue;
 
-    const placement = placements.find((item) => {
-      if (search.topic && item.topicSlug !== search.topic) return false;
-      if (!terms.length) return true;
-      const searchable = [
-        problem.title,
-        problem.id,
-        problem.platform,
-        problem.difficulty,
-        item.topicName,
-        item.levelTitle,
-        item.partTitle,
-      ]
-        .join(" ")
-        .toLowerCase();
-      return terms.every((term) => searchable.includes(term));
-    });
-    if (placement) results.push({ problem, placement });
+    const match = placements.find(
+      ({ placement, searchable }) =>
+        (!search.topic || placement.topicSlug === search.topic) &&
+        terms.every((term) => searchable.includes(term)),
+    );
+    if (match) results.push({ problem, placement: match.placement });
   }
 
   const byTitle = (a: Problem, b: Problem) => a.title.localeCompare(b.title, "en");

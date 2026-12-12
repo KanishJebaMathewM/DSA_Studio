@@ -6,6 +6,7 @@ import { StudioLogo } from "@/components/StudioLogo";
 import { getProblem } from "@/data/problems";
 import { shareTokenSchema } from "@/lib/sheets";
 import { getSharedSheet } from "@/lib/sheets.functions";
+import { GoProLink } from "@/components/GoProLink";
 
 export const Route = createFileRoute("/s/$token")({
   loader: async ({ params }) => {
@@ -53,10 +54,13 @@ function SharedSheet() {
   return (
     <main className="mx-auto w-full max-w-3xl space-y-4 p-4 sm:p-8">
       <header className="rounded-xl border border-border bg-card p-5 sm:p-7">
-        <p className="flex items-center gap-2 text-sm font-medium text-primary">
-          <StudioLogo className="size-8 rounded-md bg-background object-contain" />
-          DSA Studio shared sheet
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm font-medium text-primary">
+            <StudioLogo className="size-8 rounded-md bg-background object-contain" />
+            DSA Studio shared sheet
+          </p>
+          <GoProLink />
+        </div>
         <h1 className="mt-2 text-2xl font-bold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">
           {title}
         </h1>

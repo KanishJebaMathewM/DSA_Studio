@@ -72,7 +72,7 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
     };
   }, [router]);
 
-  async function signInWithGitHub(next = "/") {
+  async function signInWithOAuth(provider: "github" | "google", next = "/") {
     setError(null);
 
     if (!isAuthConfigured) {
@@ -90,7 +90,7 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
       callback.searchParams.set("next", getSafeRedirect(next));
 
       const { error: authError } = await supabase.auth.signInWithOAuth({
-        provider: "github",
+        provider,
         options: {
           redirectTo: callback.toString(),
         },
@@ -100,7 +100,7 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
         throw authError;
       }
     } catch (err) {
-      setError("Unable to sign in with GitHub.");
+      setError("Unable to start sign-in.");
       throw err;
     }
   }
@@ -166,7 +166,7 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
         error,
         isAuthenticated: status === "authenticated",
         isLoading: status === "loading",
-        signInWithGitHub,
+        signInWithOAuth,
         signOut,
       }}
     >

@@ -1,6 +1,6 @@
 import { createServerClient, type CookieMethodsServer, type CookieOptions } from "@supabase/ssr";
 
-import { getCookies, setCookie, setResponseHeader } from "@tanstack/react-start/server";
+import { getCookies, getRequest, setCookie, setResponseHeader } from "@tanstack/react-start/server";
 
 import { supabaseUrl, supabaseKey, isAuthConfigured } from "../auth/config";
 
@@ -16,7 +16,15 @@ function createClientWithCookies(cookies: CookieMethodsServer) {
     throw new Error("Supabase authentication is not configured.");
   }
 
-  return createServerClient(supabaseUrl, supabaseKey, { cookies });
+  const serverUrl = process.env.SUPABASE_SERVER_URL;
+  if (!serverUrl) return createServerClient(supabaseUrl, supabaseKey, { cookies });
+
+  // The browser uses the public URL even when the server reaches the same project on Docker's host network.
+  const browserProject = new URL(supabaseUrl).hostname.split(".")[0];
+  return createServerClient(serverUrl, supabaseKey, {
+    cookies,
+    cookieOptions: { name: `sb-${browserProject}-auth-token` },
+  });
 }
 
 // Ordinary SSR authentication keeps its existing behavior.
@@ -34,6 +42,26 @@ export function getSupabaseServerClient() {
       });
     },
   });
+}
+
+type ServerClient = ReturnType<typeof getSupabaseServerClient>;
+type UserVerification = Awaited<ReturnType<ServerClient["auth"]["getUser"]>>;
+
+const verifiedSessions = new WeakMap<
+  Request,
+  Promise<{ supabase: ServerClient; verification: UserVerification }>
+>();
+
+/** Share verified auth across loaders and server functions within one request. */
+export function getVerifiedSupabaseSession() {
+  const request = getRequest();
+  const existing = verifiedSessions.get(request);
+  if (existing) return existing;
+
+  const supabase = getSupabaseServerClient();
+  const pending = supabase.auth.getUser().then((verification) => ({ supabase, verification }));
+  verifiedSessions.set(request, pending);
+  return pending;
 }
 
 interface PendingCookie {

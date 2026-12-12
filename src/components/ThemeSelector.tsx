@@ -184,13 +184,7 @@ export function ThemeSelector() {
                 <Label htmlFor="artwork-toggle" className="text-xs font-medium cursor-pointer">
                   Background Artwork
                 </Label>
-                <p className="text-[10px] text-muted-foreground">
-                  {preset === "greenhouse-studio"
-                    ? "Botanical greenhouse environment"
-                    : preset === "mountain-observatory"
-                      ? "Mountain observatory environment"
-                      : "Lofi window study environment"}
-                </p>
+                <p className="text-[10px] text-muted-foreground">{currentPreset.description}</p>
               </div>
               <Switch
                 id="artwork-toggle"

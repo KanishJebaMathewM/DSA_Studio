@@ -8,7 +8,7 @@ export function mapAuthUser(user: User): AuthUser {
     id: user.id,
     email: user.email ?? null,
     name: metadata.full_name ?? metadata.name ?? null,
-    avatarUrl: metadata.avatar_url ?? null,
+    avatarUrl: metadata.avatar_url ?? metadata.picture ?? null,
     username: metadata.user_name ?? metadata.preferred_username ?? null,
   };
 }

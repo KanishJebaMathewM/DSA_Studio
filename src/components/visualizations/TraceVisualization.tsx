@@ -2,14 +2,14 @@ import type { TraceCell, TraceStep } from "@/lib/visualizations/types";
 
 const cellStyles: Record<NonNullable<TraceCell["tone"]> | "idle", string> = {
   idle: "border-border bg-card text-foreground",
-  active: "border-primary bg-primary text-primary-foreground",
+  active: "lab-focus-cell",
   complete: "border-success/35 bg-success/12 text-foreground",
   muted: "border-border/70 bg-muted/60 text-muted-foreground line-through",
 };
 
 export function TraceStage({ step, scale }: { step: TraceStep; scale: number }) {
   return (
-    <div className="visualization-stage grid min-h-56 content-center gap-5 overflow-hidden rounded-xl border border-border/70 p-4 sm:min-h-80 sm:p-6">
+    <div className="visualization-stage grid min-h-52 content-center gap-4 overflow-hidden rounded-xl border border-border/70 p-4 sm:min-h-64 sm:p-6">
       {step.chart && (
         <dl className="relative grid gap-4 sm:gap-5" aria-label="Operation counts on a fixed scale">
           {step.chart.map(({ label, value }) => (
@@ -35,10 +35,11 @@ export function TraceStage({ step, scale }: { step: TraceStep; scale: number }) 
         <section key={label} aria-label={label} className="relative grid gap-2">
           <h3 className="text-xs font-semibold text-muted-foreground">{label}</h3>
           {cells.length ? (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5 sm:gap-2">
               {cells.map(({ value, caption, tone }, index) => (
                 <div key={index} className="grid min-w-0 content-start justify-items-center gap-1">
                   <span
+                    key={tone === "active" ? step.message : "idle"}
                     className={
                       "flex min-h-10 min-w-10 max-w-full items-center justify-center rounded-md border px-2 font-mono text-sm font-semibold shadow-sm motion-safe:transition-colors sm:min-h-12 sm:min-w-12 " +
                       cellStyles[tone ?? "idle"]
@@ -74,12 +75,8 @@ export function TraceDetails({
   total: number;
 }) {
   return (
-    <div className="min-w-0 space-y-3">
-      <div
-        role="status"
-        className="space-y-2 rounded-xl border border-border/70 bg-card p-4"
-        aria-live="polite"
-      >
+    <div className="min-w-0 overflow-hidden rounded-xl border border-border/70 bg-card">
+      <div role="status" className="space-y-1.5 p-4" aria-live="polite">
         <p className="text-xs font-medium tabular-nums text-primary">
           Step {index + 1} of {total}
         </p>
@@ -87,11 +84,11 @@ export function TraceDetails({
         <p className="text-sm leading-relaxed text-muted-foreground">{step.message}</p>
       </div>
       {step.facts && step.facts.length > 0 && (
-        <dl className="grid gap-2 rounded-xl border border-border/70 bg-card p-4">
+        <dl className="grid grid-cols-2 gap-2 border-t border-border/70 bg-surface-muted/50 p-3">
           {step.facts.map(({ label, value }) => (
             <div
               key={label}
-              className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
+              className="grid min-w-0 gap-1 rounded-md border border-border/60 bg-card px-2.5 py-2"
             >
               <dt className="text-xs text-muted-foreground">{label}</dt>
               <dd className="min-w-0 font-mono text-sm font-semibold tabular-nums">{value}</dd>
@@ -99,7 +96,7 @@ export function TraceDetails({
           ))}
         </dl>
       )}
-      <div className="overflow-hidden rounded-xl border border-border/70 bg-surface-muted">
+      <div className="overflow-hidden border-t border-border/70 bg-surface-muted">
         <h3 className="border-b border-border/60 px-4 py-3 text-sm font-semibold">Pseudocode</h3>
         <ol className="space-y-1 p-2 font-mono text-xs leading-relaxed">
           {code.split("\n").map((line, i) => (

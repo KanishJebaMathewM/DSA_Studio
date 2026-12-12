@@ -1,4 +1,4 @@
-import type { ParseResult, SortingInput, SortingStep } from "./types";
+import type { ParseResult, SortingInput, SortingStep, SortingStepMetrics } from "./types";
 
 export const DEFAULT_SORTING_INPUT: SortingInput = {
   values: [42, 17, 68, 5, 33, 91, 24],
@@ -39,12 +39,16 @@ export function formatSortingInput(input: SortingInput): string {
 export function generateBubbleSortSteps(input: SortingInput): SortingStep[] {
   const array = [...input.values];
   const sorted = new Set<number>();
+  let comparisons = 0;
+  let writes = 0;
+  const metrics = (): SortingStepMetrics => ({ comparisons, writes });
   const steps: SortingStep[] = [
     {
       array: [...array],
       comparing: null,
       swapped: false,
       sortedIndices: [],
+      metrics: metrics(),
       message: "Start bubble sort. Compare adjacent values from left to right.",
     },
   ];
@@ -54,15 +58,18 @@ export function generateBubbleSortSteps(input: SortingInput): SortingStep[] {
     for (let i = 0; i < array.length - 1 - pass; i++) {
       const left = array[i];
       const right = array[i + 1];
+      comparisons++;
       if (left > right) {
         array[i] = right;
         array[i + 1] = left;
+        writes += 2;
         swappedThisPass = true;
         steps.push({
           array: [...array],
           comparing: [i, i + 1],
           swapped: true,
           sortedIndices: [...sorted],
+          metrics: metrics(),
           message: `${left} > ${right}, swap positions ${i} and ${i + 1}.`,
         });
       } else {
@@ -71,6 +78,7 @@ export function generateBubbleSortSteps(input: SortingInput): SortingStep[] {
           comparing: [i, i + 1],
           swapped: false,
           sortedIndices: [...sorted],
+          metrics: metrics(),
           message: `${left} ≤ ${right}, keep the order.`,
         });
       }
@@ -82,6 +90,7 @@ export function generateBubbleSortSteps(input: SortingInput): SortingStep[] {
       comparing: null,
       swapped: false,
       sortedIndices: [...sorted],
+      metrics: metrics(),
       message: `Position ${array.length - 1 - pass} is now sorted.`,
     });
 
@@ -97,6 +106,7 @@ export function generateBubbleSortSteps(input: SortingInput): SortingStep[] {
     comparing: null,
     swapped: false,
     sortedIndices: [...sorted],
+    metrics: metrics(),
     message: "Array sorted.",
   });
 
@@ -106,12 +116,16 @@ export function generateBubbleSortSteps(input: SortingInput): SortingStep[] {
 export function generateSelectionSortSteps(input: SortingInput): SortingStep[] {
   const array = [...input.values];
   const sorted = new Set<number>();
+  let comparisons = 0;
+  let writes = 0;
+  const metrics = (): SortingStepMetrics => ({ comparisons, writes });
   const steps: SortingStep[] = [
     {
       array: [...array],
       comparing: null,
       swapped: false,
       sortedIndices: [],
+      metrics: metrics(),
       message: "Start selection sort. Find the smallest value in the unsorted part.",
     },
   ];
@@ -119,11 +133,13 @@ export function generateSelectionSortSteps(input: SortingInput): SortingStep[] {
   for (let i = 0; i < array.length - 1; i++) {
     let minIndex = i;
     for (let j = i + 1; j < array.length; j++) {
+      comparisons++;
       steps.push({
         array: [...array],
         comparing: [minIndex, j],
         swapped: false,
         sortedIndices: [...sorted],
+        metrics: metrics(),
         message: `Compare current minimum ${array[minIndex]} with ${array[j]}.`,
       });
       if (array[j] < array[minIndex]) minIndex = j;
@@ -133,11 +149,13 @@ export function generateSelectionSortSteps(input: SortingInput): SortingStep[] {
       const temp = array[i];
       array[i] = array[minIndex];
       array[minIndex] = temp;
+      writes += 2;
       steps.push({
         array: [...array],
         comparing: [i, minIndex],
         swapped: true,
         sortedIndices: [...sorted],
+        metrics: metrics(),
         message: `Swap ${array[minIndex]} and ${array[i]} to place the minimum at position ${i}.`,
       });
     } else {
@@ -146,6 +164,7 @@ export function generateSelectionSortSteps(input: SortingInput): SortingStep[] {
         comparing: null,
         swapped: false,
         sortedIndices: [...sorted],
+        metrics: metrics(),
         message: `${array[i]} is already the minimum for position ${i}.`,
       });
     }
@@ -159,6 +178,7 @@ export function generateSelectionSortSteps(input: SortingInput): SortingStep[] {
     comparing: null,
     swapped: false,
     sortedIndices: [...sorted],
+    metrics: metrics(),
     message: "Array sorted.",
   });
 
@@ -168,6 +188,8 @@ export function generateSelectionSortSteps(input: SortingInput): SortingStep[] {
 export function generateInsertionSortSteps(input: SortingInput): SortingStep[] {
   const array = [...input.values];
   const steps: SortingStep[] = [];
+  let comparisons = 0;
+  let writes = 0;
   const record = (
     message: string,
     sortedLength: number,
@@ -179,6 +201,7 @@ export function generateInsertionSortSteps(input: SortingInput): SortingStep[] {
       comparing,
       swapped,
       sortedIndices: Array.from({ length: sortedLength }, (_, index) => index),
+      metrics: { comparisons, writes },
       message,
     });
   };
@@ -190,10 +213,12 @@ export function generateInsertionSortSteps(input: SortingInput): SortingStep[] {
     while (position > 0) {
       const left = array[position - 1];
       const pair: [number, number] = [position - 1, position];
+      comparisons++;
       record(`Compare ${left} with ${value}.`, 0, pair);
       if (left <= value) break;
       array[position - 1] = value;
       array[position] = left;
+      writes += 2;
       record(`Swap ${left} and ${value} to move ${value} one position left.`, 0, pair, true);
       position--;
     }
@@ -202,5 +227,90 @@ export function generateInsertionSortSteps(input: SortingInput): SortingStep[] {
       index + 1,
     );
   }
+  return steps;
+}
+
+export function generateMergeSortSteps(input: SortingInput): SortingStep[] {
+  const values = [...input.values];
+  const steps: SortingStep[] = [];
+  let comparisons = 0;
+  let writes = 0;
+
+  const record = (
+    array: number[],
+    message: string,
+    comparing: [number, number] | null = null,
+    mergeOutput?: number[],
+    complete = false,
+  ) => {
+    steps.push({
+      array: [...array],
+      comparing,
+      swapped: false,
+      sortedIndices: complete ? array.map((_, index) => index) : [],
+      ...(mergeOutput ? { mergeOutput: [...mergeOutput] } : {}),
+      metrics: { comparisons, writes },
+      message,
+    });
+  };
+
+  record(values, "Start merge sort. Split the array into smaller ranges.");
+
+  function sortRange(left: number, right: number): number[] {
+    if (left >= right) {
+      record(values, `Single-element range [${left}, ${right}] is already sorted.`);
+      return [values[left]];
+    }
+
+    const middle = Math.floor((left + right) / 2);
+    record(
+      values,
+      `Split range [${left}, ${right}] into [${left}, ${middle}] and [${middle + 1}, ${right}].`,
+    );
+
+    const leftValues = sortRange(left, middle);
+    const rightValues = sortRange(middle + 1, right);
+    const merged: number[] = [];
+    let i = 0;
+    let j = 0;
+
+    record(values, `Merge sorted ranges [${left}, ${middle}] and [${middle + 1}, ${right}].`);
+
+    while (i < leftValues.length && j < rightValues.length) {
+      comparisons++;
+      const leftIndex = left + i;
+      const rightIndex = middle + 1 + j;
+      if (leftValues[i] <= rightValues[j]) merged.push(leftValues[i++]);
+      else merged.push(rightValues[j++]);
+
+      // Keep the source array unchanged while showing the temporary output.
+      // This ensures the highlighted comparison still points at source values.
+      record(
+        values,
+        `Merge output for range [${left}, ${right}]: [${merged.join(", ")}].`,
+        [leftIndex, rightIndex],
+        merged,
+      );
+    }
+
+    while (i < leftValues.length) {
+      merged.push(leftValues[i++]);
+      record(values, `Copy remaining value into merge output for range [${left}, ${right}].`, null, merged);
+    }
+    while (j < rightValues.length) {
+      merged.push(rightValues[j++]);
+      record(values, `Copy remaining value into merge output for range [${left}, ${right}].`, null, merged);
+    }
+
+    for (let index = 0; index < merged.length; index++) {
+      values[left + index] = merged[index];
+      writes++;
+    }
+    record(values, `Write merged range [${left}, ${right}]: [${merged.join(", ")}].`);
+    return merged;
+  }
+
+  if (values.length > 0) sortRange(0, values.length - 1);
+  record(values, "Array sorted with merge sort.", null, undefined, true);
   return steps;
 }

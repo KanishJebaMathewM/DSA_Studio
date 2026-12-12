@@ -23,8 +23,8 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }));
 
-vi.mock("@/components/auth/GitHubSignInButton", () => ({
-  GitHubSignInButton: () => null,
+vi.mock("@/components/auth/OAuthSignInButtons", () => ({
+  OAuthSignInButtons: () => null,
 }));
 
 const FALLBACK_MESSAGE = "Something went wrong. Please try again.";

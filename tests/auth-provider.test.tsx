@@ -86,6 +86,25 @@ afterEach(() => {
 });
 
 describe("AuthProvider", () => {
+  it.each(["google", "github"] as const)(
+    "starts %s OAuth with a safe callback",
+    async (provider) => {
+      mocks.signInWithOAuth.mockResolvedValue({ error: null });
+      const { result } = renderHook(useTestAuth, { wrapper: createWrapper(null) });
+
+      await act(async () => {
+        await result.current.signInWithOAuth(provider, "/visualizations/array-operations");
+      });
+
+      const callback = new URL("/auth/callback", window.location.origin);
+      callback.searchParams.set("next", "/visualizations/array-operations");
+      expect(mocks.signInWithOAuth).toHaveBeenLastCalledWith({
+        provider,
+        options: { redirectTo: callback.href },
+      });
+    },
+  );
+
   it("initializes a guest without a loading state", () => {
     const { result } = renderHook(useTestAuth, {
       wrapper: createWrapper(null),

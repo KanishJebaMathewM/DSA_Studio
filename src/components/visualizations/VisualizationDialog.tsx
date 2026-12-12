@@ -37,7 +37,7 @@ export function VisualizationDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] w-[calc(100%-1rem)] max-w-3xl overflow-y-auto p-4 sm:p-6 bg-white dark:bg-surface text-slate-900 dark:text-foreground border border-border shadow-2xl">
+      <DialogContent className="max-h-[92vh] w-[calc(100%-1rem)] max-w-3xl overflow-y-auto p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-6 bg-white dark:bg-surface text-slate-900 dark:text-foreground border border-border shadow-2xl">
         <DialogHeader className="space-y-2 border-b border-border/60 pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
             <div className="flex flex-wrap items-center gap-2">
@@ -117,7 +117,7 @@ export function VisualizationDialog({
         </div>
 
         {/* Interactive Visualization Engine & Step Controls */}
-        <InteractiveVisualizer key={definition.id} definition={definition} />
+        <InteractiveVisualizer key={definition.id} definition={definition} inDialog />
       </DialogContent>
     </Dialog>
   );

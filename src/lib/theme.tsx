@@ -6,7 +6,8 @@ const STORAGE_KEY_ARTWORK = "dsa-studio-theme-artwork";
 
 export type ThemeMode = "light" | "dark";
 export type Theme = ThemeMode; // backward compatibility
-export type ThemePresetId = "cozy-room" | "greenhouse-studio" | "mountain-observatory" | "clean-slate";
+export type ThemePresetId =
+  "cozy-room" | "greenhouse-studio" | "mountain-observatory" | "clean-slate";
 
 export interface ThemePreset {
   id: ThemePresetId;
@@ -31,13 +32,13 @@ export interface ThemePreset {
 export const THEME_PRESETS: ThemePreset[] = [
   {
     id: "cozy-room",
-    name: "Cozy Room",
-    tagline: "Day & Night Artwork",
-    description: "Lofi study room with rolling hills by day and moonlit serenity by night.",
+    name: "Copper Canyon",
+    tagline: "Sandstone & Sea Glass",
+    description: "Sculpted apricot sandstone paired with a cool, sea-glass teal accent.",
     hasArtwork: true,
     accentColor: {
-      light: "#D97706",
-      dark: "#FBBF24",
+      light: "#176B62",
+      dark: "#78D8C0",
     },
     background: {
       light: "/themes/cozy-room/day.webp",
@@ -50,9 +51,9 @@ export const THEME_PRESETS: ThemePreset[] = [
   },
   {
     id: "greenhouse-studio",
-    name: "Greenhouse",
-    tagline: "Botanical Day & Night",
-    description: "Sun-drenched botanical greenhouse studio by day, starlit garden by night.",
+    name: "Cedar Vale",
+    tagline: "Forest & Still Water",
+    description: "A misty cedar valley reflected in still water, from sunrise to moonlight.",
     hasArtwork: true,
     accentColor: {
       light: "#059669",
@@ -69,13 +70,13 @@ export const THEME_PRESETS: ThemePreset[] = [
   },
   {
     id: "mountain-observatory",
-    name: "Observatory",
-    tagline: "Celestial Peaks",
-    description: "High-altitude mountain observatory study by day, starry constellation deck by night.",
+    name: "Blue Hour City",
+    tagline: "Blue Glass & Apricot Light",
+    description: "Cobalt glass and quiet rail platforms at sunrise and after dark.",
     hasArtwork: true,
     accentColor: {
       light: "#2563EB",
-      dark: "#818CF8",
+      dark: "#81B6EC",
     },
     background: {
       light: "/themes/mountain-observatory/day.webp",
@@ -222,7 +223,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       cyclePreset,
       setIsArtworkEnabled,
     }),
-    [mode, preset, isArtworkEnabled, isPreferenceRestored]
+    [mode, preset, isArtworkEnabled, isPreferenceRestored],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
@@ -247,4 +248,3 @@ export function useTheme() {
   }
   return context;
 }
-

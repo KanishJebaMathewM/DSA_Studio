@@ -62,7 +62,7 @@ function auth(id: string | null): AuthContextType {
 
     isLoading: false,
 
-    signInWithGitHub: vi.fn(async () => {}),
+    signInWithOAuth: vi.fn(async () => {}),
 
     signOut: vi.fn(async () => {}),
   };

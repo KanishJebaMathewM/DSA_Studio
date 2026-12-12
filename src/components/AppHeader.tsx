@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   ArrowUpRight,
+  BarChart3,
+  Folders,
+  Tags,
   Bookmark,
   Boxes,
   BookOpenCheck,
@@ -36,6 +39,7 @@ import { useGlobalSearch } from "@/lib/search-context";
 import { UserMenu } from "@/components/auth/UserMenu";
 import { TOPICS } from "@/data/problems";
 import { findLibraryProblems } from "@/lib/problem-library";
+import { GoProLink } from "@/components/GoProLink";
 
 const quickLinks = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -46,9 +50,25 @@ const quickLinks = [
   { to: "/revision", label: "Revision", icon: RotateCcw },
   { to: "/bookmarks", label: "Bookmarks", icon: Bookmark },
   { to: "/notes", label: "Notes library", icon: StickyNote },
+  { to: "/sheets", label: "My sheets", icon: Folders },
+  { to: "/progress", label: "Progress", icon: BarChart3 },
+  { to: "/pricing", label: "Pricing", icon: Tags },
 ] as const;
 
 const filterablePaths = new Set(["/", "/practice", "/revision", "/bookmarks", "/progress"]);
+const searchableTopics = TOPICS.map((topic) => ({
+  topic,
+  searchable: [topic.name, topic.short, topic.description, topic.slug].map((text) =>
+    text.toLowerCase(),
+  ),
+}));
+
+function titleRank(title: string, normalized: string) {
+  const name = title.toLowerCase();
+  if (name === normalized) return 0;
+  if (name.startsWith(normalized)) return 1;
+  return name.includes(normalized) ? 2 : 3;
+}
 
 function WorkspaceSearch({ title }: { title: string }) {
   const navigate = useNavigate();
@@ -60,26 +80,22 @@ function WorkspaceSearch({ title }: { title: string }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const canFilter = filterablePaths.has(pathname) || pathname.startsWith("/topics/");
   const term = value.trim();
-  const normalized = term.toLowerCase();
-  const destinations = quickLinks.filter(({ label }) => label.toLowerCase().includes(normalized));
-  const topics = term
-    ? TOPICS.filter((topic) =>
-        [topic.name, topic.short, topic.description, topic.slug].some((text) =>
-          text.toLowerCase().includes(normalized),
-        ),
-      ).slice(0, 4)
-    : [];
-  function titleRank(title: string) {
-    const name = title.toLowerCase();
-    if (name === normalized) return 0;
-    if (name.startsWith(normalized)) return 1;
-    return name.includes(normalized) ? 2 : 3;
-  }
-  const problems = term
-    ? findLibraryProblems({ q: term })
-        .sort((a, b) => titleRank(a.problem.title) - titleRank(b.problem.title))
+  const resultsTerm = open ? term.toLowerCase() : "";
+  const destinations = quickLinks.filter(({ label }) => label.toLowerCase().includes(resultsTerm));
+  const { topics, problems } = useMemo(() => {
+    if (!open || !resultsTerm) return { topics: [], problems: [] };
+    return {
+      topics: searchableTopics
+        .filter(({ searchable }) => searchable.some((text) => text.includes(resultsTerm)))
+        .slice(0, 4)
+        .map(({ topic }) => topic),
+      problems: findLibraryProblems({ q: resultsTerm })
+        .map((entry) => ({ entry, rank: titleRank(entry.problem.title, resultsTerm) }))
+        .sort((a, b) => a.rank - b.rank)
         .slice(0, 6)
-    : [];
+        .map(({ entry }) => entry),
+    };
+  }, [open, resultsTerm]);
 
   useEffect(() => {
     setIsMac(/Mac|iPhone|iPad|iPod/i.test(navigator.userAgent));
@@ -115,13 +131,13 @@ function WorkspaceSearch({ title }: { title: string }) {
       <DialogTrigger asChild>
         <Button
           variant="outline"
-          className="h-10 min-w-10 gap-2 px-2.5 text-muted-foreground sm:w-44 sm:justify-start lg:w-64"
+          className="size-8 shrink-0 gap-2 px-0 text-muted-foreground sm:size-10 xl:w-48 xl:justify-start xl:px-2.5 2xl:w-64"
           aria-label="Search workspace"
           aria-keyshortcuts={isMac ? "Meta+K /" : "Control+K /"}
         >
           <Search aria-hidden="true" className="size-4" />
-          <span className="hidden flex-1 text-left sm:inline">Search workspace</span>
-          <kbd className="hidden shrink-0 rounded border bg-muted px-1.5 py-0.5 text-xs lg:inline">
+          <span className="hidden flex-1 text-left xl:inline">Search workspace</span>
+          <kbd className="hidden shrink-0 rounded border bg-muted px-1.5 py-0.5 text-xs 2xl:inline">
             {isMac ? "⌘ K" : "Ctrl K"}
           </kbd>
         </Button>
@@ -205,11 +221,14 @@ function WorkspaceSearch({ title }: { title: string }) {
                 ))}
               </CommandGroup>
             )}
-            {term && destinations.length === 0 && topics.length === 0 && problems.length === 0 && (
-              <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
-                No workspace results found.
-              </p>
-            )}
+            {resultsTerm &&
+              destinations.length === 0 &&
+              topics.length === 0 &&
+              problems.length === 0 && (
+                <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
+                  No workspace results found.
+                </p>
+              )}
             {term && (
               <CommandGroup heading="Search actions">
                 <CommandItem
@@ -255,20 +274,23 @@ function WorkspaceSearch({ title }: { title: string }) {
 
 export function AppHeader({ title }: { title: string }) {
   return (
-    <header className="sticky top-2 z-30 flex w-full flex-wrap items-center gap-1.5 rounded-xl border border-border/70 bg-card p-2 shadow-sm backdrop-blur-xl sm:gap-2 sm:px-3 md:top-3">
-      <SidebarTrigger className="size-10 shrink-0 md:hidden" title="Toggle sidebar" />
-      <h1 className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight sm:text-base">
-        {title}
-      </h1>
-      <WorkspaceSearch title={title} />
-      <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-        <SoundscapeControl />
-        <ThemeSelector />
-        <div className="hidden xl:block">
-          <GitHubStarsButton />
+    <>
+      <header className="sticky top-[var(--workspace-top-inset)] z-30 flex w-full flex-wrap items-center gap-1 rounded-xl border border-border/70 bg-card p-1.5 shadow-sm backdrop-blur-xl sm:gap-2 sm:p-2 sm:px-3">
+        <SidebarTrigger className="size-8 shrink-0 sm:size-10 md:hidden" title="Toggle sidebar" />
+        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight sm:text-base">
+          {title}
+        </h1>
+        <WorkspaceSearch title={title} />
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+          <SoundscapeControl />
+          <ThemeSelector />
+          <div className="hidden xl:block">
+            <GitHubStarsButton />
+          </div>
+          <UserMenu />
         </div>
-        <UserMenu />
-      </div>
-    </header>
+        <GoProLink />
+      </header>
+    </>
   );
 }

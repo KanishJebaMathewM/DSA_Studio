@@ -37,12 +37,16 @@ function ProblemLibraryPage() {
   const progress = useProgress();
   const { ready } = useProgressAccess();
   const waiting = Boolean(search.status && !search.problem && !ready);
+  const searchProgress = search.status && !search.problem ? progress : undefined;
   const matches = useMemo(
     () =>
       waiting
         ? []
-        : findLibraryProblems(search.problem ? { problem: search.problem } : search, progress),
-    [search, progress, waiting],
+        : findLibraryProblems(
+            search.problem ? { problem: search.problem } : search,
+            searchProgress,
+          ),
+    [search, searchProgress, waiting],
   );
   const pageCount = Math.max(1, Math.ceil(matches.length / LIBRARY_PAGE_SIZE));
   const page = Math.min(search.page ?? 1, pageCount);

@@ -1,0 +1,25 @@
+name: Issue Claims
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  assign:
+    if: github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.type == 'User' && contains(github.event.comment.body, 'claim')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const claimIssue = require('./.github/scripts/claim-issue.cjs');
+            await claimIssue({ github, context, core });

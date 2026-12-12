@@ -1,6 +1,14 @@
 import { useRef, useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { ArrowRight, Check, CreditCard, FlaskConical, Link2, Users } from "lucide-react";
+import {
+  ArrowRight,
+  CalendarDays,
+  Check,
+  CreditCard,
+  FlaskConical,
+  Link2,
+  Users,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { StudioLogo } from "@/components/StudioLogo";
 import { Button } from "@/components/ui/button";
@@ -12,18 +20,30 @@ const plans = [
     id: "free",
     name: "Free",
     price: 0,
+    markedPrice: 0,
     goal: 0,
     description: "Learn and practice at your own pace.",
   },
-  { id: "plus", name: "Plus", price: 199, goal: 5, description: "For a regular practice routine." },
+  {
+    id: "plus",
+    name: "Plus",
+    price: 199,
+    markedPrice: 299,
+    goal: 5,
+    description: "For a regular practice routine.",
+  },
   {
     id: "pro",
     name: "Pro",
     price: 399,
+    markedPrice: 599,
     goal: 10,
     description: "For deeper review and more sharing options.",
   },
 ] as const;
+
+const OFFER_END = Date.parse("2027-01-01T00:00:00+05:30");
+const formatPrice = (amount: number) => "₹" + amount;
 
 const sharedFeatures = [
   "Problem Library and guided visualizations",
@@ -61,11 +81,13 @@ export const Route = createFileRoute("/pricing")({
       },
     ],
   }),
+  loader: () => Date.now() < OFFER_END,
   component: Pricing,
 });
 
 function Pricing() {
   const { ref } = Route.useSearch();
+  const offerActive = Route.useLoaderData();
   const demoHeading = useRef<HTMLHeadingElement>(null);
   const [selection, setSelection] = useState<PreviewPlan>("plus");
   const [referral, setReferral] = useState("");
@@ -73,6 +95,7 @@ function Pricing() {
   const [paid, setPaid] = useState<Partial<Record<PreviewPlan, boolean>>>({});
   const [message, setMessage] = useState("");
   const selected = selection === "plus" ? plans[1] : plans[2];
+  const checkoutPrice = offerActive ? selected.price : selected.markedPrice;
   const unlocked = Boolean(paid[selection] || invites >= selected.goal);
 
   function previewPlan(id: PreviewPlan) {
@@ -107,6 +130,12 @@ function Pricing() {
             <FlaskConical aria-hidden="true" className="size-4" />
             Plus and Pro are demos. No payment is collected.
           </p>
+          {offerActive && (
+            <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-primary/20 bg-primary-soft px-3 py-2 text-sm font-semibold text-foreground">
+              <CalendarDays aria-hidden="true" className="size-4 text-primary" />
+              Demo offer ends <time dateTime="2026-12-31">31 December 2026</time> (IST)
+            </p>
+          )}
           {ref && (
             <p role="status" className="mt-2 text-sm text-muted-foreground">
               You opened a sample referral link.
@@ -133,14 +162,26 @@ function Pricing() {
                 </span>
               </div>
               <p className="mt-1 text-sm text-muted-foreground">{plan.description}</p>
-              <p className="mt-5 text-4xl font-bold tracking-tight tabular-nums">
-                ₹{plan.price}
-                {plan.id !== "free" && (
-                  <span className="ml-1 text-sm font-normal text-muted-foreground">
-                    / month in demo
-                  </span>
+              <div className="mt-5 min-h-17">
+                {plan.id !== "free" && offerActive && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <span>
+                      Marked price <del>{formatPrice(plan.markedPrice)}</del>
+                    </span>
+                    <span className="rounded-md bg-primary-soft px-2 py-0.5 font-semibold text-foreground">
+                      Save {formatPrice(plan.markedPrice - plan.price)}
+                    </span>
+                  </div>
                 )}
-              </p>
+                <p className="mt-1 text-4xl font-bold tracking-tight tabular-nums">
+                  {formatPrice(offerActive ? plan.price : plan.markedPrice)}
+                  {plan.id !== "free" && (
+                    <span className="ml-1 text-sm font-normal text-muted-foreground">
+                      / month in demo
+                    </span>
+                  )}
+                </p>
+              </div>
               <p className="mt-1 text-sm text-muted-foreground">
                 {plan.id === "free"
                   ? "Free to get started"
@@ -215,12 +256,12 @@ function Pricing() {
                 disabled={Boolean(paid[selection])}
                 onClick={() => {
                   setPaid((previous) => ({ ...previous, [selection]: true }));
-                  setMessage("Simulated ₹" + selected.price + " checkout complete.");
+                  setMessage("Simulated " + formatPrice(checkoutPrice) + " checkout complete.");
                 }}
               >
                 {paid[selection]
                   ? "Simulation complete"
-                  : "Simulate ₹" + selected.price + " checkout"}
+                  : "Simulate " + formatPrice(checkoutPrice) + " checkout"}
               </Button>
             </section>
             <section className="min-w-0 space-y-3 rounded-lg border border-border/70 bg-surface-muted/65 p-4">

@@ -7,7 +7,7 @@ const colors = {
   swapped: "bg-primary",
   complete: "bg-success",
   outside: "bg-muted-foreground/20",
-  pending: "bg-sky-500",
+  pending: "bg-primary/65",
 };
 
 export function SortingVisualization({
@@ -55,6 +55,34 @@ export function SortingVisualization({
             })}
           </div>
         </div>
+      )}
+      {step.mergeOutput && (
+        <div
+          className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm"
+          aria-label="Temporary merge output"
+        >
+          <p className="mb-1 text-xs font-semibold text-muted-foreground">Temporary merge output</p>
+          <p className="font-mono tabular-nums">[{step.mergeOutput.join(", ")}]</p>
+        </div>
+      )}
+      {step.metrics && (
+        <dl
+          aria-label="Algorithm work counters"
+          className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-lg border border-border/60 bg-surface-muted/50 px-3 py-2 text-xs"
+        >
+          <div className="flex items-center gap-1.5">
+            <dt className="text-muted-foreground">Comparisons</dt>
+            <dd className="font-mono font-semibold tabular-nums text-foreground">
+              {step.metrics.comparisons}
+            </dd>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <dt className="text-muted-foreground">Array writes</dt>
+            <dd className="font-mono font-semibold tabular-nums text-foreground">
+              {step.metrics.writes}
+            </dd>
+          </div>
+        </dl>
       )}
       {!spatial && (
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">

@@ -1,10 +1,14 @@
 import { useId, useMemo, useState } from "react";
-import { ChevronDown, Link2, RotateCcw, Sparkles } from "lucide-react";
+import { Box, ChevronDown, Layers2, Link2, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useStepPlayer } from "@/hooks/use-step-player";
 import { DEFAULT_SCENE_CAMERA } from "@/lib/visualizations/camera";
+import { getVisualizationScenarios } from "@/lib/visualizations/scenarios";
+import { createStepLink } from "@/lib/visualizations/share-link";
+import { ARRAY_OPERATIONS_ID } from "@/lib/visualizations/array-operations";
+import { ArrayOperationControls } from "./ArrayOperationControls";
 import { GraphVisualization } from "./GraphVisualization";
 import { SortingVisualization } from "./SortingVisualization";
 import { SpatialVisualization } from "./SpatialVisualization";
@@ -24,9 +28,19 @@ export function InteractiveVisualizer(props: {
   definition: VisualizationDefinition;
   className?: string;
   initialStep?: number;
+  inDialog?: boolean;
+  sharedTrace?: string | null;
 }) {
   return (
-    <VisualizationPlayer key={props.definition.id + ":" + (props.initialStep ?? 1)} {...props} />
+    <VisualizationPlayer
+      key={JSON.stringify([
+        props.definition.id,
+        props.initialStep,
+        props.sharedTrace ?? undefined,
+        props.sharedTrace === null,
+      ])}
+      {...props}
+    />
   );
 }
 
@@ -34,15 +48,28 @@ function VisualizationPlayer({
   definition,
   className = "",
   initialStep,
+  inDialog = false,
+  sharedTrace,
 }: {
   definition: VisualizationDefinition;
   className?: string;
   initialStep?: number;
+  inDialog?: boolean;
+  sharedTrace?: string | null;
 }) {
-  const [input, setInput] = useState<GraphInput | SortingInput | TraceInput>(
-    definition.defaultInput,
+  const [restoredTrace] = useState(() =>
+    typeof sharedTrace === "string" ? definition.parseInput(sharedTrace) : null,
   );
-  const [raw, setRaw] = useState(definition.defaultValueText);
+  const invalidSharedLink = sharedTrace !== undefined && !restoredTrace?.ok;
+  const initialText =
+    restoredTrace?.ok && typeof sharedTrace === "string"
+      ? sharedTrace
+      : definition.defaultValueText;
+  const [input, setInput] = useState<GraphInput | SortingInput | TraceInput>(
+    restoredTrace?.ok ? restoredTrace.input : definition.defaultInput,
+  );
+  const [raw, setRaw] = useState(initialText);
+  const [appliedText, setAppliedText] = useState(initialText);
   const [error, setError] = useState<string | null>(null);
   const [speed, setSpeed] = useState(1);
   const [view, setView] = useState<"2D" | "3D">("2D");
@@ -50,6 +77,12 @@ function VisualizationPlayer({
   const [customOpen, setCustomOpen] = useState(false);
   const [linkFeedback, setLinkFeedback] = useState("");
   const inputId = useId();
+  const hasArrayOperations = definition.id === ARRAY_OPERATIONS_ID;
+  const scenarios = getVisualizationScenarios(definition);
+  const activeScenario = scenarios.find(
+    ([, text, lookFor]) => text === appliedText && Boolean(lookFor),
+  );
+  const scenarioNoteId = inputId + "-scenario-note";
 
   const steps = useMemo(() => {
     if (definition.kind === "graph") {
@@ -61,7 +94,7 @@ function VisualizationPlayer({
     return definition.generateSteps(input as SortingInput) as SortingStep[];
   }, [definition, input]);
 
-  const player = useStepPlayer(steps.length, speed, (initialStep ?? 1) - 1);
+  const player = useStepPlayer(steps.length, speed, invalidSharedLink ? 0 : (initialStep ?? 1) - 1);
   const step = steps[Math.min(player.index, steps.length - 1)];
   const trace = definition.kind === "trace" ? (step as TraceStep) : undefined;
   const traceSteps = definition.kind === "trace" ? (steps as TraceStep[]) : [];
@@ -93,8 +126,8 @@ function VisualizationPlayer({
     ...traceSteps.flatMap((entry) => entry.chart?.map(({ value }) => value) ?? []),
   );
 
-  const applyCustomInput = () => {
-    const result = definition.parseInput(raw);
+  const applyInput = (text: string) => {
+    const result = definition.parseInput(text);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -102,6 +135,8 @@ function VisualizationPlayer({
     setError(null);
     player.reset();
     setInput(result.input);
+    setRaw(text);
+    setAppliedText(text);
     setCustomOpen(false);
   };
 
@@ -109,17 +144,25 @@ function VisualizationPlayer({
     player.reset();
     setInput(definition.defaultInput);
     setRaw(definition.defaultValueText);
+    setAppliedText(definition.defaultValueText);
     setError(null);
   };
 
   async function copyStepLink() {
-    const url = new URL(window.location.href);
-    url.searchParams.set("step", String(player.index + 1));
+    const url = createStepLink(
+      window.location.href,
+      player.index + 1,
+      input === definition.defaultInput ? undefined : appliedText,
+    );
+    if (url === null) {
+      setLinkFeedback("This input is too long to share in a link. Try a shorter input.");
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(url.href);
+      await navigator.clipboard.writeText(url);
       setLinkFeedback("Step " + (player.index + 1) + " link copied.");
     } catch {
-      setLinkFeedback("Copy this link: " + url.href);
+      setLinkFeedback("Copy this link: " + url);
     }
   }
 
@@ -141,7 +184,15 @@ function VisualizationPlayer({
   );
 
   const stage = trace ? (
-    <TraceStage step={trace} scale={chartScale} />
+    view === "3D" ? (
+      <SpatialVisualization
+        scene={{ kind: "trace", step: trace, scale: chartScale }}
+        camera={camera}
+        setCamera={setCamera}
+      />
+    ) : (
+      <TraceStage step={trace} scale={chartScale} />
+    )
   ) : definition.kind === "graph" ? (
     <GraphVisualization
       input={input as GraphInput}
@@ -178,7 +229,7 @@ function VisualizationPlayer({
       aria-keyshortcuts="ArrowLeft ArrowRight"
       tabIndex={0}
       className={
-        "space-y-3.5 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring " +
+        "space-y-3.5 rounded-xl pb-[env(safe-area-inset-bottom)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring " +
         className
       }
       onKeyDown={(event) => {
@@ -191,36 +242,116 @@ function VisualizationPlayer({
         }
       }}
     >
-      {!trace && (
-        <div role="group" aria-label="Visualization view" className="flex justify-end gap-1">
-          {(["2D", "3D"] as const).map((mode) => (
+      {invalidSharedLink && (
+        <p role="alert" className="text-sm text-muted-foreground">
+          This shared input is invalid. The default example has been loaded.
+        </p>
+      )}
+      {hasArrayOperations && (
+        <ArrayOperationControls
+          defaultText={definition.defaultValueText}
+          initialTrace={restoredTrace?.ok ? initialText : undefined}
+          atEnd={player.atEnd}
+          hasRun={input !== definition.defaultInput}
+          onRun={(input, text) => {
+            player.reset();
+            setInput(input);
+            setAppliedText(text);
+          }}
+          onRestore={restoreDefault}
+        />
+      )}
+      {scenarios.length > 0 && (
+        <div className="space-y-1.5">
+          <div
+            role="group"
+            aria-label="Input scenarios"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            <span className="mr-1 text-xs font-semibold text-muted-foreground">Try a case</span>
             <Button
-              key={mode}
               type="button"
               size="sm"
-              variant={mode === view ? "secondary" : "ghost"}
-              aria-pressed={mode === view}
-              onClick={() => setView(mode)}
+              variant={appliedText === definition.defaultValueText ? "secondary" : "outline"}
+              aria-pressed={appliedText === definition.defaultValueText}
+              onClick={restoreDefault}
             >
-              {mode}
+              Default
+            </Button>
+            {scenarios.map(([label, text, lookFor]) => (
+              <Button
+                key={label}
+                type="button"
+                size="sm"
+                variant={appliedText === text ? "secondary" : "outline"}
+                aria-pressed={appliedText === text}
+                aria-describedby={appliedText === text && lookFor ? scenarioNoteId : undefined}
+                title={lookFor || undefined}
+                onClick={() => applyInput(text)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          {activeScenario?.[2] && (
+            <p id={scenarioNoteId} className="text-xs text-muted-foreground">
+              <span className="font-semibold text-foreground">Look for: </span>
+              {activeScenario[2]}
+            </p>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2.5">
+        <h2 className="text-sm font-semibold text-foreground">Interactive playback</h2>
+        <div
+          role="group"
+          aria-label="Visualization view"
+          className="inline-flex items-center gap-0.5 rounded-lg border border-border/70 bg-surface-muted p-0.5"
+        >
+          {(
+            [
+              { label: "2D", Icon: Layers2 },
+              { label: "3D", Icon: Box },
+            ] as const
+          ).map(({ label, Icon }) => (
+            <Button
+              key={label}
+              type="button"
+              size="sm"
+              variant="ghost"
+              className={
+                "h-8 gap-1.5 rounded-md px-2.5 " +
+                (label === view
+                  ? "bg-card text-primary shadow-xs hover:bg-card"
+                  : "text-muted-foreground")
+              }
+              aria-pressed={label === view}
+              onClick={() => setView(label)}
+            >
+              <Icon aria-hidden="true" className="size-3.5" />
+              {label}
             </Button>
           ))}
         </div>
-      )}
+      </div>
       <div className="@container">
         {detail ? (
           <>
-            <div className="grid min-w-0 gap-3 @min-[48rem]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-              <div className="min-w-0 space-y-3">
-                {stage}
+            <div className="grid min-w-0 gap-3 @min-[48rem]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] @min-[48rem]:grid-rows-[auto_1fr]">
+              <div className="min-w-0 @min-[48rem]:col-start-1">{stage}</div>
+              <div
+                className={`self-start sticky ${inDialog ? "top-0" : "top-14"} z-20 min-w-0 @min-[48rem]:static @min-[48rem]:col-start-1`}
+              >
                 {controls}
               </div>
-              <TraceDetails
-                step={detail}
-                code={definition.theory.pseudocode}
-                index={player.index}
-                total={steps.length}
-              />
+              <div className="min-w-0 @min-[48rem]:col-start-2 @min-[48rem]:row-start-1 @min-[48rem]:row-span-2">
+                <TraceDetails
+                  step={detail}
+                  code={definition.theory.pseudocode}
+                  index={player.index}
+                  total={steps.length}
+                />
+              </div>
             </div>
             <nav
               aria-label="Walkthrough steps"
@@ -244,6 +375,7 @@ function VisualizationPlayer({
         ) : (
           <div className="space-y-3">
             {stage}
+            {controls}
             <p
               role="status"
               className="rounded-lg border border-border/80 bg-surface-muted/80 px-3.5 py-2.5 text-sm text-foreground"
@@ -251,15 +383,15 @@ function VisualizationPlayer({
               <span className="mr-1.5 font-semibold text-primary">Step {player.index + 1}:</span>
               {step.message}
             </p>
-            {controls}
           </div>
         )}
       </div>
 
-      {initialStep !== undefined && input === definition.defaultInput && (
+      {initialStep !== undefined && (
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={copyStepLink}>
-            <Link2 aria-hidden="true" /> Copy step link
+            <Link2 aria-hidden="true" />
+            {input === definition.defaultInput ? "Copy step link" : "Copy custom step link"}
           </Button>
           <span role="status" className="break-all text-xs text-muted-foreground">
             {linkFeedback}
@@ -268,66 +400,68 @@ function VisualizationPlayer({
       )}
 
       {/* Custom Input Accordion */}
-      <Collapsible
-        open={customOpen}
-        onOpenChange={setCustomOpen}
-        className="rounded-lg border border-border/70 bg-surface/80 p-3"
-      >
-        <CollapsibleTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="w-full justify-between text-xs font-medium text-muted-foreground hover:text-foreground"
-          >
-            <span className="flex items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5 text-primary" />
-              Custom input
-            </span>
-            <ChevronDown
-              aria-hidden="true"
-              className={`h-4 w-4 transition-transform ${customOpen ? "rotate-180" : ""}`}
-            />
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent className="pt-3">
-          <div className="space-y-2">
-            <label htmlFor={inputId} className="text-xs font-medium text-foreground">
-              {definition.inputHint}
-            </label>
-            <Textarea
-              id={inputId}
-              value={raw}
-              onChange={(e) => {
-                setRaw(e.target.value);
-                if (error) setError(null);
-              }}
-              rows={3}
-              className="font-mono text-xs bg-surface border-border text-foreground"
-              aria-invalid={!!error}
-              aria-describedby={error ? `${inputId}-error` : undefined}
-            />
-            {error && (
-              <p
-                id={`${inputId}-error`}
-                role="alert"
-                className="text-xs font-medium text-destructive"
-              >
-                {error}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2 pt-1">
-              <Button type="button" size="sm" onClick={applyCustomInput}>
-                Apply input
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={restoreDefault}>
-                <RotateCcw className="h-3.5 w-3.5 mr-1" />
-                Restore default
-              </Button>
+      {!hasArrayOperations && (
+        <Collapsible
+          open={customOpen}
+          onOpenChange={setCustomOpen}
+          className="rounded-lg border border-border/70 bg-surface/80 p-3"
+        >
+          <CollapsibleTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="w-full justify-between text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              <span className="flex items-center gap-1.5">
+                <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
+                Custom input
+              </span>
+              <ChevronDown
+                aria-hidden="true"
+                className={`h-4 w-4 transition-transform ${customOpen ? "rotate-180" : ""}`}
+              />
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="pt-3">
+            <div className="space-y-2">
+              <label htmlFor={inputId} className="text-xs font-medium text-foreground">
+                {definition.inputHint}
+              </label>
+              <Textarea
+                id={inputId}
+                value={raw}
+                onChange={(e) => {
+                  setRaw(e.target.value);
+                  if (error) setError(null);
+                }}
+                rows={3}
+                className="font-mono text-xs bg-surface border-border text-foreground"
+                aria-invalid={!!error}
+                aria-describedby={error ? `${inputId}-error` : undefined}
+              />
+              {error && (
+                <p
+                  id={`${inputId}-error`}
+                  role="alert"
+                  className="text-xs font-medium text-destructive"
+                >
+                  {error}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button type="button" size="sm" onClick={() => applyInput(raw)}>
+                  Apply input
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={restoreDefault}>
+                  <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                  Restore default
+                </Button>
+              </div>
             </div>
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
     </div>
   );
 }

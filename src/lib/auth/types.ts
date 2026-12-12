@@ -15,6 +15,8 @@ export interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
 
-  signInWithGitHub: (next?: string) => Promise<void>;
+  signInWithOAuth: (provider: OAuthProvider, next?: string) => Promise<void>;
   signOut: () => Promise<void | "cancelled">;
 }
+
+export type OAuthProvider = "github" | "google";

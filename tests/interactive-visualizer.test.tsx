@@ -1,15 +1,140 @@
 ﻿import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { InteractiveVisualizer } from "@/components/visualizations/InteractiveVisualizer";
-import { TOPICS } from "@/data/problems";
-import { getVisualization, getVisualizationsForTopic } from "@/lib/visualizations/registry";
+import { getProblem, TOPICS } from "@/data/problems";
+import {
+  getRelatedPracticeProblems,
+  getVisualization,
+  getVisualizationsForTopic,
+  VISUALIZATIONS,
+} from "@/lib/visualizations/registry";
+import { getVisualizationScenarios } from "@/lib/visualizations/scenarios";
 
 afterEach(cleanup);
 
 describe("InteractiveVisualizer", () => {
+  it("resolves related practice IDs against the catalog and ignores inherited keys", () => {
+    expect(getRelatedPracticeProblems("binary-search", getProblem).map(({ id }) => id)).toEqual([
+      "binary-search",
+      "search-insert-position",
+      "sqrtx",
+    ]);
+    expect(getRelatedPracticeProblems("constructor", getProblem)).toEqual([]);
+    expect(getRelatedPracticeProblems("__proto__", getProblem)).toEqual([]);
+  });
+
   it("provides a playable lesson for every catalog topic", () => {
     for (const topic of TOPICS) {
       expect(getVisualizationsForTopic(topic.slug).length, topic.name).toBeGreaterThan(0);
+    }
+  });
+
+  it("provides a valid alternate case for every algorithm lesson", () => {
+    for (const definition of VISUALIZATIONS) {
+      if (definition.id === "array-operations") continue;
+      const scenarios = getVisualizationScenarios(definition);
+      expect(scenarios.length, definition.id).toBeGreaterThan(0);
+      for (const [label, text] of scenarios) {
+        expect(definition.parseInput(text).ok, definition.id + " " + label).toBe(true);
+      }
+    }
+  });
+
+  it("offers the edge cases from the issue for Binary Search and Maximum Subarray", () => {
+    const binary = getVisualization("binary-search")!;
+    const labels = getVisualizationScenarios(binary).map(([label]) => label);
+    expect(labels).toContain("Target missing");
+    expect(labels).toContain("Duplicate values");
+
+    const absent = getVisualizationScenarios(binary).find(([label]) => label === "Target missing")!;
+    const absentInput = binary.parseInput(absent[1]);
+    if (!absentInput.ok) throw new Error(absentInput.error);
+    expect(binary.generateSteps(absentInput.input).at(-1)?.message).toContain("absent");
+
+    const duplicates = getVisualizationScenarios(binary).find(
+      ([label]) => label === "Duplicate values",
+    )!;
+    const { values } = (
+      binary.parseInput(duplicates[1]) as { ok: true; input: { values: number[] } }
+    ).input;
+    expect(new Set(values).size).toBeLessThan(values.length);
+
+    const maximum = getVisualization("maximum-subarray")!;
+    const allNegative = getVisualizationScenarios(maximum).find(
+      ([label]) => label === "All negative",
+    )!;
+    expect(allNegative[1].split(",").every((value) => Number(value) < 0)).toBe(true);
+    const parsed = maximum.parseInput(allNegative[1]);
+    if (!parsed.ok || maximum.kind !== "trace") throw new Error("Invalid All negative preset");
+    expect(maximum.generateSteps(parsed.input).at(-1)?.facts).toContainEqual({
+      label: "Best sum",
+      value: -2,
+    });
+  });
+
+  it("applies a preset through the parser, restarts playback, and keeps it editable", () => {
+    const definition = getVisualization("binary-search")!;
+    render(<InteractiveVisualizer definition={definition} />);
+    const timeline = screen.getByRole<HTMLInputElement>("slider", { name: "Step timeline" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+    expect(timeline.value).toBe("2");
+
+    const preset = screen.getByRole("button", { name: "Duplicate values" });
+    fireEvent.click(preset);
+    expect(timeline.value).toBe("0");
+    expect(preset.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText(/Look for:/).parentElement?.textContent).toContain("index 3");
+
+    fireEvent.click(screen.getByRole("button", { name: "Custom input" }));
+    const textbox = screen.getByRole<HTMLTextAreaElement>("textbox");
+    expect(textbox.value).toBe("4 | 1, 4, 4, 4, 4, 4, 9");
+    fireEvent.change(textbox, { target: { value: "9 | 1, 4, 4, 4, 4, 4, 9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply input" }));
+    expect(timeline.value).toBe("0");
+    expect(preset.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByText(/Look for:/)).toBeNull();
+  });
+
+  it("shows array shifts and lets a completed result feed the next operation", () => {
+    const definition = getVisualization("array-operations")!;
+    render(<InteractiveVisualizer definition={definition} />);
+    fireEvent.click(screen.getByRole("button", { name: "Trace insert" }));
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Use result" }).disabled).toBe(
+      true,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+    expect(screen.getByText("Move index 3 to 4.")).toBeDefined();
+    const timeline = screen.getByRole<HTMLInputElement>("slider", { name: "Step timeline" });
+    fireEvent.change(timeline, { target: { value: timeline.max } });
+    fireEvent.click(screen.getByRole("button", { name: "Use result" }));
+    expect(screen.getByLabelText<HTMLInputElement>("Array values").value).toBe("4, 5, 7, -2, 9");
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.change(screen.getByLabelText("Index"), { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Trace delete" }));
+    expect(screen.getByRole("alert").textContent).toContain("Use an index from 0 to 4.");
+  });
+
+  it("makes every supported array operation directly selectable", () => {
+    const definition = getVisualization("array-operations")!;
+    render(<InteractiveVisualizer definition={definition} />);
+
+    for (const operation of [
+      "Access",
+      "Update",
+      "Insert",
+      "Append",
+      "Delete",
+      "Pop",
+      "Search",
+      "Traverse",
+      "Swap",
+      "Reverse",
+    ]) {
+      const button = screen.getByRole("button", { name: operation });
+      fireEvent.click(button);
+      expect(button.getAttribute("aria-pressed"), operation).toBe("true");
     }
   });
 
@@ -37,6 +162,53 @@ describe("InteractiveVisualizer", () => {
     expect(definition.generateSteps(parsed.input).at(-1)?.facts).toEqual([
       { label: "Prefix sum", value: 5 },
     ]);
+  });
+
+  it("shows cumulative comparison and write counts that follow the current sorting step", () => {
+    const definition = getVisualization("bubble-sort")!;
+    render(<InteractiveVisualizer definition={definition} />);
+    const counters = () =>
+      [...screen.getByLabelText("Algorithm work counters").querySelectorAll("dd")].map(
+        (node) => node.textContent,
+      );
+
+    expect(counters()).toEqual(["0", "0"]);
+    fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+    expect(counters()).toEqual(["1", "2"]);
+    fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+    expect(counters()).toEqual(["2", "2"]);
+    fireEvent.click(screen.getByRole("button", { name: "Previous step" }));
+    expect(counters()).toEqual(["1", "2"]);
+
+    const timeline = screen.getByRole<HTMLInputElement>("slider", { name: "Step timeline" });
+    fireEvent.change(timeline, { target: { value: timeline.max } });
+    expect(counters()).toEqual(["20", "20"]);
+    fireEvent.click(screen.getByRole("button", { name: "Replay execution" }));
+    expect(counters()).toEqual(["0", "0"]);
+  });
+
+  it("recomputes sorting counters for custom input and after restoring the default", () => {
+    const definition = getVisualization("bubble-sort")!;
+    render(<InteractiveVisualizer definition={definition} />);
+    const counters = () =>
+      [...screen.getByLabelText("Algorithm work counters").querySelectorAll("dd")].map(
+        (node) => node.textContent,
+      );
+
+    fireEvent.click(screen.getByRole("button", { name: "Custom input" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "1, 2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply input" }));
+    expect(counters()).toEqual(["0", "0"]);
+
+    const timeline = screen.getByRole<HTMLInputElement>("slider", { name: "Step timeline" });
+    fireEvent.change(timeline, { target: { value: timeline.max } });
+    expect(counters()).toEqual(["1", "0"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Custom input" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore default" }));
+    expect(counters()).toEqual(["0", "0"]);
+    fireEvent.change(timeline, { target: { value: timeline.max } });
+    expect(counters()).toEqual(["20", "20"]);
   });
 
   it("seeks, restarts playback, and resets when applying an equally long trace", () => {

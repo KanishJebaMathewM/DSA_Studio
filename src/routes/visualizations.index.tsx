@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, Boxes, Search } from "lucide-react";
+import { ArrowRight, Box, Brackets, Search } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ARRAY_OPERATIONS_ID } from "@/lib/visualizations/array-operations";
 import { TOPICS } from "@/data/problems";
 import { getVisualizationsForTopic, VISUALIZATIONS } from "@/lib/visualizations/registry";
 
@@ -47,21 +48,52 @@ function VisualizationsPage() {
 
   return (
     <AppShell title="Visualization Lab">
-      <div className="mx-auto w-full max-w-6xl space-y-5 pb-8">
-        <header className="visualization-stage overflow-hidden rounded-xl border border-border/70 p-5 sm:p-8">
-          <div className="max-w-2xl">
-            <div className="mb-4 grid size-11 place-items-center rounded-lg bg-primary text-primary-foreground shadow-sm">
-              <Boxes aria-hidden="true" className="size-6" />
-            </div>
+      <div className="mx-auto w-full max-w-7xl space-y-3 pb-8">
+        <header className="visualization-stage grid items-center gap-5 overflow-hidden rounded-2xl border border-border/70 p-5 sm:p-7 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
+          <div>
             <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Visualization Lab</h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">
-              Step through an algorithm, change its input, and see how each decision changes the
-              result.
+            <p className="mt-2 max-w-lg text-sm leading-relaxed text-muted-foreground sm:text-base">
+              Explore algorithms step by step. Try your own input and inspect the same state in 2D
+              or 3D.
             </p>
-            <p className="mt-4 text-sm font-medium text-foreground">
-              {VISUALIZATIONS.length} interactive lessons across {topicLessons.length} topics
+            <p className="mt-3 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+              <Box aria-hidden="true" className="size-4 text-primary" />
+              {VISUALIZATIONS.length} lessons across {topicLessons.length} topics
             </p>
           </div>
+          <Link
+            to="/visualizations/$id"
+            params={{ id: ARRAY_OPERATIONS_ID }}
+            className="group grid min-w-0 gap-3 rounded-xl border border-primary/25 bg-card p-3 outline-offset-4 transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-ring sm:p-4"
+          >
+            <span className="flex items-center gap-2 text-sm font-semibold">
+              <Brackets aria-hidden="true" className="size-4 text-primary" />
+              Array Operations
+              <ArrowRight
+                aria-hidden="true"
+                className="ml-auto size-4 text-primary motion-safe:transition-transform group-hover:translate-x-0.5"
+              />
+            </span>
+            <span aria-hidden="true" className="grid grid-cols-5 gap-1.5">
+              {[4, 5, 7, -2, 9].map((value, index) => (
+                <span
+                  key={index}
+                  className="grid min-w-0 justify-items-center gap-1 font-mono text-xs"
+                >
+                  <span
+                    className={
+                      "grid h-8 w-full place-items-center rounded-md border px-2 font-bold sm:min-w-10 " +
+                      (index === 1 ? "lab-focus-cell" : "border-border/70 bg-surface-muted")
+                    }
+                  >
+                    {value}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">{index}</span>
+                </span>
+              ))}
+            </span>
+            <span className="text-xs text-muted-foreground">Insert, delete, search, and more</span>
+          </Link>
         </header>
 
         <div className="grid gap-3 rounded-xl border border-border/70 bg-card p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
@@ -118,31 +150,36 @@ function VisualizationsPage() {
             }
           />
         )}
-        {results.map(({ topic, items }) => (
-          <section key={topic.slug} aria-labelledby={"lab-" + topic.slug} className="space-y-2">
-            <h2 id={"lab-" + topic.slug} className="text-base font-semibold">
-              {topic.name}
-            </h2>
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-              {items.map((item) => (
+        <ul
+          aria-label="Visualization lessons"
+          className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-3"
+        >
+          {results.flatMap(({ topic, items }) =>
+            items.map((item) => (
+              <li key={item.id} className="min-w-0">
                 <Link
-                  key={item.id}
                   to="/visualizations/$id"
                   params={{ id: item.id }}
-                  className="group flex min-w-0 items-start justify-between gap-3 rounded-xl border border-border/70 bg-card p-4 shadow-sm transition-colors hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring"
+                  className="group grid h-full min-h-24 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl border border-border/70 bg-card px-4 py-3.5 outline-offset-2 transition-colors hover:border-primary/60 hover:bg-surface-muted/55 focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   <div className="min-w-0">
-                    <h3 className="font-semibold group-hover:text-primary">{item.name}</h3>
-                    <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                    <p className="text-xs font-medium text-primary">{topic.name}</p>
+                    <h3 className="mt-0.5 text-sm font-semibold group-hover:text-primary">
+                      {item.name}
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                       {item.description}
                     </p>
                   </div>
-                  <ArrowRight aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <ArrowRight
+                    aria-hidden="true"
+                    className="size-4 text-primary motion-safe:transition-transform group-hover:translate-x-0.5"
+                  />
                 </Link>
-              ))}
-            </div>
-          </section>
-        ))}
+              </li>
+            )),
+          )}
+        </ul>
       </div>
     </AppShell>
   );
