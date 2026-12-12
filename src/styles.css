@@ -96,8 +96,8 @@
   --foreground: oklch(0.205 0.04 265); /* slate-900 */
 
   --theme-panel-opacity: 1;
-  --theme-surface: 0.962 0.013 77;
-  --surface: oklch(var(--theme-surface) / var(--theme-panel-opacity));
+  --theme-light-surface: 0.962 0.013 77;
+  --surface: oklch(var(--theme-light-surface) / var(--theme-panel-opacity));
   --surface-muted: color-mix(in oklab, var(--surface), var(--card));
   --hover: oklch(0.955 0.008 247);
 
@@ -162,8 +162,8 @@
   --background: oklch(0.19 0.03 265); /* #0F172A */
   --foreground: oklch(0.965 0.005 247);
 
-  --theme-surface: 0.313 0.011 78;
-  --surface: oklch(var(--theme-surface) / var(--theme-panel-opacity));
+  /* Carry the daylight tint into the darker shell without introducing a separate palette. */
+  --surface: color-mix(in oklab, var(--card) 83%, oklch(var(--theme-light-surface)));
   --surface-muted: color-mix(in oklab, var(--surface), var(--card));
   --hover: oklch(0.275 0.03 265);
 
@@ -243,7 +243,7 @@
 html[data-theme="cozy-room"],
 [data-theme="cozy-room"] {
   --theme-hue: 32;
-  --theme-surface: 0.956 0.024 80;
+  --theme-light-surface: 0.956 0.024 80;
   --primary: oklch(0.48 0.12 177);
   --primary-foreground: oklch(0.99 0 0);
   --primary-soft: oklch(0.94 0.04 170);
@@ -257,7 +257,6 @@ html[data-theme="cozy-room"],
 
 html[data-theme="cozy-room"].dark,
 [data-theme="cozy-room"].dark {
-  --theme-surface: 0.325 0.025 79;
   --primary: oklch(0.77 0.12 174);
   --primary-foreground: oklch(0.16 0.03 174);
   --primary-soft: oklch(0.29 0.06 174);
@@ -273,7 +272,7 @@ html[data-theme="cozy-room"].dark,
 html[data-theme="greenhouse-studio"],
 [data-theme="greenhouse-studio"] {
   --theme-hue: 152;
-  --theme-surface: 0.957 0.027 87;
+  --theme-light-surface: 0.957 0.027 87;
   --primary: oklch(0.5 0.15 152);
   --primary-foreground: oklch(0.99 0 0);
   --primary-soft: oklch(0.94 0.04 152);
@@ -287,7 +286,6 @@ html[data-theme="greenhouse-studio"],
 
 html[data-theme="greenhouse-studio"].dark,
 [data-theme="greenhouse-studio"].dark {
-  --theme-surface: 0.345 0.025 87;
   --primary: oklch(0.7 0.15 155);
   --primary-foreground: oklch(0.13 0.03 155);
   --primary-soft: oklch(0.27 0.06 155);
@@ -303,7 +301,7 @@ html[data-theme="greenhouse-studio"].dark,
 html[data-theme="mountain-observatory"],
 [data-theme="mountain-observatory"] {
   --theme-hue: 250;
-  --theme-surface: 0.954 0.022 302;
+  --theme-light-surface: 0.954 0.022 302;
   --primary: oklch(0.52 0.18 245);
   --primary-foreground: oklch(0.99 0 0);
   --primary-soft: oklch(0.94 0.04 245);
@@ -320,7 +318,6 @@ html[data-theme="mountain-observatory"],
 
 html[data-theme="mountain-observatory"].dark,
 [data-theme="mountain-observatory"].dark {
-  --theme-surface: 0.327 0.033 299;
   --primary: oklch(0.76 0.11 250);
   --primary-foreground: oklch(0.15 0.035 250);
   --primary-soft: oklch(0.28 0.06 250);

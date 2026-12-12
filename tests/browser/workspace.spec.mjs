@@ -92,23 +92,15 @@ test("workspace navigation lives in the sidebar and Go Pro stays in the header",
   );
 });
 
-const themeSurfaces = {
-  light: {
-    "clean-slate": "oklch(0.962 0.013 77)",
-    "cozy-room": "oklch(0.956 0.024 80 / 0.96)",
-    "greenhouse-studio": "oklch(0.957 0.027 87 / 0.96)",
-    "mountain-observatory": "oklch(0.954 0.022 302 / 0.96)",
-  },
-  dark: {
-    "clean-slate": "oklch(0.313 0.011 78)",
-    "cozy-room": "oklch(0.325 0.025 79 / 0.96)",
-    "greenhouse-studio": "oklch(0.345 0.025 87 / 0.96)",
-    "mountain-observatory": "oklch(0.327 0.033 299 / 0.96)",
-  },
+const lightThemeSurfaces = {
+  "clean-slate": "0.962 0.013 77",
+  "cozy-room": "0.956 0.024 80",
+  "greenhouse-studio": "0.957 0.027 87",
+  "mountain-observatory": "0.954 0.022 302",
 };
 
-for (const [mode, surfaces] of Object.entries(themeSurfaces)) {
-  test("all four themes keep a distinct content color in " + mode + " mode", async ({ page }) => {
+for (const mode of ["light", "dark"]) {
+  test("all four themes use the same card tint family in " + mode + " mode", async ({ page }) => {
     await page.addInitScript((value) => {
       localStorage.setItem("dsa-sheet-theme", value);
     }, mode);
@@ -118,12 +110,30 @@ for (const [mode, surfaces] of Object.entries(themeSurfaces)) {
     const progress = page.locator(".bg-surface").filter({
       has: page.getByText("DSA Progress", { exact: true }),
     });
-    for (const [preset, surface] of Object.entries(surfaces)) {
+    for (const [preset, tint] of Object.entries(lightThemeSurfaces)) {
       await page.evaluate((value) => {
         localStorage.setItem("dsa-studio-theme-preset", value);
       }, preset);
       await page.reload();
       await expect(page.locator("html")).toHaveAttribute("data-theme", preset);
+      const light = "oklch(" + tint + (preset === "clean-slate" ? ")" : " / 0.96)");
+      const surface =
+        mode === "light"
+          ? light
+          : await banner.evaluate((header, color) => {
+              const patch = document.createElement("span");
+              patch.hidden = true;
+              patch.style.backgroundColor =
+                "color-mix(in oklab, " +
+                getComputedStyle(header).backgroundColor +
+                " 83%, oklch(" +
+                color +
+                "))";
+              document.body.append(patch);
+              const expected = getComputedStyle(patch).backgroundColor;
+              patch.remove();
+              return expected;
+            }, tint);
       await expect(progress).toHaveCSS("background-color", surface);
       await expect(banner).not.toHaveCSS("background-color", surface);
     }
