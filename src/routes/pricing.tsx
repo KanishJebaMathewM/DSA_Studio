@@ -9,6 +9,7 @@ import {
   Link2,
   Users,
 } from "lucide-react";
+import { checkCoupon } from "@/lib/coupon.functions";
 import { AppShell } from "@/components/AppShell";
 import { StudioLogo } from "@/components/StudioLogo";
 import { Button } from "@/components/ui/button";
@@ -97,9 +98,11 @@ function Pricing() {
   const [message, setMessage] = useState("");
   const selected = selection === "plus" ? plans[1] : plans[2];
   const [code, setCode] = useState("");
-  const [coupon, setCoupon] = useState<"idle" | "invalid" | "applied">("idle");
+  const [coupon, setCoupon] = useState<"idle" | "checking" | "invalid" | "error" | "applied">(
+    "idle",
+  );
   const subtotal = offerActive ? selected.price : selected.markedPrice;
-  const discount = coupon === "applied" ? Math.round(subtotal * 0.2) : 0;
+  const discount = coupon === "applied" ? subtotal : 0;
   const checkoutPrice = subtotal - discount;
   const unlocked = Boolean(paid[selection] || invites >= selected.goal);
 
@@ -258,10 +261,18 @@ function Pricing() {
               {!paid[selection] && (
                 <form
                   className="space-y-2"
-                  onSubmit={(event) => {
+                  onSubmit={async (event) => {
                     event.preventDefault();
-                    setCoupon(code.trim().toUpperCase() === "STUDIO20" ? "applied" : "invalid");
+                    if (!code.trim() || coupon === "checking" || coupon === "applied") return;
+                    setCoupon("checking");
                     setMessage("");
+                    try {
+                      const accepted = await checkCoupon({ data: code });
+                      setCoupon(accepted ? "applied" : "invalid");
+                      if (accepted) setCode("");
+                    } catch {
+                      setCoupon("error");
+                    }
                   }}
                 >
                   <label htmlFor="coupon" className="text-sm font-medium">
@@ -270,10 +281,12 @@ function Pricing() {
                   <div className="flex gap-2">
                     <Input
                       id="coupon"
-                      placeholder="Try STUDIO20"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={coupon === "applied" ? "Coupon applied" : "Enter coupon code"}
                       maxLength={32}
                       value={code}
-                      disabled={!hydrated || coupon === "applied"}
+                      disabled={!hydrated || coupon === "applied" || coupon === "checking"}
                       aria-invalid={coupon === "invalid"}
                       onChange={(event) => {
                         setCode(event.target.value);
@@ -293,28 +306,32 @@ function Pricing() {
                         Remove
                       </Button>
                     ) : (
-                      <Button key="apply" type="submit" disabled={!code.trim()}>
-                        Apply
+                      <Button
+                        key="apply"
+                        type="submit"
+                        disabled={!code.trim() || coupon === "checking"}
+                      >
+                        {coupon === "checking" ? "Checking..." : "Apply"}
                       </Button>
                     )}
                   </div>
                   <p role="status" className="text-xs text-muted-foreground">
                     {coupon === "invalid" ? (
-                      "Unknown code. Try STUDIO20."
+                      "Unknown code. Check your entry."
+                    ) : coupon === "error" ? (
+                      "Unable to verify the coupon. Try again."
                     ) : discount ? (
                       <span className="text-success">
-                        20% off &middot; You save {formatPrice(discount)} on {selected.name}
+                        100% off &middot; You save {formatPrice(discount)} on {selected.name}
                       </span>
-                    ) : (
-                      "Use STUDIO20 for 20% off this demo."
-                    )}
+                    ) : null}
                   </p>
                 </form>
               )}
               <Button
                 type="button"
                 variant="outline"
-                disabled={Boolean(paid[selection])}
+                disabled={Boolean(paid[selection]) || coupon === "checking"}
                 onClick={() => {
                   setPaid((previous) => ({ ...previous, [selection]: true }));
                   setMessage("Simulated " + formatPrice(checkoutPrice) + " checkout complete.");
