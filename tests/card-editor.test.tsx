@@ -31,6 +31,11 @@ it("starts collapsed, fetches by ID, and isolates failed or edited accounts", as
   const open = await screen.findByRole("button", { name: "Create profile card" });
   expect(screen.queryByRole("textbox")).toBeNull();
   fireEvent.click(open);
+  expect(screen.getByRole("button", { name: "Studio" }).getAttribute("aria-pressed")).toBe("true");
+  const pick = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+  fireEvent.click(screen.getByRole("button", { name: "Upload photo" }));
+  expect(pick).toHaveBeenCalledOnce();
+  pick.mockRestore();
   expect(screen.queryByRole("spinbutton")).toBeNull();
   const github = screen.getByLabelText("GitHub ID");
   fireEvent.change(github, { target: { value: "@ada" } });

@@ -12,6 +12,7 @@ export const platforms = {
 export type Platform = keyof typeof platforms;
 export const names = Object.keys(platforms) as Platform[];
 export const palettes = {
+  Studio: ["#061d17", "#114332", "#ffbf72"],
   Lagoon: ["#072d35", "#12354a", "#75f2d2"],
   Orchid: ["#28173f", "#35285a", "#ebb5ff"],
   Ember: ["#38191e", "#492f27", "#ffc68e"],
@@ -31,7 +32,7 @@ export const cardSchema = z.object({
     .string()
     .max(130000)
     .regex(/^(?:data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*)?$/),
-  palette: z.enum(["Lagoon", "Orchid", "Ember", "Glacier"]),
+  palette: z.enum(["Studio", "Lagoon", "Orchid", "Ember", "Glacier"]),
   links: z
     .array(
       z.object({

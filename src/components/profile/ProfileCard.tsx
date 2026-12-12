@@ -138,7 +138,7 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
     <div className="mx-auto w-full max-w-xl min-w-0 space-y-3">
       <div style={{ perspective: 1200 }}>
         <div
-          className="grid transition-transform duration-500 ease-in-out motion-reduce:transition-none"
+          className="grid transition-transform duration-300 ease-out motion-reduce:transition-none"
           style={{ transformStyle: "preserve-3d", transform: back ? "rotateY(180deg)" : "none" }}
         >
           {[false, true].map((reverse) => (
@@ -189,8 +189,15 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
                       "0a 74%,transparent)",
                   }}
                 />
-                <StudioLogo className="absolute top-1/2 left-1/2 h-[95%] w-[78%] -translate-x-1/2 -translate-y-1/2 object-contain opacity-[0.14] brightness-0 invert" />
+                <StudioLogo className="absolute top-1/2 left-1/2 h-[95%] w-[78%] -translate-x-1/2 -translate-y-1/2 object-contain opacity-[0.38] brightness-150 saturate-125 mix-blend-screen" />
               </div>
+              <button
+                type="button"
+                aria-label={reverse ? "Flip card to profiles" : "Flip card to progress"}
+                disabled={exporting}
+                onClick={() => flip((current) => !current)}
+                className="absolute inset-0 z-10 cursor-pointer rounded-[inherit] focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white"
+              />
               <header className="flex items-center justify-between gap-2 text-xs font-bold">
                 <span className="flex items-center gap-2 text-sm tracking-tight">
                   <StudioLogo className="size-8 rounded-xl bg-white" />
@@ -267,12 +274,9 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
                   </div>
                   <div className="mb-5 divide-y divide-white/10 overflow-hidden rounded-2xl border border-white/15 bg-black/20">
                     {valid.map(({ site, handle, value, stars, followers, peak, difficulty }) => (
-                      <a
+                      <div
                         key={site}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        href={platforms[site][0] + handle}
-                        className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-xs sm:px-4 transition-colors hover:bg-white/15"
+                        className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-xs sm:px-4"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1 font-semibold">
@@ -301,7 +305,15 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
                             <span className="w-full text-[11px] text-white/80">Peak {peak}</span>
                           )}
                         </span>
-                        <ArrowUpRight size={14} />
+                        <a
+                          aria-label={"Open " + site + " profile for " + handle}
+                          className="relative z-20 -my-1 grid size-9 shrink-0 place-items-center rounded-full bg-white/5 transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          href={platforms[site][0] + handle}
+                        >
+                          <ArrowUpRight size={16} />
+                        </a>
                         {difficulty && (
                           <div className="w-full space-y-1">
                             <div
@@ -325,7 +337,7 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
                             </div>
                           </div>
                         )}
-                      </a>
+                      </div>
                     ))}
                     {!valid.length && (
                       <p className="p-4 text-sm text-white/80">
@@ -336,7 +348,10 @@ export function ProfileCard({ card, date }: { card: Card; date?: string }) {
                 </>
               )}
               <footer className="mt-auto flex flex-wrap justify-between gap-1 text-[11px] text-white/75">
-                <span>{reverse ? "Practice snapshot" : "Coding profiles"}</span>
+                <span className="flex items-center gap-1">
+                  <Rotate3D size={14} />
+                  {reverse ? "Practice snapshot" : "Coding profiles"}
+                </span>
                 <span>
                   {date
                     ? new Date(date).toLocaleDateString("en", { dateStyle: "medium" })

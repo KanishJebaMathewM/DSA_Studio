@@ -34,6 +34,18 @@ it("flips between platform links and a practice snapshot", () => {
   expect(screen.getByLabelText("Studio progress").hasAttribute("inert")).toBe(false);
   expect(screen.getByText("30")).toBeTruthy();
 });
+it("flips from either face and keeps the platform shortcut independent", () => {
+  render(<ProfileCard card={{ ...card, palette: "Studio" }} />);
+  const link = screen.getByRole("link", { name: "Open GitHub profile for ada" });
+  link.addEventListener("click", (e) => e.preventDefault());
+  fireEvent.click(link);
+  const front = screen.getByLabelText("Coding profiles");
+  expect(front.hasAttribute("inert")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Flip card to progress" }));
+  expect(front.hasAttribute("inert")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Flip card to profiles" }));
+  expect(front.hasAttribute("inert")).toBe(false);
+});
 it("sums stars across repository pages and loads Codeforces rating", async () => {
   const fetch = vi.fn();
   for (const payload of [

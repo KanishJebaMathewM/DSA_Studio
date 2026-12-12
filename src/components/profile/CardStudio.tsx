@@ -1,7 +1,16 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, Globe, LockKeyhole, Plus, ChartNoAxesCombined } from "lucide-react";
+import {
+  Camera,
+  Upload,
+  Trash2,
+  Check,
+  Globe,
+  LockKeyhole,
+  Plus,
+  ChartNoAxesCombined,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -90,6 +99,8 @@ async function avatar(file: File) {
     canvas.width = canvas.height = 256;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw Error();
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, 256, 256);
     ctx.drawImage(
       bitmap,
       (bitmap.width - size) / 2,
@@ -108,12 +119,14 @@ async function avatar(file: File) {
 }
 
 function Editor({ initial, name, stats, owner }: Props & { initial: Saved | null }) {
+  const photoInput = useRef<HTMLInputElement>(null);
+  const [photoError, setPhotoError] = useState("");
   const [saved, setSaved] = useState(initial);
   const [draft, set] = useState<Card>(
     initial?.snapshot ?? {
       name: name.slice(0, 50),
       tagline: "",
-      palette: "Lagoon",
+      palette: "Studio",
       photo: "",
       links: [],
       stats: { solved: 0, total: 0, currentStreak: 0, longestStreak: 0, activeDays: 0 },
@@ -335,22 +348,100 @@ function Editor({ initial, name, stats, owner }: Props & { initial: Saved | null
                 </Button>
                 {fetching && <p role="status">Looking up public profiles...</p>}
               </div>
-              <div className="flex flex-wrap gap-3">
-                {Object.entries(palettes).map(([key, [base, end, accent]]) => (
-                  <button
-                    key={key}
-                    aria-pressed={draft.palette === key}
-                    aria-label={key}
-                    title={key}
-                    className="grid size-9 place-items-center rounded-full text-white aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-offset-2 aria-pressed:ring-offset-card"
-                    style={{
-                      background: "linear-gradient(140deg," + base + "," + end + "," + accent + ")",
-                    }}
-                    onClick={() => change({ palette: key as Card["palette"] })}
-                  >
-                    {draft.palette === key && <Check size={16} />}
-                  </button>
-                ))}
+              <div className="space-y-2">
+                <h3 className="font-semibold">Card style</h3>
+                <div className="flex flex-wrap items-center gap-3">
+                  {Object.entries(palettes).map(([key, [base, end, accent]]) => (
+                    <button
+                      key={key}
+                      aria-pressed={draft.palette === key}
+                      aria-label={key}
+                      title={key}
+                      className="grid size-9 place-items-center rounded-full text-white aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-offset-2 aria-pressed:ring-offset-card"
+                      style={{
+                        background:
+                          "linear-gradient(140deg," + base + "," + end + "," + accent + ")",
+                      }}
+                      onClick={() => change({ palette: key as Card["palette"] })}
+                    >
+                      {draft.palette === key && <Check size={16} />}
+                    </button>
+                  ))}
+                  <span className="text-xs text-muted-foreground">{draft.palette}</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 rounded-xl border bg-surface-muted/50 p-3">
+                {draft.photo ? (
+                  <img
+                    alt="Card photo preview"
+                    src={draft.photo}
+                    className="size-14 shrink-0 rounded-full object-cover ring-2 ring-primary/30 sm:size-16"
+                  />
+                ) : (
+                  <div className="grid size-14 shrink-0 place-items-center rounded-full border border-dashed border-primary/40 bg-primary-soft text-primary sm:size-16">
+                    <Camera aria-hidden="true" className="size-6" />
+                  </div>
+                )}
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <input
+                      hidden
+                      ref={photoInput}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        setPhotoError("");
+                        void run(async () => {
+                          try {
+                            change({ photo: await avatar(file) });
+                          } catch {
+                            setPhotoError(
+                              "Could not read this photo. Choose a JPG, PNG or WebP up to 8 MB.",
+                            );
+                          }
+                        }, "Unable to add photo.");
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="gap-2 bg-card"
+                      onClick={() => photoInput.current?.click()}
+                    >
+                      <Upload aria-hidden="true" />
+                      {draft.photo ? "Replace photo" : "Upload photo"}
+                    </Button>
+                    {draft.photo && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="size-9 text-muted-foreground hover:text-destructive"
+                        title="Remove photo"
+                        aria-label="Remove photo"
+                        onClick={() => {
+                          change({ photo: "" });
+                          setPhotoError("");
+                        }}
+                      >
+                        <Trash2 />
+                      </Button>
+                    )}
+                  </div>
+                  {photoError ? (
+                    <p role="alert" className="text-xs text-destructive">
+                      {photoError}
+                    </p>
+                  ) : (
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      JPG, PNG or WebP up to 8 MB
+                    </p>
+                  )}
+                </div>
               </div>
               <label className="block space-y-1">
                 Card name
@@ -369,27 +460,6 @@ function Editor({ initial, name, stats, owner }: Props & { initial: Saved | null
                   onChange={(e) => change({ tagline: e.target.value })}
                 />
               </label>
-              <label className="block">
-                Card photo · JPG, PNG or WebP up to 8 MB
-                <Input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = "";
-                    if (file)
-                      void run(
-                        async () => change({ photo: await avatar(file) }),
-                        "Choose a JPG, PNG or WebP up to 8 MB.",
-                      );
-                  }}
-                />
-              </label>
-              {draft.photo && (
-                <Button size="sm" variant="ghost" onClick={() => change({ photo: "" })}>
-                  Remove photo
-                </Button>
-              )}
               <p className="text-xs leading-relaxed text-muted-foreground">
                 Publishing shares both sides with anyone who has the link. Notes, email and
                 individual solves stay private.
@@ -418,11 +488,12 @@ function Editor({ initial, name, stats, owner }: Props & { initial: Saved | null
                           name: name.slice(0, 50),
                           tagline: "",
                           photo: "",
-                          palette: "Lagoon",
+                          palette: "Studio",
                         },
                       );
                       mark([]);
                       report([]);
+                      setPhotoError("");
                       edit(false);
                       tell("");
                     }}
