@@ -26,6 +26,7 @@ import { Route as AuthenticatedWorkspaceRouteImport } from './routes/_authentica
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as STokenRouteImport } from './routes/s.$token'
 import { Route as TopicsSlugRouteImport } from './routes/topics.$slug'
+import { Route as USlugRouteImport } from './routes/u.$slug'
 import { Route as VisualizationsIndexRouteImport } from './routes/visualizations.index'
 import { Route as VisualizationsIdRouteImport } from './routes/visualizations.$id'
 
@@ -113,6 +114,11 @@ const TopicsSlugRoute = TopicsSlugRouteImport.update({
   path: '/topics/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const USlugRoute = USlugRouteImport.update({
+  id: '/u/$slug',
+  path: '/u/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const VisualizationsIndexRoute = VisualizationsIndexRouteImport.update({
   id: '/visualizations/',
   path: '/visualizations/',
@@ -141,6 +147,7 @@ export interface FileRoutesByFullPath {
   '/auth/callback': typeof AuthCallbackRoute
   '/s/$token': typeof STokenRoute
   '/topics/$slug': typeof TopicsSlugRoute
+  '/u/$slug': typeof USlugRoute
   '/visualizations/$id': typeof VisualizationsIdRoute
   '/visualizations/': typeof VisualizationsIndexRoute
 }
@@ -161,6 +168,7 @@ export interface FileRoutesByTo {
   '/auth/callback': typeof AuthCallbackRoute
   '/s/$token': typeof STokenRoute
   '/topics/$slug': typeof TopicsSlugRoute
+  '/u/$slug': typeof USlugRoute
   '/visualizations/$id': typeof VisualizationsIdRoute
   '/visualizations': typeof VisualizationsIndexRoute
 }
@@ -183,6 +191,7 @@ export interface FileRoutesById {
   '/auth/callback': typeof AuthCallbackRoute
   '/s/$token': typeof STokenRoute
   '/topics/$slug': typeof TopicsSlugRoute
+  '/u/$slug': typeof USlugRoute
   '/visualizations/$id': typeof VisualizationsIdRoute
   '/visualizations/': typeof VisualizationsIndexRoute
 }
@@ -205,6 +214,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/s/$token'
     | '/topics/$slug'
+    | '/u/$slug'
     | '/visualizations/$id'
     | '/visualizations/'
   fileRoutesByTo: FileRoutesByTo
@@ -225,6 +235,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/s/$token'
     | '/topics/$slug'
+    | '/u/$slug'
     | '/visualizations/$id'
     | '/visualizations'
   id:
@@ -246,6 +257,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/s/$token'
     | '/topics/$slug'
+    | '/u/$slug'
     | '/visualizations/$id'
     | '/visualizations/'
   fileRoutesById: FileRoutesById
@@ -265,6 +277,7 @@ export interface RootRouteChildren {
   AuthCallbackRoute: typeof AuthCallbackRoute
   STokenRoute: typeof STokenRoute
   TopicsSlugRoute: typeof TopicsSlugRoute
+  USlugRoute: typeof USlugRoute
   VisualizationsIdRoute: typeof VisualizationsIdRoute
   VisualizationsIndexRoute: typeof VisualizationsIndexRoute
 }
@@ -390,6 +403,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TopicsSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/u/$slug': {
+      id: '/u/$slug'
+      path: '/u/$slug'
+      fullPath: '/u/$slug'
+      preLoaderRoute: typeof USlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/visualizations/': {
       id: '/visualizations/'
       path: '/visualizations'
@@ -438,6 +458,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthCallbackRoute: AuthCallbackRoute,
   STokenRoute: STokenRoute,
   TopicsSlugRoute: TopicsSlugRoute,
+  USlugRoute: USlugRoute,
   VisualizationsIdRoute: VisualizationsIdRoute,
   VisualizationsIndexRoute: VisualizationsIndexRoute,
 }

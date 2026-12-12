@@ -64,7 +64,7 @@ function LoginPage() {
           <h1 className="text-2xl font-bold tracking-tight">Welcome to DSA Studio</h1>
 
           <p className="text-sm text-muted-foreground">
-            Sign in to access your personal workspace and sync your learning progress.
+            Sign up or sign in to sync your progress and create your profile card.
           </p>
         </div>
 

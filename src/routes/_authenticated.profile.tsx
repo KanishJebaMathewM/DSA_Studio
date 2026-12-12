@@ -21,6 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { CardStudio } from "@/components/profile/CardStudio";
 import { ActivityHeatmap } from "@/components/profile/ActivityHeatmap";
 import { getPrivateUser } from "@/lib/auth/auth.functions";
 import { getProfile, updateProfile } from "@/lib/auth/profile.functions";
@@ -180,6 +181,14 @@ function ProfilePage() {
         </div>
       </section>
 
+      <CardStudio
+        key={user.id}
+        owner={user.id}
+        name={name}
+        stats={
+          showProgress ? { ...stats, solved: solvedCount, total: UNIQUE_PROBLEM_IDS.length } : null
+        }
+      />
       {showProgress ? (
         <>
           <section aria-label="Learning stats" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
