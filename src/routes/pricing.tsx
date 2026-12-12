@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute, useHydrated } from "@tanstack/react-router";
 import {
   ArrowRight,
   CalendarDays,
@@ -86,6 +86,7 @@ export const Route = createFileRoute("/pricing")({
 });
 
 function Pricing() {
+  const hydrated = useHydrated();
   const { ref } = Route.useSearch();
   const offerActive = Route.useLoaderData();
   const demoHeading = useRef<HTMLHeadingElement>(null);
@@ -95,7 +96,11 @@ function Pricing() {
   const [paid, setPaid] = useState<Partial<Record<PreviewPlan, boolean>>>({});
   const [message, setMessage] = useState("");
   const selected = selection === "plus" ? plans[1] : plans[2];
-  const checkoutPrice = offerActive ? selected.price : selected.markedPrice;
+  const [code, setCode] = useState("");
+  const [coupon, setCoupon] = useState<"idle" | "invalid" | "applied">("idle");
+  const subtotal = offerActive ? selected.price : selected.markedPrice;
+  const discount = coupon === "applied" ? Math.round(subtotal * 0.2) : 0;
+  const checkoutPrice = subtotal - discount;
   const unlocked = Boolean(paid[selection] || invites >= selected.goal);
 
   function previewPlan(id: PreviewPlan) {
@@ -250,6 +255,62 @@ function Pricing() {
               <p className="text-sm text-muted-foreground">
                 See the confirmation without entering any payment details.
               </p>
+              {!paid[selection] && (
+                <form
+                  className="space-y-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    setCoupon(code.trim().toUpperCase() === "STUDIO20" ? "applied" : "invalid");
+                    setMessage("");
+                  }}
+                >
+                  <label htmlFor="coupon" className="text-sm font-medium">
+                    Coupon code
+                  </label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="coupon"
+                      placeholder="Try STUDIO20"
+                      maxLength={32}
+                      value={code}
+                      disabled={!hydrated || coupon === "applied"}
+                      aria-invalid={coupon === "invalid"}
+                      onChange={(event) => {
+                        setCode(event.target.value);
+                        setCoupon("idle");
+                      }}
+                    />
+                    {coupon === "applied" ? (
+                      <Button
+                        key="remove"
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setCode("");
+                          setCoupon("idle");
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    ) : (
+                      <Button key="apply" type="submit" disabled={!code.trim()}>
+                        Apply
+                      </Button>
+                    )}
+                  </div>
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {coupon === "invalid" ? (
+                      "Unknown code. Try STUDIO20."
+                    ) : discount ? (
+                      <span className="text-success">
+                        20% off &middot; You save {formatPrice(discount)} on {selected.name}
+                      </span>
+                    ) : (
+                      "Use STUDIO20 for 20% off this demo."
+                    )}
+                  </p>
+                </form>
+              )}
               <Button
                 type="button"
                 variant="outline"
