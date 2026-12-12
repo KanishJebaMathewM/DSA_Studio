@@ -2,9 +2,9 @@ import type { TraceCell, TraceStep } from "@/lib/visualizations/types";
 
 const cellStyles: Record<NonNullable<TraceCell["tone"]> | "idle", string> = {
   idle: "border-border bg-card text-foreground",
-  active: "lab-focus-cell",
-  complete: "border-success/35 bg-success/12 text-foreground",
-  muted: "border-border/70 bg-muted/60 text-muted-foreground line-through",
+  active: "lab-focus-cell border-2 border-dashed",
+  complete: "border-2 border-solid border-success/50 bg-success/12 text-foreground",
+  discarded: "border-2 border-dotted border-border/80 bg-muted/60 text-muted-foreground line-through",
 };
 
 export function TraceStage({ step, scale }: { step: TraceStep; scale: number }) {
@@ -36,23 +36,18 @@ export function TraceStage({ step, scale }: { step: TraceStep; scale: number }) 
           <h3 className="text-xs font-semibold text-muted-foreground">{label}</h3>
           {cells.length ? (
             <div className="flex flex-wrap gap-1.5 sm:gap-2">
-              {cells.map(({ value, caption, tone }, index) => (
-                <div key={index} className="grid min-w-0 content-start justify-items-center gap-1">
-                  <span
-                    key={tone === "active" ? step.message : "idle"}
-                    className={
-                      "flex min-h-10 min-w-10 max-w-full items-center justify-center rounded-md border px-2 font-mono text-sm font-semibold shadow-sm motion-safe:transition-colors sm:min-h-12 sm:min-w-12 " +
-                      cellStyles[tone ?? "idle"]
-                    }
-                    aria-current={tone === "active" ? "step" : undefined}
-                  >
-                    {value}
-                  </span>
-                  {caption && (
-                    <span className="text-center text-[11px] text-muted-foreground">{caption}</span>
-                  )}
-                </div>
-              ))}
+              {cells.map(({ value, caption, tone }, index) => {
+                const stateLabel = tone === "active" ? "Active" : tone === "complete" ? "Processed" : tone === "discarded" ? "Discarded" : "Pending";
+                return (
+                  <div key={index} role="group" aria-label={stateLabel + " cell, value " + value + (caption ? ", " + caption : "")} className="grid min-w-0 content-start justify-items-center gap-1">
+                    <span className={"flex min-h-10 min-w-10 max-w-full items-center justify-center rounded-md border px-2 font-mono text-sm font-semibold shadow-sm motion-safe:transition-colors sm:min-h-12 sm:min-w-12 " + cellStyles[tone ?? "idle"]} aria-current={tone === "active" ? "step" : undefined}>
+                      {value}
+                    </span>
+                    <span aria-hidden="true" className="rounded border border-current px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide">{stateLabel}</span>
+                    {caption && <span className="text-center text-[11px] text-muted-foreground">{caption}</span>}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">Empty</p>
@@ -76,7 +71,7 @@ export function TraceDetails({
 }) {
   return (
     <div className="min-w-0 overflow-hidden rounded-xl border border-border/70 bg-card">
-      <div role="status" className="space-y-1.5 p-4" aria-live="polite">
+      <div role="status" className="space-y-1.5 p-4" aria-live="polite" aria-atomic="true">
         <p className="text-xs font-medium tabular-nums text-primary">
           Step {index + 1} of {total}
         </p>
