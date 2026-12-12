@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { LogIn, LogOut, UserRound, Loader2 } from "lucide-react";
 
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,8 @@ import {
 import { LayoutDashboard } from "lucide-react";
 
 export function UserMenu() {
-  const { user, status, isLoading, isAuthenticated, signOut } = useAuth();
+  const { user, isLoading, isAuthenticated, signOut } = useAuth();
+  const next = useRouterState({ select: ({ location }) => location.href });
 
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,10 +43,6 @@ export function UserMenu() {
     }
   }
 
-  if (status === "unavailable") {
-    return null;
-  }
-
   if (isLoading) {
     return (
       <Button variant="ghost" size="icon" disabled aria-label="Loading authentication">
@@ -56,11 +53,10 @@ export function UserMenu() {
 
   if (!isAuthenticated || !user) {
     return (
-      <Button asChild variant="outline" size="sm" className="shrink-0 gap-2">
-        <Link to="/login" search={{ next: "/" }} aria-label="Sign in">
-          <LogIn className="size-4" />
-
-          <span className="hidden sm:inline">Sign in</span>
+      <Button asChild size="sm" className="shrink-0 gap-1.5">
+        <Link to="/login" search={{ next }}>
+          <LogIn aria-hidden="true" className="hidden size-4 sm:block" />
+          Log in / Sign up
         </Link>
       </Button>
     );

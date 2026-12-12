@@ -287,3 +287,15 @@ Live OAuth, browser session management, and provider integration are tested sepa
 Apply `supabase/migrations/20261208120000_add_sheet_publication.sql` to the Supabase project used by the deployment. It adds the RPCs that publish, resolve, and revoke links.
 
 Publishing replaces the previous link and copies the saved title, description, and ordered catalog problem IDs into a separate snapshot. People who receive the full URL can open that snapshot without signing in. Guests cannot query a list of sheets or links. The database stores only a hash of the URL token. Copy the URL when it is issued. Publishing another URL disables the previous one.
+
+### Profile cards and Google sign-up
+
+Apply `supabase/migrations/20261212160000_studio_cards.sql` before deploying the profile editor. The app uses the existing Supabase publishable key. The card and follow tables require row-level security.
+
+Configure [Google in Supabase Auth](https://supabase.com/docs/guides/auth/social-login/auth-google) with the OAuth client ID and secret. Register the Supabase provider callback in Google and allow the app's `/auth/callback` URL in Supabase. Keep the provider secret in Supabase. The default login screen offers Google and GitHub. Set `VITE_GOOGLE_AUTH_ENABLED=false` at build time for installations without Google.
+
+A private save stores a separate card snapshot. Publishing exposes that snapshot to anyone with its stable `/u/<uuid>` link. Making the card private hides it from the link and following lists. Republishing restores the same link and previous follows. Someone who saved a copy can still keep that copy.
+
+The owner chooses which handles, photo and stats to publish. Platform links and stats are self-reported. Optional imports contact GitHub or Codeforces from the browser. Rate limits, browser restrictions and unrated accounts may require manual entry. Saving again refreshes the practice snapshot. The public page never reads private profile, notes or progress tables.
+
+For a smoke check, save privately as one user, then publish and open the link in a signed-out browser. A second account should be able to follow and unfollow the card. The owner should see an edit link. Make the card private and reload the public page and the second account's following list to verify it disappears from both.

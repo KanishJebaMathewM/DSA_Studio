@@ -280,16 +280,16 @@ export function AppHeader({ title }: { title: string }) {
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight sm:text-base">
           {title}
         </h1>
-        <WorkspaceSearch title={title} />
-        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+        <div className="flex shrink-0 items-center gap-1 max-sm:order-last max-sm:w-full max-sm:justify-end">
+          <WorkspaceSearch title={title} />
           <SoundscapeControl />
           <ThemeSelector />
           <div className="hidden xl:block">
             <GitHubStarsButton />
           </div>
-          <UserMenu />
+          <GoProLink />
         </div>
-        <GoProLink />
+        <UserMenu />
       </header>
     </>
   );
