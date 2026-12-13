@@ -58,7 +58,7 @@ export function lane(
         : complete?.includes(index)
           ? "complete"
           : muted?.includes(index)
-            ? "muted"
+            ? "discarded"
             : undefined,
     })),
   };
