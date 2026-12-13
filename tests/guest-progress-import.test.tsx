@@ -1,6 +1,8 @@
 ﻿import { describe, expect, it } from "vitest";
 import { defaultEntry } from "../src/lib/progress-store";
-import { buildGuestImport, parseGuestProgress } from "../src/lib/progress/guest-migration";
+import { planGuestImport, parseGuestProgress } from "../src/lib/progress/guest-migration";
+
+const USER_ID = "00000000-0000-4000-8000-000000000064";
 
 describe("guest progress import", () => {
   it("handles missing guest data", () => {
@@ -50,7 +52,7 @@ describe("guest progress import", () => {
       },
     };
 
-    expect(buildGuestImport(guest, cloud)).toEqual([
+    expect(planGuestImport(guest, cloud, USER_ID).entries).toEqual([
       {
         problemId: "binary-search",
         patch: guest["binary-search"],
@@ -69,6 +71,74 @@ describe("guest progress import", () => {
       },
     };
 
-    expect(buildGuestImport(progress, progress)).toEqual([]);
+    expect(planGuestImport(progress, progress, USER_ID).entries).toEqual([]);
+  });
+});
+
+describe("guest import cloud validation", () => {
+  it.each(["invalid\u0000note", "\uD800", "\uDC00"])(
+    "excludes invalid notes without blocking valid records",
+    (notes) => {
+      const guest = {
+        "invalid-record": {
+          ...defaultEntry(),
+          notes,
+        },
+        "binary-search": {
+          ...defaultEntry(),
+          completed: true,
+        },
+      };
+
+      const original = JSON.stringify(guest);
+      const result = planGuestImport(guest, {}, USER_ID);
+
+      expect(result.excluded).toEqual(["invalid-record"]);
+      expect(result.entries).toEqual([
+        {
+          problemId: "binary-search",
+          patch: guest["binary-search"],
+        },
+      ]);
+      expect(JSON.stringify(guest)).toBe(original);
+    },
+  );
+
+  it("accepts valid Unicode notes", () => {
+    const guest = {
+      "two-sum": {
+        ...defaultEntry(),
+        notes: "Practice \uD83D\uDE00 \u4F60\u597D",
+      },
+    };
+
+    const result = planGuestImport(guest, {}, USER_ID);
+
+    expect(result.excluded).toEqual([]);
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0].patch.notes).toBe(guest["two-sum"].notes);
+  });
+
+  it("excludes invalid timestamps and problem IDs", () => {
+    const guest = {
+      "invalid-date": {
+        ...defaultEntry(),
+        completedAt: "not-a-date",
+      },
+      "invalid\u0000id": {
+        ...defaultEntry(),
+        completed: true,
+      },
+      "valid-record": {
+        ...defaultEntry(),
+        bookmarked: true,
+      },
+    };
+
+    const result = planGuestImport(guest, {}, USER_ID);
+
+    expect(result.excluded).toEqual(["invalid-date", "invalid\u0000id"]);
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0].problemId).toBe("valid-record");
   });
 });

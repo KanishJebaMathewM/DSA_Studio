@@ -18,7 +18,7 @@ import {
 import { supabaseProgressTransport } from "./progress-transport";
 
 import { GuestImportDialog } from "@/components/migration/GuestImportDialog";
-import { buildGuestImport, parseGuestProgress } from "./guest-migration";
+import { planGuestImport, parseGuestProgress } from "./guest-migration";
 
 const GUEST_SKIP_KEY = "dsa-studio:guest-import-skipped-v1";
 
@@ -152,7 +152,7 @@ function GuestImportPrompt({
   }, [userId]);
 
   const total = Object.keys(guest).length;
-  const entries = buildGuestImport(guest, state.progress);
+  const { entries, excluded, existing } = planGuestImport(guest, state.progress, userId);
 
   function skip() {
     try {
@@ -183,7 +183,7 @@ function GuestImportPrompt({
         throw new Error("Account progress is not ready. Please retry.");
       }
 
-      const plan = buildGuestImport(guest, latest.progress);
+      const { entries: plan } = planGuestImport(guest, latest.progress, userId);
 
       let rejected = false;
 
@@ -211,7 +211,11 @@ function GuestImportPrompt({
     }
   }
 
-  if (dismissed || total === 0 || (!busy && !error && entries.length === 0)) {
+  if (
+    dismissed ||
+    total === 0 ||
+    (!busy && !error && entries.length === 0 && excluded.length === 0)
+  ) {
     return null;
   }
 
@@ -223,6 +227,8 @@ function GuestImportPrompt({
     <GuestImportDialog
       total={total}
       importable={entries.length}
+      excluded={excluded.length}
+      existing={existing}
       busy={busy}
       error={error}
       onImport={() => void importProgress()}

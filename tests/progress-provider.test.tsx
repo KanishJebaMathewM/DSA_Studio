@@ -574,3 +574,36 @@ describe("guest progress import retry", () => {
     expect(localStorage.getItem(GUEST_KEY)).toBe(original);
   });
 });
+
+describe("guest import invalid record handling", () => {
+  it("reports invalid records and imports subsequent valid records", async () => {
+    const raw = JSON.stringify({
+      "invalid-record": {
+        ...defaultEntry(),
+        notes: "Invalid\u0000note",
+      },
+      "binary-search": {
+        ...defaultEntry(),
+        completed: true,
+      },
+    });
+
+    localStorage.setItem(GUEST_KEY, raw);
+
+    render(<Tree id={USER_A} />);
+
+    const dialog = await screen.findByRole("dialog");
+
+    expect(within(dialog).getByText(/1 guest record\(s\) contain invalid data/)).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Import progress" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    expect(server.get(USER_A)?.get("binary-search")?.completed).toBe(true);
+    expect(server.get(USER_A)?.has("invalid-record")).toBe(false);
+    expect(localStorage.getItem(GUEST_KEY)).toBe(raw);
+  });
+});

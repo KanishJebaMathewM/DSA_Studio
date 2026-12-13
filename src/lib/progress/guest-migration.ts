@@ -1,5 +1,6 @@
 import type { ProgressMap } from "../progress-store";
 import type { ProgressPatch } from "./progress.types";
+import { saveProgressSchema } from "./progress.schemas";
 
 export function parseGuestProgress(raw: string | null): ProgressMap {
   const result: ProgressMap = Object.create(null);
@@ -45,14 +46,33 @@ export function parseGuestProgress(raw: string | null): ProgressMap {
   return result;
 }
 
-export function buildGuestImport(
-  guest: ProgressMap,
-  cloud: ProgressMap,
-): Array<{ problemId: string; patch: ProgressPatch }> {
-  return Object.entries(guest)
-    .filter(([problemId]) => !Object.hasOwn(cloud, problemId))
-    .map(([problemId, entry]) => ({
+export function planGuestImport(guest: ProgressMap, cloud: ProgressMap, userId: string) {
+  const entries: Array<{ problemId: string; patch: ProgressPatch }> = [];
+  const excluded: string[] = [];
+  let existing = 0;
+
+  for (const [problemId, entry] of Object.entries(guest)) {
+    if (Object.hasOwn(cloud, problemId)) {
+      existing++;
+      continue;
+    }
+
+    const validated = saveProgressSchema.safeParse({
+      expectedUserId: userId,
       problemId,
       patch: { ...entry },
-    }));
+    });
+
+    if (!validated.success) {
+      excluded.push(problemId);
+      continue;
+    }
+
+    entries.push({
+      problemId: validated.data.problemId,
+      patch: validated.data.patch,
+    });
+  }
+
+  return { entries, excluded, existing };
 }

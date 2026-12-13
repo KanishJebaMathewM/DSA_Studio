@@ -10,6 +10,8 @@ import {
 interface GuestImportDialogProps {
   total: number;
   importable: number;
+  excluded: number;
+  existing: number;
   busy: boolean;
   error: string | null;
   onImport: () => void;
@@ -20,6 +22,8 @@ interface GuestImportDialogProps {
 export function GuestImportDialog({
   total,
   importable,
+  excluded,
+  existing,
   busy,
   error,
   onImport,
@@ -50,12 +54,19 @@ export function GuestImportDialog({
         <div className="space-y-2 rounded-md border p-4 text-sm">
           <p>Guest problem records: {total}</p>
           <p>New records available to import: {importable}</p>
-          <p>Existing account records preserved: {total - importable}</p>
+          <p>Existing account records preserved: {existing}</p>
           <p className="text-muted-foreground">
-            Your original guest data will remain on this device. Existing account progress will not
-            be overwritten.
+            Your original guest data will remain on this device. Existing account records found
+            during import are skipped.
           </p>
         </div>
+
+        {excluded > 0 && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {excluded} guest record(s) contain invalid data and cannot be imported. These records
+            remain saved on this device.
+          </p>
+        )}
 
         {error && <p role="alert">{error}</p>}
 
