@@ -52,19 +52,19 @@ export const getUserProgress = createServerFn({
       const { data: rows, error } = await query;
 
       if (error) {
-  console.error("[Progress Server] Failed to load progress:", {
-    code: error.code,
-    message: error.message,
-    details: error.details,
-    hint: error.hint,
-  });
+        console.error("[Progress Server] Failed to load progress:", {
+          code: error.code,
+          message: error.message,
+          details: error.details,
+          hint: error.hint,
+        });
 
-  throw new Error("Unable to load your progress.");
-}
+        throw new Error("Unable to load your progress.");
+      }
 
-if (!rows) {
-  throw new Error("No progress response received.");
-}
+      if (!rows) {
+        throw new Error("No progress response received.");
+      }
 
       if (rows.length === 0) {
         break;
@@ -91,36 +91,70 @@ export const saveUserProgress = createServerFn({
 })
   .middleware([authMiddleware])
   .validator(saveProgressMutationSchema)
-  .handler(async ({ context, data }): Promise<ProgressRecord | null> => {
-    const { user, supabase } = context;
+  .handler(
+    async ({
+      context,
+      data,
+    }): Promise<
+      | ProgressRecord
+      | null
+      | {
+          applied: boolean;
+          record: ProgressRecord | null;
+        }
+    > => {
+      const { user, supabase } = context;
 
-    assertExpectedUser(user.id, data.expectedUserId);
+      assertExpectedUser(user.id, data.expectedUserId);
 
-    const { data: row, error } = await supabase.rpc(PROGRESS_RPC, {
-      p_expected_user_id: user.id,
-      p_operation_id: data.operationId,
-      p_kind: "patch",
-      p_problem_id: data.problemId,
-      p_patch: toDatabasePatch(data.patch),
-    });
+      const { data: row, error } = await supabase.rpc(PROGRESS_RPC, {
+        p_expected_user_id: user.id,
+        p_operation_id: data.operationId,
+        p_kind: data.expectedCloud === undefined ? "patch" : "guest-import",
+        p_problem_id: data.problemId,
+        p_patch:
+          data.expectedCloud === undefined
+            ? toDatabasePatch(data.patch)
+            : {
+                changes: toDatabasePatch(data.patch),
+                expected_cloud:
+                  data.expectedCloud === null ? null : toDatabasePatch(data.expectedCloud),
+              },
+      });
 
-    if (error) {
-      throw new Error("Unable to save your progress.");
-    }
+      if (error) {
+        throw new Error("Unable to save your progress.");
+      }
 
-    // A previously applied operation may be
-    // retried after a later reset removed its row.
-    // Null is a valid successful response.
-    if (row === null) {
-      return null;
-    }
+      if (data.expectedCloud !== undefined) {
+        if (!row || typeof row.applied !== "boolean" || !("record" in row)) {
+          throw new Error("Unexpected guest import response.");
+        }
 
-    if (row.problem_id !== data.problemId) {
-      throw new Error("Unexpected progress response.");
-    }
+        if (row.record !== null && row.record?.problem_id !== data.problemId) {
+          throw new Error("Unexpected progress response.");
+        }
 
-    return toProgressRecord(row);
-  });
+        return {
+          applied: row.applied,
+          record: row.record === null ? null : toProgressRecord(row.record),
+        };
+      }
+
+      // A previously applied operation may be
+      // retried after a later reset removed its row.
+      // Null is a valid successful response.
+      if (row === null) {
+        return null;
+      }
+
+      if (row.problem_id !== data.problemId) {
+        throw new Error("Unexpected progress response.");
+      }
+
+      return toProgressRecord(row);
+    },
+  );
 
 /**
  * Reset only the authenticated user's progress.

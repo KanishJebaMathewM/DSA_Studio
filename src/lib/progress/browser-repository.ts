@@ -1,3 +1,4 @@
+import type { ProgressEntry as ExpectedProgressEntry } from "../progress-store";
 import {
   createCloudRepository,
   type CloudRepository,
@@ -227,14 +228,18 @@ export function createBrowserProgressRepository(options: BrowserRepositoryOption
     }, delay);
   }
 
-  function patch(problemId: string, changes: ProgressPatch): boolean {
+  function patch(
+    problemId: string,
+    changes: ProgressPatch,
+    expectedCloud?: ExpectedProgressEntry | null,
+  ): boolean {
     // Do not edit unknown cloud state when
     // neither a cache nor a server read exists.
     if (disposed || !ready) {
       return false;
     }
 
-    const accepted = repository.patch(problemId, changes);
+    const accepted = repository.patch(problemId, changes, expectedCloud);
 
     publish();
 

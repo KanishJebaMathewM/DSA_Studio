@@ -1,4 +1,10 @@
 import type { ProgressMap } from "../progress-store";
+import {
+  progressEntriesEqual,
+  resolveGuestConflict,
+  type GuestConflictChoice,
+  type GuestProgressConflict,
+} from "./guest-conflicts";
 import type { ProgressPatch } from "./progress.types";
 import { saveProgressSchema } from "./progress.schemas";
 
@@ -46,17 +52,18 @@ export function parseGuestProgress(raw: string | null): ProgressMap {
   return result;
 }
 
-export function planGuestImport(guest: ProgressMap, cloud: ProgressMap, userId: string) {
+export function planGuestImport(
+  guest: ProgressMap,
+  cloud: ProgressMap,
+  userId: string,
+  choices: Record<string, GuestConflictChoice> = {},
+) {
   const entries: Array<{ problemId: string; patch: ProgressPatch }> = [];
+  const conflicts: GuestProgressConflict[] = [];
   const excluded: string[] = [];
   let existing = 0;
 
   for (const [problemId, entry] of Object.entries(guest)) {
-    if (Object.hasOwn(cloud, problemId)) {
-      existing++;
-      continue;
-    }
-
     const validated = saveProgressSchema.safeParse({
       expectedUserId: userId,
       problemId,
@@ -68,11 +75,58 @@ export function planGuestImport(guest: ProgressMap, cloud: ProgressMap, userId: 
       continue;
     }
 
+    if (Object.hasOwn(cloud, problemId)) {
+      const account = cloud[problemId];
+
+      if (progressEntriesEqual(entry, account)) {
+        existing++;
+        continue;
+      }
+
+      conflicts.push({
+        problemId,
+        guest: { ...entry },
+        account: { ...account },
+      });
+
+      const choice = Object.hasOwn(choices, problemId) ? choices[problemId] : "keep-account";
+
+      if (choice === "keep-account") {
+        existing++;
+        continue;
+      }
+
+      const resolved = resolveGuestConflict(entry, account, choice);
+
+      if (progressEntriesEqual(resolved, account)) {
+        existing++;
+        continue;
+      }
+
+      const resolvedInput = saveProgressSchema.safeParse({
+        expectedUserId: userId,
+        problemId,
+        patch: resolved,
+      });
+
+      if (!resolvedInput.success) {
+        excluded.push(problemId);
+        continue;
+      }
+
+      entries.push({
+        problemId,
+        patch: resolvedInput.data.patch,
+      });
+
+      continue;
+    }
+
     entries.push({
       problemId: validated.data.problemId,
       patch: validated.data.patch,
     });
   }
 
-  return { entries, excluded, existing };
+  return { entries, excluded, existing, conflicts };
 }

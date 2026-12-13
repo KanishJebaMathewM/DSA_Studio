@@ -19,6 +19,7 @@ import { supabaseProgressTransport } from "./progress-transport";
 
 import { GuestImportDialog } from "@/components/migration/GuestImportDialog";
 import { planGuestImport, parseGuestProgress } from "./guest-migration";
+import { progressEntriesEqual, type GuestConflictChoice } from "./guest-conflicts";
 
 const GUEST_SKIP_KEY = "dsa-studio:guest-import-skipped-v1";
 
@@ -132,6 +133,15 @@ function GuestImportPrompt({
   state: BrowserProgressSnapshot;
 }) {
   const [guest, setGuest] = useState<ProgressMap>({});
+  const [selections, setSelections] = useState<
+    Record<
+      string,
+      {
+        choice: GuestConflictChoice;
+        account: ProgressMap[string];
+      }
+    >
+  >({});
   const [dismissed, setDismissed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -152,7 +162,35 @@ function GuestImportPrompt({
   }, [userId]);
 
   const total = Object.keys(guest).length;
-  const { entries, excluded, existing } = planGuestImport(guest, state.progress, userId);
+  const choices: Record<string, GuestConflictChoice> = Object.create(null);
+
+  for (const [id, selection] of Object.entries(selections)) {
+    if (
+      Object.hasOwn(state.progress, id) &&
+      progressEntriesEqual(selection.account, state.progress[id])
+    ) {
+      choices[id] = selection.choice;
+    }
+  }
+
+  const { entries, excluded, existing, conflicts } = planGuestImport(
+    guest,
+    state.progress,
+    userId,
+    choices,
+  );
+
+  function changeChoice(problemId: string, choice: GuestConflictChoice) {
+    if (!Object.hasOwn(state.progress, problemId)) return;
+
+    setSelections((previous) => ({
+      ...previous,
+      [problemId]: {
+        choice,
+        account: { ...state.progress[problemId] },
+      },
+    }));
+  }
 
   function skip() {
     try {
@@ -183,12 +221,38 @@ function GuestImportPrompt({
         throw new Error("Account progress is not ready. Please retry.");
       }
 
-      const { entries: plan } = planGuestImport(guest, latest.progress, userId);
+      const remaining = [];
+
+      for (const { problemId, patch } of entries) {
+        const before = Object.hasOwn(state.progress, problemId) ? state.progress[problemId] : null;
+        const after = Object.hasOwn(latest.progress, problemId) ? latest.progress[problemId] : null;
+
+        // A previously queued import may have succeeded during refresh.
+        // Do not enqueue it again if the intended values already exist.
+        if (after && progressEntriesEqual({ ...after, ...patch }, after)) {
+          continue;
+        }
+
+        if (
+          (before === null) !== (after === null) ||
+          (before && after && !progressEntriesEqual(before, after))
+        ) {
+          setSelections({});
+          throw new Error("Account progress changed. Review the updated records before importing.");
+        }
+        remaining.push({ problemId, patch });
+      }
+
+      const plan = remaining;
 
       let rejected = false;
 
       for (const { problemId, patch } of plan) {
-        if (!repository.patch(problemId, patch)) {
+        const expectedCloud = Object.hasOwn(latest.progress, problemId)
+          ? { ...latest.progress[problemId] }
+          : null;
+
+        if (!repository.patch(problemId, patch, expectedCloud)) {
           rejected = true;
           break;
         }
@@ -203,6 +267,19 @@ function GuestImportPrompt({
         );
       }
 
+      for (const { problemId, patch } of entries) {
+        const confirmed = Object.hasOwn(finalState.progress, problemId)
+          ? finalState.progress[problemId]
+          : null;
+
+        if (!confirmed || !progressEntriesEqual({ ...confirmed, ...patch }, confirmed)) {
+          setSelections({});
+          throw new Error(
+            "Account progress changed during import. Review the updated records and retry.",
+          );
+        }
+      }
+
       setDismissed(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to import guest progress.");
@@ -214,7 +291,7 @@ function GuestImportPrompt({
   if (
     dismissed ||
     total === 0 ||
-    (!busy && !error && entries.length === 0 && excluded.length === 0)
+    (!busy && !error && entries.length === 0 && excluded.length === 0 && conflicts.length === 0)
   ) {
     return null;
   }
@@ -229,6 +306,9 @@ function GuestImportPrompt({
       importable={entries.length}
       excluded={excluded.length}
       existing={existing}
+      conflicts={conflicts}
+      choices={choices}
+      onChoiceChange={changeChoice}
       busy={busy}
       error={error}
       onImport={() => void importProgress()}

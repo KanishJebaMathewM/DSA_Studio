@@ -170,25 +170,48 @@ beforeEach(() => {
       expectedUserId: string;
       problemId: string;
       patch: Partial<ProgressEntry>;
+      expectedCloud?: ProgressEntry | null;
     }) => {
       const records = server.get(operation.expectedUserId) ?? new Map<string, ProgressEntry>();
+      const current = records.get(operation.problemId) ?? null;
+
+      if (operation.expectedCloud !== undefined) {
+        const expected = operation.expectedCloud;
+
+        const matches =
+          expected === null
+            ? current === null
+            : current !== null &&
+              expected.completed === current.completed &&
+              expected.bookmarked === current.bookmarked &&
+              expected.needsRevision === current.needsRevision &&
+              expected.notes === current.notes &&
+              expected.completedAt === current.completedAt &&
+              expected.lastRevisedAt === current.lastRevisedAt;
+
+        if (!matches) {
+          return {
+            applied: false,
+            record: current ? { problemId: operation.problemId, entry: { ...current } } : null,
+          };
+        }
+      }
 
       const entry = {
         ...defaultEntry(),
-
-        ...records.get(operation.problemId),
-
+        ...current,
         ...operation.patch,
       };
 
       records.set(operation.problemId, entry);
-
       server.set(operation.expectedUserId, records);
 
-      return {
+      const record = {
         problemId: operation.problemId,
         entry: { ...entry },
       };
+
+      return operation.expectedCloud === undefined ? record : { applied: true, record };
     },
   );
 

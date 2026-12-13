@@ -52,12 +52,22 @@ export const progressPatchSchema = z
     "At least one progress field is required.",
   );
 
+export const progressEntrySchema = z.strictObject({
+  completed: z.boolean(),
+  bookmarked: z.boolean(),
+  needsRevision: z.boolean(),
+  notes: notesSchema,
+  completedAt: timestampSchema,
+  lastRevisedAt: timestampSchema,
+});
+
 export const saveProgressSchema = z.strictObject({
   expectedUserId: z.uuid(),
 
   problemId: problemIdSchema,
 
   patch: progressPatchSchema,
+  expectedCloud: progressEntrySchema.nullable().optional(),
 });
 
 export type ProgressSessionInput = z.infer<typeof progressSessionSchema>;

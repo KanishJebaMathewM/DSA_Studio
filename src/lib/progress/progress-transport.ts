@@ -21,6 +21,9 @@ export const supabaseProgressTransport: ProgressTransport = {
         problemId: operation.problemId,
 
         patch: operation.patch,
+        ...(operation.expectedCloud !== undefined
+          ? { expectedCloud: operation.expectedCloud }
+          : {}),
       },
     });
   },

@@ -483,3 +483,77 @@ describe("cloud progress repository", () => {
     expect(queue.hasPending()).toBe(false);
   });
 });
+
+describe("conditional guest imports", () => {
+  it("does not display unconfirmed guest imports optimistically", async () => {
+    const { repository, queue } = setup();
+
+    await repository.sync();
+
+    expect(repository.patch("binary-search", { completed: true }, null)).toBe(true);
+
+    expect(repository.getSnapshot().progress["binary-search"]).toBeUndefined();
+    expect(queue.read()[0]).toMatchObject({
+      expectedCloud: null,
+    });
+  });
+
+  it("accepts a confirmed conditional import", async () => {
+    const { repository, queue, save } = setup();
+
+    await repository.sync();
+
+    const imported = entry({ completed: true });
+
+    save.mockResolvedValueOnce({
+      applied: true,
+      record: {
+        problemId: "binary-search",
+        entry: imported,
+      },
+    });
+
+    repository.patch("binary-search", { completed: true }, null);
+
+    expect(await repository.sync()).toBe(true);
+    expect(queue.hasPending()).toBe(false);
+  });
+
+  it("preserves newer account progress when a conditional import is rejected", async () => {
+    const { repository, queue, server, save } = setup();
+
+    await repository.sync();
+
+    repository.patch("two-sum", { notes: "Guest note" }, null);
+
+    const newer = entry({ notes: "Newer account note" });
+    server.set("two-sum", newer);
+
+    save.mockResolvedValueOnce({
+      applied: false,
+      record: {
+        problemId: "two-sum",
+        entry: newer,
+      },
+    });
+
+    expect(await repository.sync()).toBe(false);
+    expect(queue.hasPending()).toBe(false);
+    expect(repository.getSnapshot().progress["two-sum"].notes).toBe("Newer account note");
+  });
+
+  it("retains conditional operations when the network fails", async () => {
+    const { repository, queue, save } = setup();
+
+    await repository.sync();
+
+    repository.patch("two-sum", { completed: true }, null);
+
+    const original = queue.read()[0];
+
+    save.mockRejectedValueOnce(new Error("Connection lost"));
+
+    expect(await repository.sync()).toBe(false);
+    expect(queue.read()[0]).toEqual(original);
+  });
+});

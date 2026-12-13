@@ -1,3 +1,4 @@
+import type { ProgressEntry as ExpectedProgressEntry } from "../progress-store";
 import type { ProgressEntry, ProgressMap } from "../progress-store";
 import type { OfflineQueue, ProgressOperation } from "./offline-queue";
 import type { ProgressPatch, ProgressRecord } from "./progress.types";
@@ -7,7 +8,14 @@ export type ResetOperation = Extract<ProgressOperation, { kind: "reset" }>;
 
 export interface ProgressTransport {
   load(userId: string): Promise<ProgressRecord[]>;
-  save(operation: PatchOperation): Promise<ProgressRecord | null>;
+  save(operation: PatchOperation): Promise<
+    | ProgressRecord
+    | null
+    | {
+        applied: boolean;
+        record: ProgressRecord | null;
+      }
+  >;
   reset(operation: ResetOperation): Promise<void>;
 }
 
@@ -63,6 +71,12 @@ export function applyOperations(
       result = emptyMap();
       continue;
     }
+    // Conditional imports remain pending until the server
+    // confirms that the reviewed account record still matches.
+    if (operation.expectedCloud !== undefined) {
+      continue;
+    }
+
     const id = operation.problemId;
     result[id] = { ...EMPTY_ENTRY, ...result[id], ...operation.patch };
   }
@@ -131,10 +145,14 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
     }
   }
 
-  function patch(problemId: string, changes: ProgressPatch): boolean {
+  function patch(
+    problemId: string,
+    changes: ProgressPatch,
+    expectedCloud?: ExpectedProgressEntry | null,
+  ): boolean {
     if (disposed) return false;
     try {
-      queue.enqueuePatch(problemId, changes);
+      queue.enqueuePatch(problemId, changes, expectedCloud);
     } catch {
       reportError("Unable to queue your progress change.");
       return false;
@@ -160,6 +178,7 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
     if (disposed) return false;
     publish("syncing");
     let needsRefresh = true;
+    let importConflict = false;
 
     while (!disposed) {
       const [operation] = readOperations();
@@ -179,12 +198,29 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
         if (readOperations().length > 0) {
           continue;
         }
+        if (importConflict) {
+          reportError("Account progress changed during import. Review the conflicts and retry.");
+          return false;
+        }
+
         return true;
       }
 
       if (operation.kind === "patch") {
-        const record = await transport.save(operation);
+        const response = await transport.save(operation);
         if (disposed) return false;
+
+        const guarded = response !== null && "applied" in response;
+
+        if (operation.expectedCloud !== undefined && !guarded) {
+          throw new Error("Missing conditional import outcome.");
+        }
+
+        if (guarded && !response.applied) {
+          importConflict = true;
+        }
+
+        const record = guarded ? response.record : response;
         needsRefresh = true;
         confirmed = copyMap(confirmed);
         if (record === null) {

@@ -142,3 +142,73 @@ describe("guest import cloud validation", () => {
     expect(result.entries[0].problemId).toBe("valid-record");
   });
 });
+
+describe("guest progress conflict resolution", () => {
+  const guest = {
+    "two-sum": {
+      ...defaultEntry(),
+      completed: true,
+      notes: "Guest note",
+    },
+  };
+
+  const cloud = {
+    "two-sum": {
+      ...defaultEntry(),
+      bookmarked: true,
+      notes: "Account note",
+    },
+  };
+
+  it("detects conflicts and preserves account progress by default", () => {
+    const result = planGuestImport(guest, cloud, USER_ID);
+
+    expect(result.conflicts).toHaveLength(1);
+    expect(result.entries).toEqual([]);
+    expect(result.existing).toBe(1);
+  });
+
+  it("supports explicitly choosing guest progress", () => {
+    const result = planGuestImport(guest, cloud, USER_ID, {
+      "two-sum": "use-guest",
+    });
+
+    expect(result.entries).toEqual([
+      {
+        problemId: "two-sum",
+        patch: guest["two-sum"],
+      },
+    ]);
+  });
+
+  it("merges compatible fields and preserves both notes", () => {
+    const result = planGuestImport(guest, cloud, USER_ID, {
+      "two-sum": "merge",
+    });
+
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0].patch.completed).toBe(true);
+    expect(result.entries[0].patch.bookmarked).toBe(true);
+    expect(result.entries[0].patch.notes).toContain("Guest note");
+    expect(result.entries[0].patch.notes).toContain("Account note");
+  });
+
+  it("does not report identical records as conflicts", () => {
+    const result = planGuestImport(guest, guest, USER_ID);
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.entries).toEqual([]);
+  });
+
+  it("preserves both original data sources", () => {
+    const beforeGuest = JSON.stringify(guest);
+    const beforeCloud = JSON.stringify(cloud);
+
+    planGuestImport(guest, cloud, USER_ID, {
+      "two-sum": "merge",
+    });
+
+    expect(JSON.stringify(guest)).toBe(beforeGuest);
+    expect(JSON.stringify(cloud)).toBe(beforeCloud);
+  });
+});
