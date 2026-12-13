@@ -445,3 +445,132 @@ describe("authenticated progress integration", () => {
     );
   });
 });
+
+describe("user-controlled guest progress import", () => {
+  function seedGuestProgress() {
+    const raw = JSON.stringify({
+      "two-sum": {
+        ...defaultEntry(),
+        notes: "guest note",
+      },
+      "binary-search": {
+        ...defaultEntry(),
+        completed: true,
+        notes: "Guest binary search",
+      },
+    });
+
+    localStorage.setItem(GUEST_KEY, raw);
+    return raw;
+  }
+
+  it("does not import automatically after sign-in", async () => {
+    const original = seedGuestProgress();
+
+    render(<Tree id={USER_A} />);
+
+    await screen.findByRole("button", {
+      name: /import progress/i,
+    });
+
+    expect(transport.save).not.toHaveBeenCalled();
+    expect(localStorage.getItem(GUEST_KEY)).toBe(original);
+  });
+
+  it("imports missing progress and preserves existing cloud records", async () => {
+    const original = seedGuestProgress();
+
+    render(<Tree id={USER_A} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /import progress/i,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(server.get(USER_A)?.get("binary-search")?.completed).toBe(true);
+    });
+
+    expect(server.get(USER_A)?.get("two-sum")?.notes).toBe("private A");
+    expect(server.get(USER_B)?.get("two-sum")?.notes).toBe("private B");
+    expect(localStorage.getItem(GUEST_KEY)).toBe(original);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: /import progress/i })).toBeNull();
+    });
+  });
+
+  it("skips import without deleting guest progress", async () => {
+    const original = seedGuestProgress();
+
+    render(<Tree id={USER_A} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /skip/i }));
+
+    expect(transport.save).not.toHaveBeenCalled();
+    expect(localStorage.getItem(GUEST_KEY)).toBe(original);
+
+    expect(localStorage.getItem(`dsa-studio:guest-import-skipped-v1:${USER_A}`)).toBe("true");
+  });
+
+  it("postpones import without permanently skipping it", async () => {
+    const original = seedGuestProgress();
+
+    render(<Tree id={USER_A} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /postpone|later|not now/i,
+      }),
+    );
+
+    expect(transport.save).not.toHaveBeenCalled();
+    expect(localStorage.getItem(GUEST_KEY)).toBe(original);
+
+    expect(localStorage.getItem(`dsa-studio:guest-import-skipped-v1:${USER_A}`)).toBeNull();
+  });
+});
+
+describe("guest progress import retry", () => {
+  it("retains guest data and retries after a failed import", async () => {
+    const original = JSON.stringify({
+      "binary-search": {
+        ...defaultEntry(),
+        completed: true,
+        notes: "Guest progress",
+      },
+    });
+
+    localStorage.setItem(GUEST_KEY, original);
+
+    render(<Tree id={USER_A} />);
+
+    const importButton = await screen.findByRole("button", {
+      name: "Import progress",
+    });
+
+    transport.save.mockRejectedValueOnce(new Error("Temporary network failure"));
+
+    fireEvent.click(importButton);
+
+    const retryButton = await screen.findByRole("button", {
+      name: "Retry import",
+    });
+
+    expect(localStorage.getItem(GUEST_KEY)).toBe(original);
+
+    fireEvent.click(retryButton);
+
+    await waitFor(() => {
+      expect(server.get(USER_A)?.get("binary-search")?.completed).toBe(true);
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    expect(server.get(USER_A)?.get("two-sum")?.notes).toBe("private A");
+    expect(localStorage.getItem(GUEST_KEY)).toBe(original);
+  });
+});
