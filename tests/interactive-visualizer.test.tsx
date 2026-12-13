@@ -252,6 +252,12 @@ describe("InteractiveVisualizer", () => {
     expect(screen.getByRole("group", { name: /Active cell, value/ })).toBeDefined();
     expect(screen.getByRole("group", { name: /Processed cell, value/ })).toBeDefined();
     expect(screen.getByRole("status").textContent).toContain("Visit (0, 1)");
+
+    const matrixTimeline = screen.getByRole<HTMLInputElement>("slider", { name: "Step timeline" });
+    fireEvent.change(matrixTimeline, { target: { value: matrixTimeline.max } });
+    const traversalLane = within(screen.getByRole("region", { name: "Traversal" }));
+    expect(traversalLane.getAllByRole("group", { name: /Unmarked cell, value/ })).toHaveLength(12);
+    expect(traversalLane.queryByRole("group", { name: /Pending cell, value/ })).toBeNull();
   });
 
   it("keeps growth-rate chart values readable and labels discarded interval cells", () => {
@@ -268,6 +274,9 @@ describe("InteractiveVisualizer", () => {
     const timeline = screen.getByRole<HTMLInputElement>("slider", { name: "Step timeline" });
     fireEvent.change(timeline, { target: { value: timeline.max } });
     expect(screen.getAllByRole("group", { name: /Discarded cell, value/ })).toHaveLength(2);
+    const scheduleLane = within(screen.getByRole("region", { name: "Schedule" }));
+    expect(scheduleLane.getAllByRole("group", { name: /Unmarked cell, value/ }).length).toBeGreaterThan(0);
+    expect(scheduleLane.queryByRole("group", { name: /Pending cell, value/ })).toBeNull();
   });
 
 });
