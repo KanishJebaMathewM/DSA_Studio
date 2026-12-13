@@ -37,7 +37,7 @@ export function TraceStage({ step, scale }: { step: TraceStep; scale: number }) 
           {cells.length ? (
             <div className="flex flex-wrap gap-1.5 sm:gap-2">
               {cells.map(({ value, caption, tone }, index) => {
-                const stateLabel = tone === "active" ? "Active" : tone === "complete" ? "Processed" : tone === "discarded" ? "Discarded" : "Pending";
+                const stateLabel = tone === "active" ? "Active" : tone === "complete" ? "Processed" : tone === "discarded" ? "Discarded" : "Unmarked";
                 return (
                   <div key={index} role="group" aria-label={stateLabel + " cell, value " + value + (caption ? ", " + caption : "")} className="grid min-w-0 content-start justify-items-center gap-1">
                     <span className={"flex min-h-10 min-w-10 max-w-full items-center justify-center rounded-md border px-2 font-mono text-sm font-semibold shadow-sm motion-safe:transition-colors sm:min-h-12 sm:min-w-12 " + cellStyles[tone ?? "idle"]} aria-current={tone === "active" ? "step" : undefined}>
