@@ -1,4 +1,4 @@
-﻿import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+﻿import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { InteractiveVisualizer } from "@/components/visualizations/InteractiveVisualizer";
 import { getProblem, TOPICS } from "@/data/problems";
@@ -242,7 +242,7 @@ describe("InteractiveVisualizer", () => {
     const arrayView = render(<InteractiveVisualizer definition={arrayLesson} />);
     expect(screen.getByRole("status").textContent).toContain("Step 1 of");
     fireEvent.click(screen.getByRole("button", { name: "Next step" }));
-    expect(screen.getByRole("group", { name: /Active cell, value/ })).toBeDefined();
+    expect(screen.getAllByRole("group", { name: /Active cell, value/ })).toHaveLength(2);
     arrayView.unmount();
 
     const matrixLesson = getVisualization("spiral-matrix")!;
@@ -251,7 +251,7 @@ describe("InteractiveVisualizer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next step" }));
     expect(screen.getByRole("group", { name: /Active cell, value/ })).toBeDefined();
     expect(screen.getByRole("group", { name: /Processed cell, value/ })).toBeDefined();
-    expect(screen.getByRole("status").textContent).toContain("Visit (0, 0)");
+    expect(screen.getByRole("status").textContent).toContain("Visit (0, 1)");
   });
 
   it("keeps growth-rate chart values readable and labels discarded interval cells", () => {
@@ -267,7 +267,7 @@ describe("InteractiveVisualizer", () => {
     render(<InteractiveVisualizer definition={intervalLesson} />);
     const timeline = screen.getByRole<HTMLInputElement>("slider", { name: "Step timeline" });
     fireEvent.change(timeline, { target: { value: timeline.max } });
-    expect(screen.getByRole("group", { name: /Discarded cell, value/ })).toBeDefined();
+    expect(screen.getAllByRole("group", { name: /Discarded cell, value/ })).toHaveLength(2);
   });
 
 });
