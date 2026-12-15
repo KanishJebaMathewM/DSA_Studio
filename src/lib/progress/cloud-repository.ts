@@ -263,7 +263,11 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
       .catch((error: unknown) => {
         console.error("[Progress Sync] Synchronization failed:", error);
 
-        reportError("Unable to synchronize progress. Pending changes will be retained.");
+        reportError(
+          error instanceof Error && error.message === "GUEST_IMPORT_UNAVAILABLE"
+            ? "Guest import is temporarily unavailable during a database update. Your guest data and pending changes are retained. Please retry later."
+            : "Unable to synchronize progress. Pending changes will be retained.",
+        );
 
         return false;
       })

@@ -485,6 +485,42 @@ describe("cloud progress repository", () => {
 });
 
 describe("conditional guest imports", () => {
+  it("retains guest imports when the hosted RPC is not upgraded", async () => {
+    const { repository, queue, server, save } = setup();
+
+    await repository.sync();
+
+    expect(repository.patch("binary-search", { completed: true }, null)).toBe(true);
+
+    const original = queue.read()[0];
+
+    save.mockRejectedValueOnce(new Error("GUEST_IMPORT_UNAVAILABLE"));
+
+    expect(await repository.sync()).toBe(false);
+    expect(queue.read()[0]).toEqual(original);
+    expect(repository.getSnapshot().status).toBe("error");
+    expect(repository.getSnapshot().error).toContain("Guest import is temporarily unavailable");
+    expect(repository.getSnapshot().progress["binary-search"]).toBeUndefined();
+
+    const imported = entry({ completed: true });
+
+    save.mockImplementationOnce(async () => {
+      server.set("binary-search", imported);
+      return {
+        applied: true,
+        record: {
+          problemId: "binary-search",
+          entry: imported,
+        },
+      };
+    });
+
+    expect(await repository.sync()).toBe(true);
+    expect(queue.hasPending()).toBe(false);
+    expect(repository.getSnapshot().progress["binary-search"].completed).toBe(true);
+    expect(save.mock.calls[1][0].id).toBe(original.id);
+  });
+
   it("does not display unconfirmed guest imports optimistically", async () => {
     const { repository, queue } = setup();
 

@@ -123,6 +123,10 @@ export const saveUserProgress = createServerFn({
       });
 
       if (error) {
+        if (data.expectedCloud !== undefined && error.message === "Invalid operation kind") {
+          throw new Error("GUEST_IMPORT_UNAVAILABLE");
+        }
+
         throw new Error("Unable to save your progress.");
       }
 

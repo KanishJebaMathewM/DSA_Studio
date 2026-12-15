@@ -212,7 +212,9 @@ function GuestImportPrompt({
       const refreshed = await repository.sync();
 
       if (!refreshed) {
-        throw new Error("Unable to refresh account progress. Please retry.");
+        throw new Error(
+          repository.getSnapshot().error ?? "Unable to refresh account progress. Please retry.",
+        );
       }
 
       const latest = repository.getSnapshot();
@@ -263,7 +265,8 @@ function GuestImportPrompt({
 
       if (rejected || !synced || finalState.pending > 0 || finalState.error) {
         throw new Error(
-          "Import could not be fully synchronized. Your guest data is retained. Please retry.",
+          finalState.error ??
+            "Import could not be fully synchronized. Your guest data is retained. Please retry.",
         );
       }
 
