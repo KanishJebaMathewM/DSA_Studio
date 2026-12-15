@@ -144,6 +144,67 @@ describe("guest import cloud validation", () => {
 });
 
 describe("guest progress conflict resolution", () => {
+  it("does not report equivalent timestamp formats as conflicts", () => {
+    const guestEntry = {
+      ...defaultEntry(),
+      completed: true,
+      completedAt: "2026-12-13T10:00:00.123Z",
+      lastRevisedAt: "2026-12-13T11:00:00.123Z",
+    };
+
+    const accountEntry = {
+      ...guestEntry,
+      completedAt: "2026-12-13T10:00:00.123+00:00",
+      lastRevisedAt: "2026-12-13T16:30:00.123+05:30",
+    };
+
+    const result = planGuestImport({ "two-sum": guestEntry }, { "two-sum": accountEntry }, USER_ID);
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.entries).toEqual([]);
+  });
+
+  it.each(["completedAt", "lastRevisedAt"] as const)(
+    "detects genuinely different %s timestamps",
+    (field) => {
+      const guestEntry = {
+        ...defaultEntry(),
+        completed: true,
+        [field]: "2026-12-13T10:00:00.123Z",
+      };
+
+      const accountEntry = {
+        ...guestEntry,
+        [field]: "2026-12-13T10:00:00.124+00:00",
+      };
+
+      const result = planGuestImport(
+        { "two-sum": guestEntry },
+        { "two-sum": accountEntry },
+        USER_ID,
+      );
+
+      expect(result.conflicts).toHaveLength(1);
+    },
+  );
+
+  it("distinguishes null timestamps from recorded timestamps", () => {
+    const guestEntry = {
+      ...defaultEntry(),
+      completed: true,
+      completedAt: "2026-12-13T10:00:00.123Z",
+    };
+
+    const accountEntry = {
+      ...guestEntry,
+      completedAt: null,
+    };
+
+    const result = planGuestImport({ "two-sum": guestEntry }, { "two-sum": accountEntry }, USER_ID);
+
+    expect(result.conflicts).toHaveLength(1);
+  });
+
   const guest = {
     "two-sum": {
       ...defaultEntry(),

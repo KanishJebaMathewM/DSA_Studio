@@ -23,5 +23,20 @@ because that would bypass the conflict protection.
 
 ## Rollback
 
-Roll back the application before removing database support for guarded
-guest imports. Preserve local guest data and pending operations.
+Keep the database migration applied while guarded guest-import operations
+may still be pending.
+
+Only roll back to an application build that supports queue entries
+containing expectedCloud and preserves guarded import semantics.
+
+Before downgrading to a pre-feature build, disable new guest imports
+and allow pending guarded operations to synchronize using the compatible
+application and upgraded RPC. Verify that no guarded operations remain
+in the affected local queues before downgrading.
+
+If pending operations cannot be safely drained or their absence cannot
+be verified, do not downgrade to an incompatible application build.
+
+Never delete pending operations, remove expectedCloud from queued
+operations, or convert guarded imports into unconditional patches.
+Preserve the original guest data throughout the rollback.

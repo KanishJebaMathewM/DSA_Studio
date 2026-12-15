@@ -8,14 +8,24 @@ export interface GuestProgressConflict {
   account: ProgressEntry;
 }
 
+function timestampsEqual(first: string | null, second: string | null): boolean {
+  if (first === second) return true;
+  if (first === null || second === null) return false;
+
+  const firstTime = Date.parse(first);
+  const secondTime = Date.parse(second);
+
+  return Number.isFinite(firstTime) && firstTime === secondTime;
+}
+
 export function progressEntriesEqual(first: ProgressEntry, second: ProgressEntry): boolean {
   return (
     first.completed === second.completed &&
     first.bookmarked === second.bookmarked &&
     first.needsRevision === second.needsRevision &&
     first.notes === second.notes &&
-    first.completedAt === second.completedAt &&
-    first.lastRevisedAt === second.lastRevisedAt
+    timestampsEqual(first.completedAt, second.completedAt) &&
+    timestampsEqual(first.lastRevisedAt, second.lastRevisedAt)
   );
 }
 
