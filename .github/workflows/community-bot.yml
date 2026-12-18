@@ -3,6 +3,16 @@ name: Community Automation
 on:
   issues:
     types: [opened]
+  # pull_request_target is required so the bot can comment on PRs opened from
+  # forks (a plain `pull_request` run gets a read-only token there).
+  #
+  # GitHub blocks this event by default in public repositories. The repository
+  # needs an Actions event policy that allows `pull_request_target` for this
+  # workflow file only. Without it every PR run ends in `startup_failure`.
+  # Setup steps: docs/community-automation.md
+  #
+  # Keep the pr-handler job safe for this trigger: no checkout, no PR code, no
+  # shell steps, only event metadata and comment-only permissions.
   pull_request_target:
     types: [opened, closed]
 
@@ -13,6 +23,7 @@ jobs:
     name: Check Issue Proof of Reference
     if: github.event_name == 'issues' && github.event.action == 'opened'
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     permissions:
       issues: write
     steps:
@@ -44,6 +55,7 @@ jobs:
     name: PR Welcome and Merge Thank You
     if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     permissions:
       pull-requests: write
     steps:

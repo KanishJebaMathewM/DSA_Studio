@@ -17,7 +17,7 @@
     "format": "prettier --write .",
     "test:auth": "node --test tests/auth-redirect.test.mjs tests/auth-state.test.mjs tests/protected-route.test.mjs tests/profile-init.test.mjs && npm run test:auth:components",
     "test:auth:components": "vitest run --config vitest.config.ts",
-    "test:security": "node --test tests/issue-claim.test.mjs tests/response-security.test.mjs",
+    "test:security": "node --test tests/issue-claim.test.mjs tests/community-bot.test.mjs tests/response-security.test.mjs",
     "test:browser": "playwright test"
   },
   "dependencies": {
