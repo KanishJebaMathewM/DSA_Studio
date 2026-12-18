@@ -4,6 +4,15 @@
 // implementation can replace it later without touching UI code.
 
 import { useSyncExternalStore } from "react";
+import {
+  computeNextSchedule,
+  isDueToday,
+  isValidSchedule,
+  type ReviewRating,
+  type RevisionSchedule,
+} from "./revision-scheduler.ts";
+
+export type { ReviewRating, RevisionSchedule };
 
 export interface ProgressEntry {
   completed: boolean;
@@ -12,6 +21,7 @@ export interface ProgressEntry {
   notes: string;
   completedAt: string | null;
   lastRevisedAt: string | null;
+  revisionSchedule?: RevisionSchedule | null;
 }
 
 export type ProgressMap = Record<string, ProgressEntry>;
@@ -50,7 +60,11 @@ function read(): ProgressMap {
     const normalized: ProgressMap = {};
     for (const [id, entry] of Object.entries(parsed)) {
       if (entry && typeof entry === "object" && !Array.isArray(entry)) {
-        normalized[id] = { ...defaultEntry(), ...(entry as ProgressEntry) };
+        const merged = { ...defaultEntry(), ...(entry as ProgressEntry) };
+        if (merged.revisionSchedule !== null && !isValidSchedule(merged.revisionSchedule)) {
+          merged.revisionSchedule = null;
+        }
+        normalized[id] = merged;
       }
     }
     cache = normalized;
@@ -161,12 +175,17 @@ export function defaultEntry(): ProgressEntry {
     notes: "",
     completedAt: null,
     lastRevisedAt: null,
+    revisionSchedule: null,
   };
 }
 
 export function getEntry(id: string): ProgressEntry {
   const entry = snapshot()[id];
   return entry ? { ...defaultEntry(), ...entry } : defaultEntry();
+}
+
+export function isProblemDueToday(id: string, now: Date = new Date()): boolean {
+  return isDueToday(getEntry(id), now);
 }
 
 /** True when a note contains more than whitespace. */
@@ -211,6 +230,14 @@ export const progressRepo = {
     update(id, (e) => ({
       needsRevision: !e.needsRevision,
       lastRevisedAt: !e.needsRevision ? null : new Date().toISOString(),
+      revisionSchedule: null,
+    }));
+  },
+  reviewProblem(id: string, rating: ReviewRating, now: Date = new Date()): void {
+    update(id, (e) => ({
+      needsRevision: true,
+      lastRevisedAt: now.toISOString(),
+      revisionSchedule: computeNextSchedule(e.revisionSchedule ?? null, rating, now),
     }));
   },
   setNotes(id: string, notes: string): void {

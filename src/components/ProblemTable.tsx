@@ -1,10 +1,11 @@
+import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Bookmark, Check, ExternalLink, Eye, RotateCcw } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DifficultyBadge } from "./DifficultyBadge";
 import { PlatformBadge } from "./PlatformBadge";
 import { ProblemNotes } from "./ProblemNotes";
-import { hasNotes, progressRepo, useProgress } from "@/lib/progress-store";
+import { hasNotes, progressRepo, useProgress, type ProgressEntry } from "@/lib/progress-store";
 import type { Problem } from "@/data/problems";
 
 export interface ProblemTableRow {
@@ -33,12 +34,18 @@ export function ProblemTable({
   rows,
   showNotes = false,
   embedded = false,
+  renderRowMeta,
+  renderRowActions,
 }: {
   rows: ProblemTableRow[];
   /** Show a short preview of each problem's notes under its title. */
   showNotes?: boolean;
   /** Skip nested backdrop-blur when already inside a blurred accordion card. */
   embedded?: boolean;
+  /** Optional metadata rendered under a problem's title/notes. */
+  renderRowMeta?: (problem: Problem, entry: ProgressEntry | undefined) => ReactNode;
+  /** Optional actions rendered under a problem's title/notes. */
+  renderRowActions?: (problem: Problem, entry: ProgressEntry | undefined) => ReactNode;
 }) {
   const progress = useProgress();
 
@@ -139,6 +146,8 @@ export function ProblemTable({
                         {entry!.notes}
                       </p>
                     )}
+                    {renderRowMeta?.(problem, entry)}
+                    {renderRowActions?.(problem, entry)}
                   </td>
                   <td className="px-3 py-[clamp(0.35rem,0.9vh,0.55rem)] align-middle">
                     <DifficultyBadge difficulty={problem.difficulty} />
@@ -282,6 +291,8 @@ export function ProblemTable({
                       {entry!.notes}
                     </p>
                   )}
+                  {renderRowMeta?.(problem, entry)}
+                  {renderRowActions?.(problem, entry)}
                 </div>
               </div>
             </div>
