@@ -24,6 +24,7 @@ vi.mock("../src/lib/auth/config", () => ({
 vi.mock("../src/lib/progress-store", () => ({
   hasVolatileProgress: mocks.hasVolatileProgress,
   hasDirtyDrafts: mocks.hasDirtyDrafts,
+  setProgressScope: vi.fn(),
 }));
 
 vi.mock("../src/lib/auth/navigation", () => ({

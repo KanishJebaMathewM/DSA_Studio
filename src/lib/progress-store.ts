@@ -1,7 +1,15 @@
 import { z } from "zod";
-import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
-
+import { createContext, useContext, useMemo, useRef, useSyncExternalStore } from "react";
+import {
+  computeNextSchedule,
+  isDueToday,
+  isValidSchedule,
+  type ReviewRating,
+  type RevisionSchedule,
+} from "./revision-scheduler.ts";
 import type { BrowserProgressRepository } from "./progress/browser-repository";
+
+export type { ReviewRating, RevisionSchedule };
 
 export interface ProgressEntry {
   completed: boolean;
@@ -11,9 +19,17 @@ export interface ProgressEntry {
   whiteboard: string;
   completedAt: string | null;
   lastRevisedAt: string | null;
+  revisionSchedule?: RevisionSchedule | null;
 }
 
 export type ProgressMap = Record<string, ProgressEntry>;
+
+const revisionScheduleSchema = z.object({
+  dueDate: z.string(),
+  intervalDays: z.number().int().min(0),
+  repetitions: z.number().int().min(0),
+  lastRating: z.enum(["again", "hard", "got_it"]).nullable(),
+});
 
 const exportEntrySchema = z.object({
   completed: z.boolean(),
@@ -23,6 +39,7 @@ const exportEntrySchema = z.object({
   whiteboard: z.string().max(250_000).default(""),
   completedAt: z.string().nullable(),
   lastRevisedAt: z.string().nullable(),
+  revisionSchedule: revisionScheduleSchema.nullable().optional(),
 });
 
 const exportProblemIdSchema = z
@@ -42,9 +59,60 @@ function getServerSnapshot(): ProgressMap {
   return EMPTY_MAP;
 }
 
-const listeners = new Set<() => void>();
+export function getStorageKeyForUser(userId: string | null | undefined): string {
+  return userId ? `${STORAGE_KEY}:user:${userId}` : STORAGE_KEY;
+}
 
-let cache: ProgressMap | null = null;
+interface ScopeState {
+  key: string;
+  cache: ProgressMap | null;
+  pending: Map<string, Partial<ProgressEntry>>;
+  pendingReset: boolean;
+  view: ProgressMap | null;
+  viewBase: ProgressMap | null;
+  commitScheduled: boolean;
+}
+
+const listeners = new Set<() => void>();
+const scopes = new Map<string, ScopeState>();
+let activeKey = STORAGE_KEY;
+let unloadHooked = false;
+
+function getScope(key: string): ScopeState {
+  let scope = scopes.get(key);
+  if (!scope) {
+    scope = {
+      key,
+      cache: null,
+      pending: new Map<string, Partial<ProgressEntry>>(),
+      pendingReset: false,
+      view: null,
+      viewBase: null,
+      commitScheduled: false,
+    };
+    scopes.set(key, scope);
+  }
+  return scope;
+}
+
+function getActiveScope(): ScopeState {
+  return getScope(activeKey);
+}
+
+export function getActiveStorageKey(): string {
+  return activeKey;
+}
+
+export function setProgressScope(userId: string | null): void {
+  const nextKey = getStorageKeyForUser(userId);
+  if (nextKey === activeKey) return;
+  activeKey = nextKey;
+  const nextScope = getScope(nextKey);
+  nextScope.cache = null;
+  nextScope.view = null;
+  nextScope.viewBase = null;
+  notify();
+}
 
 // ==========================================
 // AUTHENTICATED CLOUD REPOSITORY
@@ -103,7 +171,8 @@ export function attachCloudProgress(repository: BrowserProgressRepository): () =
     activeCloud = null;
 
     // Reload guest progress when returning to guest mode.
-    cache = null;
+    getScope(STORAGE_KEY).cache = null;
+    getActiveScope().cache = null;
 
     notify();
   };
@@ -113,7 +182,7 @@ export function attachCloudProgress(repository: BrowserProgressRepository): () =
 // DIRTY DRAFT REGISTRY
 // ==========================================
 
-/** Map of owner → Set<problemId> for in-flight note drafts. */
+/** Map of owner -> Set<problemId> for in-flight note drafts. */
 const dirtyDraftRegistry = new Map<string, Set<string>>();
 
 /**
@@ -158,15 +227,35 @@ export function hasVolatileProgress(): boolean {
   return (cloudRepository()?.hasVolatileData() ?? false) || hasDirtyDrafts();
 }
 
+function mergeCloudWithLocalSchedules(
+  cloudProgress: ProgressMap,
+  localProgress: ProgressMap,
+): ProgressMap {
+  let merged: ProgressMap | null = null;
+  for (const [id, entry] of Object.entries(cloudProgress)) {
+    if (!entry?.needsRevision) continue;
+    const schedule = localProgress[id]?.revisionSchedule;
+    if (schedule && isValidSchedule(schedule)) {
+      if (!merged) merged = { ...cloudProgress };
+      merged[id] = { ...entry, revisionSchedule: schedule };
+    }
+  }
+  return merged ?? cloudProgress;
+}
+
 /**
  * Choose the correct progress source.
  */
 function visibleSnapshot(): ProgressMap {
-  return cloudRepository()?.getSnapshot().progress ?? snapshot();
+  const cloud = cloudRepository();
+  if (cloud) {
+    return mergeCloudWithLocalSchedules(cloud.getSnapshot().progress, snapshot());
+  }
+  return snapshot();
 }
 
 // ==========================================
-// EXISTING GUEST LOCAL STORAGE
+// EXISTING GUEST & SCOPED LOCAL STORAGE
 // ==========================================
 
 function isBrowser(): boolean {
@@ -177,13 +266,13 @@ function isBrowser(): boolean {
   }
 }
 
-function read(): ProgressMap {
+function readScope(scope: ScopeState): ProgressMap {
   if (typeof window === "undefined") {
     return EMPTY_MAP;
   }
 
-  if (cache) {
-    return cache;
+  if (scope.cache) {
+    return scope.cache;
   }
 
   if (!isBrowser()) {
@@ -191,57 +280,46 @@ function read(): ProgressMap {
   }
 
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(scope.key);
 
     if (!raw) {
-      return (cache = EMPTY_MAP);
+      return (scope.cache = EMPTY_MAP);
     }
 
     const parsed = JSON.parse(raw);
 
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return (cache = EMPTY_MAP);
+      return (scope.cache = EMPTY_MAP);
     }
 
     const normalized: ProgressMap = {};
 
     for (const [id, entry] of Object.entries(parsed)) {
       if (entry && typeof entry === "object" && !Array.isArray(entry)) {
-        normalized[id] = {
-          ...defaultEntry(),
-          ...(entry as ProgressEntry),
-        };
+        const merged = { ...defaultEntry(), ...(entry as ProgressEntry) };
+        if (merged.revisionSchedule !== null && !isValidSchedule(merged.revisionSchedule)) {
+          merged.revisionSchedule = null;
+        }
+        normalized[id] = merged;
       }
     }
 
-    cache = normalized;
+    scope.cache = normalized;
   } catch {
-    cache = EMPTY_MAP;
+    scope.cache = EMPTY_MAP;
   }
 
-  return cache;
+  return scope.cache;
 }
 
-// ==========================================
-// GUEST PENDING EDITS
-// ==========================================
-
-const pending = new Map<string, Partial<ProgressEntry>>();
-
-let pendingReset = false;
-
-let view: ProgressMap | null = null;
-
-let viewBase: ProgressMap | null = null;
-
-function hasPending(): boolean {
-  return pendingReset || pending.size > 0;
+function hasPending(scope: ScopeState): boolean {
+  return scope.pendingReset || scope.pending.size > 0;
 }
 
-function applyPending(stored: ProgressMap): ProgressMap {
-  const next: ProgressMap = pendingReset ? {} : { ...stored };
+function applyPending(scope: ScopeState, stored: ProgressMap): ProgressMap {
+  const next: ProgressMap = scope.pendingReset ? {} : { ...stored };
 
-  for (const [id, patch] of pending) {
+  for (const [id, patch] of scope.pending) {
     next[id] = {
       ...defaultEntry(),
       ...next[id],
@@ -253,23 +331,23 @@ function applyPending(stored: ProgressMap): ProgressMap {
 }
 
 /**
- * Stable guest snapshot containing saved progress
- * and pending local edits.
+ * Stable local snapshot containing saved progress
+ * and pending local edits for the active scope.
  */
 function snapshot(): ProgressMap {
-  const stored = read();
+  const scope = getActiveScope();
+  const stored = readScope(scope);
 
-  if (!hasPending()) {
+  if (!hasPending(scope)) {
     return stored;
   }
 
-  if (!view || viewBase !== stored) {
-    view = applyPending(stored);
-
-    viewBase = stored;
+  if (!scope.view || scope.viewBase !== stored) {
+    scope.view = applyPending(scope, stored);
+    scope.viewBase = stored;
   }
 
-  return view;
+  return scope.view;
 }
 
 function notify(): void {
@@ -277,15 +355,18 @@ function notify(): void {
 }
 
 // ==========================================
-// GUEST PERSISTENCE
+// LOCAL PERSISTENCE
 // ==========================================
 
-function commit(whiteboardChange?: { id: string; whiteboard: string }): boolean {
+function commitScope(
+  scope: ScopeState,
+  whiteboardChange?: { id: string; whiteboard: string },
+): boolean {
   if (!isBrowser()) return false;
-  if (!whiteboardChange && !hasPending()) return true;
+  if (!whiteboardChange && !hasPending(scope)) return true;
 
-  cache = null;
-  const updated = applyPending(read());
+  scope.cache = null;
+  const updated = applyPending(scope, readScope(scope));
   const next = whiteboardChange
     ? {
         ...updated,
@@ -298,34 +379,37 @@ function commit(whiteboardChange?: { id: string; whiteboard: string }): boolean 
     : updated;
 
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(scope.key, JSON.stringify(next));
   } catch {
-    // Preserve other pending guest edits. The whiteboard editor retains its own unsaved draft.
-    notify();
+    // Preserve other pending edits. The whiteboard editor retains its own unsaved draft.
+    if (scope.key === activeKey) notify();
     return false;
   }
 
-  cache = next;
-  pending.clear();
-  pendingReset = false;
-  view = null;
-  notify();
+  scope.cache = next;
+  scope.pending.clear();
+  scope.pendingReset = false;
+  scope.view = null;
+  if (scope.key === activeKey) notify();
   return true;
 }
 
+function commitAllPending(): void {
+  for (const scope of scopes.values()) {
+    commitScope(scope);
+  }
+}
+
 async function saveGuestWhiteboard(id: string, whiteboard: string): Promise<boolean> {
-  const write = () => commit({ id, whiteboard });
+  const scope = getActiveScope();
+  const write = () => commitScope(scope, { id, whiteboard });
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
-  return locks ? locks.request(STORAGE_KEY, write).catch(() => false) : write();
+  return locks ? locks.request(scope.key, write).catch(() => false) : write();
 }
 
 const SETTLE_MS = 50;
 
-let commitScheduled = false;
-
-let unloadHooked = false;
-
-function scheduleCommit(): void {
+function scheduleCommit(scope: ScopeState): void {
   if (!isBrowser()) {
     return;
   }
@@ -333,37 +417,34 @@ function scheduleCommit(): void {
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
 
   if (!locks) {
-    commit();
-
+    commitScope(scope);
     return;
   }
 
   if (!unloadHooked) {
     unloadHooked = true;
-
-    window.addEventListener("pagehide", () => commit());
+    // Last chance to save: flush each scope to its own key before page exit.
+    window.addEventListener("pagehide", commitAllPending);
   }
 
-  if (commitScheduled) {
+  if (scope.commitScheduled) {
     return;
   }
 
-  commitScheduled = true;
+  scope.commitScheduled = true;
 
   const run = () => {
-    commitScheduled = false;
-
-    commit();
+    scope.commitScheduled = false;
+    commitScope(scope);
   };
 
   locks
-    .request(STORAGE_KEY, async () => {
+    .request(scope.key, async () => {
       run();
-
       await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
     })
     .catch(() => {
-      if (commitScheduled) {
+      if (scope.commitScheduled) {
         run();
       }
     });
@@ -382,6 +463,7 @@ export function defaultEntry(): ProgressEntry {
     whiteboard: "",
     completedAt: null,
     lastRevisedAt: null,
+    revisionSchedule: null,
   };
 }
 
@@ -389,6 +471,10 @@ export function getEntry(id: string): ProgressEntry {
   const entry = visibleSnapshot()[id];
 
   return entry ? { ...defaultEntry(), ...entry } : defaultEntry();
+}
+
+export function isProblemDueToday(id: string, now: Date = new Date()): boolean {
+  return isDueToday(getEntry(id), now);
 }
 
 export function hasNotes(notes: string | undefined): boolean {
@@ -400,6 +486,15 @@ export function getAllProgress(): ProgressMap {
 }
 
 type EntryPatch = Partial<ProgressEntry> | ((entry: ProgressEntry) => Partial<ProgressEntry>);
+
+function setLocalRevisionSchedule(id: string, revisionSchedule: RevisionSchedule | null): void {
+  const scope = getActiveScope();
+  scope.cache = null;
+  scope.pending.set(id, { ...scope.pending.get(id), revisionSchedule });
+  scope.view = null;
+  notify();
+  scheduleCommit(scope);
+}
 
 /**
  * Route authenticated mutations to Supabase.
@@ -417,14 +512,20 @@ function update(
 
     const changes = typeof patch === "function" ? patch(existing) : patch;
 
-    cloud.patch(id, changes);
+    const { revisionSchedule, ...cloudChanges } = changes;
+    if (Object.keys(cloudChanges).length > 0) {
+      cloud.patch(id, cloudChanges);
+    }
+    if (revisionSchedule !== undefined) {
+      setLocalRevisionSchedule(id, revisionSchedule ?? null);
+    }
 
     return;
   }
 
-  // Original guest update behavior.
-
-  cache = null;
+  // Original scoped localStorage update behavior.
+  const scope = getActiveScope();
+  scope.cache = null;
 
   const current = snapshot();
 
@@ -432,23 +533,50 @@ function update(
 
   const changes = typeof patch === "function" ? patch(existing) : patch;
 
-  pending.set(id, {
-    ...pending.get(id),
+  scope.pending.set(id, {
+    ...scope.pending.get(id),
     ...changes,
   });
 
-  view = null;
+  scope.view = null;
 
   notify();
 
-  scheduleCommit();
+  scheduleCommit(scope);
+}
+
+function recordReview(
+  id: string,
+  rating: ReviewRating,
+  now: Date,
+  cloud: BrowserProgressRepository | null,
+): void {
+  if (cloud) {
+    const localSchedule = snapshot()[id]?.revisionSchedule ?? null;
+    const nextSchedule = computeNextSchedule(localSchedule, rating, now);
+    cloud.patch(id, {
+      needsRevision: true,
+      lastRevisedAt: now.toISOString(),
+    });
+    setLocalRevisionSchedule(id, nextSchedule);
+    return;
+  }
+
+  update(
+    id,
+    (entry) => ({
+      needsRevision: true,
+      lastRevisedAt: now.toISOString(),
+      revisionSchedule: computeNextSchedule(entry.revisionSchedule ?? null, rating, now),
+    }),
+    null,
+  );
 }
 
 export const progressRepo = {
   toggleCompleted(id: string): void {
     update(id, (entry) => ({
       completed: !entry.completed,
-
       completedAt: !entry.completed ? new Date().toISOString() : null,
     }));
   },
@@ -462,9 +590,13 @@ export const progressRepo = {
   toggleNeedsRevision(id: string): void {
     update(id, (entry) => ({
       needsRevision: !entry.needsRevision,
-
       lastRevisedAt: !entry.needsRevision ? null : new Date().toISOString(),
+      revisionSchedule: null,
     }));
+  },
+
+  reviewProblem(id: string, rating: ReviewRating, now: Date = new Date()): void {
+    recordReview(id, rating, now, cloudRepository());
   },
 
   setNotes(id: string, notes: string): void {
@@ -480,17 +612,24 @@ export const progressRepo = {
   importProgress(imported: ProgressMap, mode: "merge" | "replace"): boolean {
     if (cloudRepository()) return false;
 
+    const scope = getActiveScope();
     if (mode === "replace") {
-      pending.clear();
-      pendingReset = true;
+      scope.pending.clear();
+      scope.pendingReset = true;
     }
     // Apply these entries to the latest guest snapshot after acquiring the lock.
     for (const [id, entry] of Object.entries(imported)) {
-      pending.set(id, entry);
+      const normalized =
+        entry.revisionSchedule !== undefined &&
+        entry.revisionSchedule !== null &&
+        !isValidSchedule(entry.revisionSchedule)
+          ? { ...entry, revisionSchedule: null }
+          : entry;
+      scope.pending.set(id, normalized);
     }
-    view = null;
+    scope.view = null;
     notify();
-    scheduleCommit();
+    scheduleCommit(scope);
     return true;
   },
 
@@ -499,21 +638,22 @@ export const progressRepo = {
 
     if (cloud) {
       cloud.reset();
-
+      const scope = getActiveScope();
+      scope.pending.clear();
+      scope.pendingReset = true;
+      scope.view = null;
+      notify();
+      scheduleCommit(scope);
       return;
     }
 
     // Original guest reset behavior.
-
-    pending.clear();
-
-    pendingReset = true;
-
-    view = null;
-
+    const scope = getActiveScope();
+    scope.pending.clear();
+    scope.pendingReset = true;
+    scope.view = null;
     notify();
-
-    scheduleCommit();
+    scheduleCommit(scope);
   },
 };
 
@@ -522,23 +662,28 @@ export const progressRepo = {
 // ==========================================
 
 function onStorage(event: StorageEvent): void {
-  if (event.key !== null && event.key !== STORAGE_KEY) {
+  if (event.key === null) {
+    for (const scope of scopes.values()) {
+      scope.cache = null;
+      if (hasPending(scope)) scheduleCommit(scope);
+    }
+    notify();
     return;
   }
 
-  cache = null;
-
-  notify();
-
-  if (hasPending()) {
-    scheduleCommit();
+  const scope = scopes.get(event.key);
+  if (scope) {
+    scope.cache = null;
+    if (hasPending(scope)) scheduleCommit(scope);
+  }
+  if (event.key === activeKey) {
+    notify();
   }
 }
 
 function subscribe(callback: () => void): () => void {
   if (listeners.size === 0 && isBrowser()) {
-    cache = null;
-
+    getActiveScope().cache = null;
     window.addEventListener("storage", onStorage);
   }
 
@@ -585,6 +730,7 @@ export function useProgressActions() {
         apply(id, (entry) => ({
           needsRevision: !entry.needsRevision,
           lastRevisedAt: !entry.needsRevision ? null : new Date().toISOString(),
+          revisionSchedule: null,
         }));
       },
 
@@ -598,7 +744,15 @@ export function useProgressActions() {
         apply(id, { needsRevision: true });
       },
       markReviewed(id: string): void {
-        apply(id, { needsRevision: false, lastRevisedAt: new Date().toISOString() });
+        apply(id, {
+          needsRevision: false,
+          lastRevisedAt: new Date().toISOString(),
+          revisionSchedule: null,
+        });
+      },
+      reviewProblem(id: string, rating: ReviewRating, now: Date = new Date()): void {
+        if (!ready) return;
+        recordReview(id, rating, now, repository);
       },
       setNotes(id: string, notes: string): void {
         if (!ready) return;
@@ -633,9 +787,27 @@ export function useProgressActions() {
 
 export function useProgress(): ProgressMap {
   const access = useContext(ProgressAccessContext);
+  const mergeCacheRef = useRef<{
+    cloud: ProgressMap;
+    local: ProgressMap;
+    merged: ProgressMap;
+  } | null>(null);
+
+  const subscribeFn = useMemo(() => {
+    const repo = access?.repository;
+    if (!repo) return subscribe;
+    return (cb: () => void) => {
+      const unsubRepo = repo.subscribe(cb);
+      const unsubLocal = subscribe(cb);
+      return () => {
+        unsubRepo();
+        unsubLocal();
+      };
+    };
+  }, [access?.repository]);
 
   return useSyncExternalStore(
-    access?.repository?.subscribe ?? subscribe,
+    subscribeFn,
     () => {
       if (!access) {
         return visibleSnapshot();
@@ -646,7 +818,15 @@ export function useProgress(): ProgressMap {
       }
 
       if (access.repository) {
-        return access.repository.getSnapshot().progress;
+        const cloudProgress = access.repository.getSnapshot().progress;
+        const localProgress = snapshot();
+        const cached = mergeCacheRef.current;
+        if (cached && cached.cloud === cloudProgress && cached.local === localProgress) {
+          return cached.merged;
+        }
+        const merged = mergeCloudWithLocalSchedules(cloudProgress, localProgress);
+        mergeCacheRef.current = { cloud: cloudProgress, local: localProgress, merged };
+        return merged;
       }
 
       return snapshot();

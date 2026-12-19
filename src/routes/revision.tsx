@@ -1,15 +1,21 @@
 import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { ListPageSkeleton } from "@/components/LoadingSkeletons";
 import { ProblemTable, type ProblemTableRow } from "@/components/ProblemTable";
 import { EmptyState } from "@/components/EmptyState";
 import { ProblemFilters } from "@/components/ProblemFilters";
 import {
-  matchesProblemFilters,
-  validateProblemFilters,
-  type ProblemFilterValues,
-} from "@/lib/problem-filters";
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -18,8 +24,25 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ALL_PLACEMENTS, PROBLEM_MAP, TOPICS } from "@/data/problems";
-import { useProgress, useProgressAccess } from "@/lib/progress-store";
+import { ALL_PLACEMENTS, PROBLEM_MAP, TOPICS, type Problem } from "@/data/problems";
+import {
+  matchesProblemFilters,
+  validateProblemFilters,
+  type ProblemFilterValues,
+} from "@/lib/problem-filters";
+import {
+  useProgress,
+  useProgressAccess,
+  useProgressActions,
+  type ProgressEntry,
+  type ReviewRating,
+} from "@/lib/progress-store";
+import {
+  computeNextSchedule,
+  isDueToday,
+  toLocalDateKey,
+  type RevisionSchedule,
+} from "@/lib/revision-scheduler";
 import { useGlobalSearch } from "@/lib/search-context";
 import { getVisualizationForProblem } from "@/lib/visualizations/registry";
 
@@ -54,9 +77,55 @@ export const Route = createFileRoute("/revision")({
   ),
 });
 
-function RevisionPage() {
+type RevisionBucket = "overdue" | "due_today" | "upcoming";
+
+interface CategorizedRow {
+  row: ProblemTableRow;
+  topicSlug: string;
+  topicName: string;
+  bucket: RevisionBucket;
+}
+
+interface PendingReview {
+  problem: Problem;
+  rating: ReviewRating;
+  proposed: RevisionSchedule;
+  now: Date;
+}
+
+const RATING_OPTIONS: Array<{ rating: ReviewRating; label: string }> = [
+  { rating: "again", label: "Again" },
+  { rating: "hard", label: "Hard" },
+  { rating: "got_it", label: "Got it" },
+];
+
+const RATING_LABELS: Record<ReviewRating, string> = {
+  again: "Again",
+  hard: "Hard",
+  got_it: "Got it",
+};
+
+function getRevisionBucket(entry: ProgressEntry | undefined, now: Date): RevisionBucket | null {
+  if (!entry?.needsRevision) return null;
+  if (isDueToday(entry, now)) {
+    const today = toLocalDateKey(now);
+    const dueDate = entry.revisionSchedule?.dueDate;
+    if (dueDate && dueDate < today) return "overdue";
+    return "due_today";
+  }
+  return "upcoming";
+}
+
+function formatIntervalLabel(intervalDays: number): string {
+  if (intervalDays === 0) return "Today (0 days)";
+  if (intervalDays === 1) return "1 day";
+  return `${intervalDays} days`;
+}
+
+export function RevisionPage() {
   const progress = useProgress();
   const { ready } = useProgressAccess();
+  const { reviewProblem } = useProgressActions();
   const { query, setQuery } = useGlobalSearch();
   const filters = Route.useSearch({ select: validateRevisionSearch, structuralSharing: true });
   const navigate = Route.useNavigate();
@@ -64,6 +133,39 @@ function RevisionPage() {
   const updateFilters = (update: ProblemFilterValues & { topic?: string }) =>
     void navigate({ search: (previous) => ({ ...validateRevisionSearch(previous), ...update }) });
   const [view, setView] = useState("list");
+  const [pendingReview, setPendingReview] = useState<PendingReview | null>(null);
+  const [todayKey, setTodayKey] = useState(() => toLocalDateKey(new Date()));
+  const confirmingRef = useRef(false);
+
+  useEffect(() => {
+    const syncLocalDate = () => {
+      const currentKey = toLocalDateKey(new Date());
+      setTodayKey((prev) => (prev === currentKey ? prev : currentKey));
+    };
+
+    const current = new Date();
+    const nextMidnight = new Date(
+      current.getFullYear(),
+      current.getMonth(),
+      current.getDate() + 1,
+      0,
+      0,
+      0,
+      50,
+    );
+    const delayMs = Math.max(50, nextMidnight.getTime() - current.getTime());
+    const timer = setTimeout(syncLocalDate, delayMs);
+
+    window.addEventListener("focus", syncLocalDate);
+    document.addEventListener("visibilitychange", syncLocalDate);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", syncLocalDate);
+      document.removeEventListener("visibilitychange", syncLocalDate);
+    };
+  }, [todayKey]);
+
+  const now = new Date();
   const q = query.trim().toLowerCase();
   const filtersActive = Boolean(
     q || filters.topic || filters.difficulty || filters.platform || filters.status,
@@ -72,11 +174,16 @@ function RevisionPage() {
   const seenMatching = new Set<string>();
   const seenRevision = new Set<string>();
   const topics = new Map<string, string>();
-  const rows: ProblemTableRow[] = [];
-  const groups = new Map<string, { name: string; rows: ProblemTableRow[] }>();
+  const bucketRows: Record<RevisionBucket, CategorizedRow[]> = {
+    overdue: [],
+    due_today: [],
+    upcoming: [],
+  };
 
   for (const pl of ALL_PLACEMENTS) {
-    if (!progress[pl.problemId]?.needsRevision) continue;
+    const entry = progress[pl.problemId];
+    const bucket = getRevisionBucket(entry, now);
+    if (!bucket) continue;
     const pr = PROBLEM_MAP[pl.problemId];
     if (!pr) continue;
     seenRevision.add(pl.problemId);
@@ -89,20 +196,24 @@ function RevisionPage() {
       continue;
 
     seenMatching.add(pl.problemId);
-    const row = {
+    const row: ProblemTableRow = {
       problem: pr,
       pattern: `${pl.topicName} • ${pl.levelTitle}`,
       visualizationId: getVisualizationForProblem(pr.id)?.id,
     };
-    rows.push(row);
-    if (view === "topic") {
-      const group = groups.get(pl.topicSlug) ?? { name: pl.topicName, rows: [] };
-      group.rows.push(row);
-      groups.set(pl.topicSlug, group);
-    }
+    bucketRows[bucket].push({
+      row,
+      topicSlug: pl.topicSlug,
+      topicName: pl.topicName,
+      bucket,
+    });
   }
 
   const totalRevisionCount = seenRevision.size;
+  const totalMatchingCount =
+    bucketRows.overdue.length + bucketRows.due_today.length + bucketRows.upcoming.length;
+  const dueNowCount = bucketRows.overdue.length + bucketRows.due_today.length;
+
   // Keep the selected option available if its last flagged problem is removed.
   if (topic !== "all" && !topics.has(topic)) {
     const placement = ALL_PLACEMENTS.find((entry) => entry.topicSlug === topic);
@@ -141,6 +252,140 @@ function RevisionPage() {
     );
   }
 
+  const handleSelectRating = (problem: Problem, rating: ReviewRating) => {
+    confirmingRef.current = false;
+    const reviewTime = new Date();
+    const entry = progress[problem.id];
+    const proposed = computeNextSchedule(entry?.revisionSchedule ?? null, rating, reviewTime);
+    setPendingReview({ problem, rating, proposed, now: reviewTime });
+  };
+
+  const handleConfirmReview = () => {
+    if (!pendingReview || confirmingRef.current) return;
+    confirmingRef.current = true;
+    reviewProblem(pendingReview.problem.id, pendingReview.rating, pendingReview.now);
+    setPendingReview(null);
+  };
+
+  const renderDueActions = (problem: Problem) => (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <span className="text-fluid-2xs text-muted-foreground mr-1">Review:</span>
+      {RATING_OPTIONS.map(({ rating, label }) => (
+        <Button
+          key={rating}
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={!ready}
+          aria-label={`Rate ${problem.title} as ${label}`}
+          onClick={() => handleSelectRating(problem, rating)}
+          className="h-7 px-2.5 text-fluid-xs"
+        >
+          {label}
+        </Button>
+      ))}
+    </div>
+  );
+
+  const renderRowMeta = (bucket: RevisionBucket) => {
+    return (_problem: Problem, entry: ProgressEntry | undefined) => {
+      const sched = entry?.revisionSchedule;
+      if (bucket === "overdue" && sched?.dueDate) {
+        return (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <Badge variant="destructive" className="text-[11px] font-normal">
+              Was due {sched.dueDate}
+            </Badge>
+          </div>
+        );
+      }
+      if (bucket === "upcoming" && sched?.dueDate) {
+        return (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <Badge variant="secondary" className="text-[11px] font-normal">
+              Due {sched.dueDate} • {formatIntervalLabel(sched.intervalDays)}
+            </Badge>
+          </div>
+        );
+      }
+      return null;
+    };
+  };
+
+  const renderBucketItems = (
+    items: CategorizedRow[],
+    bucket: RevisionBucket,
+    sectionPrefix: string,
+  ) => {
+    const isDueBucket = bucket !== "upcoming";
+    const rowActions = isDueBucket ? renderDueActions : undefined;
+    const rowMeta = renderRowMeta(bucket);
+
+    if (view === "topic") {
+      const groups = new Map<string, { name: string; rows: ProblemTableRow[] }>();
+      for (const item of items) {
+        const group = groups.get(item.topicSlug) ?? { name: item.topicName, rows: [] };
+        group.rows.push(item.row);
+        groups.set(item.topicSlug, group);
+      }
+      return (
+        <div className="space-y-4">
+          {[...groups].map(([slug, group]) => (
+            <div key={slug} aria-labelledby={`${sectionPrefix}-topic-${slug}`}>
+              <h4
+                id={`${sectionPrefix}-topic-${slug}`}
+                className="mb-2 text-fluid-sm font-semibold"
+              >
+                {group.name} ({group.rows.length})
+              </h4>
+              <ProblemTable
+                rows={group.rows}
+                showNotes
+                renderRowMeta={rowMeta}
+                renderRowActions={rowActions}
+              />
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    return (
+      <ProblemTable
+        rows={items.map((item) => item.row)}
+        showNotes
+        renderRowMeta={rowMeta}
+        renderRowActions={rowActions}
+      />
+    );
+  };
+
+  const sections: Array<{
+    key: RevisionBucket;
+    title: string;
+    description: string;
+    items: CategorizedRow[];
+  }> = [
+    {
+      key: "overdue",
+      title: "Overdue",
+      description: "Scheduled for an earlier day and ready for review.",
+      items: bucketRows.overdue,
+    },
+    {
+      key: "due_today",
+      title: "Due today",
+      description: "Scheduled for today or newly flagged without a schedule.",
+      items: bucketRows.due_today,
+    },
+    {
+      key: "upcoming",
+      title: "Upcoming",
+      description: "Scheduled for a future date.",
+      items: bucketRows.upcoming,
+    },
+  ];
+
   return (
     <AppShell title="Revision">
       <div className="mb-[clamp(0.75rem,2vh,1.5rem)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-border/60 bg-card px-4 sm:px-5 py-[clamp(0.75rem,2vh,1.25rem)] shadow-sm backdrop-blur-md card-glass-line hover-lift-glow">
@@ -149,8 +394,8 @@ function RevisionPage() {
             Needs Revision
           </h2>
           <p className="mt-1 text-fluid-sm text-muted-foreground">
-            Problems you've marked to revisit. Click the revision icon on any row to add or remove
-            it.
+            Review due problems with spaced intervals, or click the revision icon on any row to add
+            or remove it.
           </p>
         </div>
         <Button asChild size="sm" variant="outline">
@@ -189,14 +434,15 @@ function RevisionPage() {
           </Button>
         )}
         <p role="status" className="basis-full text-fluid-xs text-muted-foreground">
-          Showing {rows.length} of {totalRevisionCount} revision problems
+          Showing {totalMatchingCount} of {totalRevisionCount} revision problems ({dueNowCount} due
+          now)
         </p>
       </div>
-      {rows.length === 0 ? (
+      {totalMatchingCount === 0 ? (
         filtersActive ? (
           <EmptyState
             title="No revision problems match your filters"
-            description="Try a different filter or search term."
+            description="Try another topic, difficulty or search term."
           />
         ) : (
           <EmptyState
@@ -204,20 +450,65 @@ function RevisionPage() {
             description="You're caught up with your revision list."
           />
         )
-      ) : view === "topic" ? (
-        <div className="space-y-5">
-          {[...groups].map(([slug, group]) => (
-            <section key={slug} aria-labelledby={`revision-topic-${slug}`}>
-              <h3 id={`revision-topic-${slug}`} className="mb-2 text-fluid-sm font-semibold">
-                {group.name} ({group.rows.length})
-              </h3>
-              <ProblemTable rows={group.rows} showNotes />
-            </section>
-          ))}
-        </div>
       ) : (
-        <ProblemTable rows={rows} showNotes />
+        <div className="space-y-6">
+          {dueNowCount === 0 && bucketRows.upcoming.length > 0 && (
+            <div className="rounded-lg border border-border/60 bg-surface px-4 py-3 text-fluid-sm text-muted-foreground">
+              You're caught up for today! Upcoming scheduled reviews are listed below.
+            </div>
+          )}
+          {sections.map(
+            ({ key, title, description, items }) =>
+              items.length > 0 && (
+                <section key={key} aria-labelledby={`revision-section-${key}`}>
+                  <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <h3
+                      id={`revision-section-${key}`}
+                      className="text-fluid-base font-semibold text-foreground"
+                    >
+                      {title} ({items.length})
+                    </h3>
+                    <span className="text-fluid-xs text-muted-foreground">{description}</span>
+                  </div>
+                  {renderBucketItems(items, key, `revision-${key}`)}
+                </section>
+              ),
+          )}
+        </div>
       )}
+
+      <AlertDialog
+        open={pendingReview !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPendingReview(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Confirm review</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingReview && (
+                <>
+                  Save{" "}
+                  <strong className="text-foreground">{RATING_LABELS[pendingReview.rating]}</strong>{" "}
+                  for <strong className="text-foreground">{pendingReview.problem.title}</strong>?
+                  <span className="mt-2 block">
+                    Next review date:{" "}
+                    <strong className="text-foreground">{pendingReview.proposed.dueDate}</strong> (
+                    {formatIntervalLabel(pendingReview.proposed.intervalDays)})
+                  </span>
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleConfirmReview}>Confirm review</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AppShell>
   );
 }
