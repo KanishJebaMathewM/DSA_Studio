@@ -161,6 +161,7 @@ function GuestImportPrompt({
     }
   }, [userId]);
 
+  const pendingGuestImport = repository.hasPendingGuestImports();
   const total = Object.keys(guest).length;
   const choices: Record<string, GuestConflictChoice> = Object.create(null);
 
@@ -193,6 +194,8 @@ function GuestImportPrompt({
   }
 
   function skip() {
+    if (repository.hasPendingGuestImports()) return;
+
     try {
       localStorage.setItem(`${GUEST_SKIP_KEY}:${userId}`, "true");
     } catch {
@@ -311,8 +314,9 @@ function GuestImportPrompt({
       existing={existing}
       conflicts={conflicts}
       choices={choices}
-      onChoiceChange={changeChoice}
+      onChoiceChange={pendingGuestImport ? undefined : changeChoice}
       busy={busy}
+      pendingGuestImport={pendingGuestImport}
       error={error}
       onImport={() => void importProgress()}
       onSkip={skip}

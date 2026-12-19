@@ -15,6 +15,7 @@ interface GuestImportDialogProps {
   excluded: number;
   existing: number;
   busy: boolean;
+  pendingGuestImport?: boolean;
   error: string | null;
   conflicts?: GuestProgressConflict[];
   choices?: Record<string, GuestConflictChoice>;
@@ -30,6 +31,7 @@ export function GuestImportDialog({
   excluded,
   existing,
   busy,
+  pendingGuestImport = false,
   error,
   conflicts = [],
   choices = {},
@@ -140,17 +142,26 @@ export function GuestImportDialog({
           </p>
         )}
 
+        {pendingGuestImport && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Previously confirmed imports remain queued and will retry during synchronization.
+            Closing this dialog does not cancel them.
+          </p>
+        )}
+
         {error && <p role="alert">{error}</p>}
 
         {busy && <p role="status">Synchronizing imported progress...</p>}
 
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" disabled={busy} onClick={onSkip}>
-            Skip
-          </Button>
+          {!pendingGuestImport && (
+            <Button variant="ghost" disabled={busy} onClick={onSkip}>
+              Skip
+            </Button>
+          )}
 
           <Button variant="outline" disabled={busy} onClick={onPostpone}>
-            Remind me later
+            {pendingGuestImport ? "Continue in background" : "Remind me later"}
           </Button>
 
           <Button disabled={busy || (importable === 0 && !error)} onClick={onImport}>

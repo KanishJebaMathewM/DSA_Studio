@@ -1,4 +1,4 @@
-﻿# Guest progress import rollout
+# Guest progress import rollout
 
 ## Deployment order
 
@@ -29,10 +29,10 @@ may still be pending.
 Only roll back to an application build that supports queue entries
 containing expectedCloud and preserves guarded import semantics.
 
-Before downgrading to a pre-feature build, disable new guest imports
-and allow pending guarded operations to synchronize using the compatible
-application and upgraded RPC. Verify that no guarded operations remain
-in the affected local queues before downgrading.
+Before rolling back, disable new guest imports and allow pending
+guarded operations to synchronize using a compatible application and
+upgraded RPC. Any rollback build must preserve explicit user consent
+even when no guarded operations remain.
 
 If pending operations cannot be safely drained or their absence cannot
 be verified, do not downgrade to an incompatible application build.
@@ -48,3 +48,22 @@ is available, the pending imports can be retried.
 
 An explicit account reset supersedes previously rejected
 imports without deleting the original local guest data.
+
+## Client compatibility and consent
+
+Close or refresh older application tabs before enabling the guarded
+guest import feature. Pre-feature clients cannot read guarded queue
+entries and must not be used to drain them.
+
+Rollback builds must preserve both guarded queue compatibility and
+account-specific guest import decisions. Do not restore the old
+automatic-import provider, even after draining guarded operations.
+
+Legacy automatic imports already queued as ordinary patches cannot
+be distinguished reliably from ordinary account edits. Complete or
+review outstanding legacy synchronization before enabling the new
+feature. Do not silently discard ordinary queued edits.
+
+Previously confirmed imports can retry through background
+synchronization. Closing the pending-import dialog does not revoke
+an already queued import.

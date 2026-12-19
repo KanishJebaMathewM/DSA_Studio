@@ -1,3 +1,5 @@
+import { createOfflineQueue as createTestImportQueue } from "../src/lib/progress/offline-queue";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -702,5 +704,93 @@ describe("guest import invalid record handling", () => {
     expect(server.get(USER_A)?.get("binary-search")?.completed).toBe(true);
     expect(server.get(USER_A)?.has("invalid-record")).toBe(false);
     expect(localStorage.getItem(GUEST_KEY)).toBe(raw);
+  });
+});
+
+describe("guest import rollout compatibility", () => {
+  it("enables account editing after a successful read with an unavailable queued import", async () => {
+    const queue = createTestImportQueue(USER_A, localStorage);
+
+    queue.enqueuePatch("binary-search", { completed: true }, null);
+    const original = queue.read()[0];
+
+    const normalSave = transport.save.getMockImplementation()!;
+
+    transport.save.mockImplementation(
+      async (operation: import("../src/lib/progress/cloud-repository").PatchOperation) => {
+        if (operation.expectedCloud !== undefined) {
+          throw new Error("GUEST_IMPORT_UNAVAILABLE");
+        }
+
+        return normalSave(operation);
+      },
+    );
+
+    render(<Tree id={USER_A} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("note").textContent).toBe("private A");
+
+      expect(
+        (screen.getByRole("button", { name: "Edit note" }) as HTMLButtonElement).disabled,
+      ).toBe(false);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+
+    await waitFor(() => {
+      expect(server.get(USER_A)?.get("two-sum")?.notes).toBe("edited");
+    });
+
+    expect(queue.read()).toEqual([original]);
+    expect(server.get(USER_A)?.has("binary-search")).toBe(false);
+  });
+
+  it("does not offer Skip as cancellation of an already confirmed queued import", async () => {
+    const original = JSON.stringify({
+      "binary-search": {
+        ...defaultEntry(),
+        completed: true,
+        notes: "Guest note",
+      },
+    });
+
+    localStorage.setItem(GUEST_KEY, original);
+
+    const normalSave = transport.save.getMockImplementation()!;
+
+    transport.save.mockImplementation(
+      async (operation: import("../src/lib/progress/cloud-repository").PatchOperation) => {
+        if (operation.expectedCloud !== undefined) {
+          throw new Error("GUEST_IMPORT_UNAVAILABLE");
+        }
+
+        return normalSave(operation);
+      },
+    );
+
+    render(<Tree id={USER_A} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Import progress",
+      }),
+    );
+
+    await screen.findByRole("button", {
+      name: "Retry import",
+    });
+
+    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Continue in background",
+      }),
+    );
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(localStorage.getItem(GUEST_KEY)).toBe(original);
+    expect(createTestImportQueue(USER_A, localStorage).hasPending()).toBe(true);
   });
 });

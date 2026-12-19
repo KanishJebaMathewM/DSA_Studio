@@ -33,6 +33,7 @@ interface CloudRepositoryOptions {
   initialProgress?: ProgressMap;
   runExclusive?: (task: () => Promise<boolean>) => Promise<boolean>;
   onOperationConfirmed?: (confirmed: ProgressMap) => void;
+  onAccountLoaded?: () => void;
 }
 
 const EMPTY_ENTRY: Readonly<ProgressEntry> = {
@@ -89,6 +90,7 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
   const listeners = new Set<() => void>();
   let confirmed = copyMap(options.initialProgress ?? emptyMap());
   let disposed = false;
+  let pendingGuestImports = false;
   let inFlight: Promise<boolean> | null = null;
 
   let snapshot: CloudSnapshot = {
@@ -116,6 +118,9 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
   function publish(status: CloudSnapshot["status"], error: string | null = null): void {
     if (disposed) return;
     const operations = readOperations();
+    pendingGuestImports = operations.some(
+      (operation) => operation.kind === "patch" && operation.expectedCloud !== undefined,
+    );
     snapshot = {
       progress: applyOperations(confirmed, operations),
       pending: operations.length,
@@ -191,6 +196,7 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
           const records = await transport.load(userId);
           if (disposed) return false;
           confirmed = recordsToMap(records);
+          options.onAccountLoaded?.();
           needsRefresh = false;
           // New edits may have arrived while loading.
           if (nextOperation()) {
@@ -280,6 +286,7 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
         const records = await transport.load(userId);
         if (disposed) return false;
         confirmed = recordsToMap(records);
+        options.onAccountLoaded?.();
         needsRefresh = false;
       }
 
@@ -344,6 +351,7 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
   /** Discard private in-memory state while preserving durable operations. */
   function dispose(): void {
     disposed = true;
+    pendingGuestImports = false;
     listeners.clear();
     confirmed = emptyMap();
     snapshot = {
@@ -364,6 +372,7 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
     restoreConfirmedProgress,
     getSnapshot,
     getConfirmedProgress,
+    hasPendingGuestImports: () => pendingGuestImports,
     subscribe,
     dispose,
   };

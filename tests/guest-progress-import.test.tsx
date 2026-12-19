@@ -1,4 +1,9 @@
-﻿import { describe, expect, it } from "vitest";
+import {
+  progressEntriesEqual as preciseEntriesEqual,
+  resolveGuestConflict as resolvePreciseConflict,
+} from "../src/lib/progress/guest-conflicts";
+
+import { describe, expect, it } from "vitest";
 import { defaultEntry } from "../src/lib/progress-store";
 import { planGuestImport, parseGuestProgress } from "../src/lib/progress/guest-migration";
 
@@ -271,5 +276,40 @@ describe("guest progress conflict resolution", () => {
 
     expect(JSON.stringify(guest)).toBe(beforeGuest);
     expect(JSON.stringify(cloud)).toBe(beforeCloud);
+  });
+});
+
+describe("fractional timestamp precision", () => {
+  const base = {
+    completed: true,
+    bookmarked: false,
+    needsRevision: false,
+    notes: "",
+    completedAt: "2026-12-13T10:00:00.123Z",
+    lastRevisedAt: "2026-12-13T10:00:00.123Z",
+  };
+
+  it("recognizes equivalent timestamps across timezone offsets", () => {
+    expect(
+      preciseEntriesEqual(base, {
+        ...base,
+        completedAt: "2026-12-13T15:30:00.123000+05:30",
+      }),
+    ).toBe(true);
+  });
+
+  it("distinguishes and correctly orders sub-millisecond timestamps", () => {
+    const newer = {
+      ...base,
+      completedAt: "2026-12-13T10:00:00.123001+00:00",
+      lastRevisedAt: "2026-12-13T10:00:00.123001+00:00",
+    };
+
+    expect(preciseEntriesEqual(base, newer)).toBe(false);
+
+    const merged = resolvePreciseConflict(newer, base, "merge");
+
+    expect(merged.completedAt).toBe(newer.completedAt);
+    expect(merged.lastRevisedAt).toBe(newer.lastRevisedAt);
   });
 });

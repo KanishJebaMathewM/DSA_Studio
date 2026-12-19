@@ -127,6 +127,9 @@ export function createBrowserProgressRepository(options: BrowserRepositoryOption
     queue,
     transport,
     initialProgress: initial?.progress,
+    onAccountLoaded: () => {
+      ready = true;
+    },
     runExclusive,
     onOperationConfirmed: (confirmedProgress) => {
       if (!cache) return;
@@ -461,6 +464,7 @@ export function createBrowserProgressRepository(options: BrowserRepositoryOption
     subscribe,
     getSnapshot,
     hasVolatileData,
+    hasPendingGuestImports: repository.hasPendingGuestImports,
     dispose,
   };
 }
