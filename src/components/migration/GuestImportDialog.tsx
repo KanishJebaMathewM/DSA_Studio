@@ -77,8 +77,7 @@ export function GuestImportDialog({
             <h3 className="font-semibold">Resolve progress conflicts ({conflicts.length})</h3>
 
             <p className="text-sm text-muted-foreground">
-              Account progress is preserved by default. Choose how to handle each conflicting
-              record.
+              Merge keeps an existing account drawing. Choose how to handle each conflicting record.
             </p>
 
             {conflicts.map((conflict) => (
@@ -98,6 +97,7 @@ export function GuestImportDialog({
                         <p>Completed: {value.completed ? "Yes" : "No"}</p>
                         <p>Bookmarked: {value.bookmarked ? "Yes" : "No"}</p>
                         <p>Needs revision: {value.needsRevision ? "Yes" : "No"}</p>
+                        <p>Saved drawing: {value.whiteboard ? "Yes" : "No"}</p>
                         <p>Completed at: {value.completedAt ?? "Not recorded"}</p>
                         <p>Last revised: {value.lastRevisedAt ?? "Not recorded"}</p>
                         <p className="whitespace-pre-wrap break-words">

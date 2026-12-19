@@ -3,7 +3,7 @@
 ## Deployment order
 
 1. Apply the Supabase migration
-   `20261213130000_guard_guest_progress_import.sql`.
+   `20261219130000_guard_guest_progress_import.sql`.
 2. Verify that the updated progress RPC supports guarded guest imports.
 3. Confirm the database regression tests pass.
 4. Deploy the application containing the guest import feature.

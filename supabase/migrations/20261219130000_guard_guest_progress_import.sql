@@ -124,6 +124,7 @@ begin
                 'bookmarked',
                 'needs_revision',
                 'notes',
+                'whiteboard',
                 'completed_at',
                 'last_revised_at'
             )
@@ -146,7 +147,7 @@ begin
                 and jsonb_typeof(field.value) <> 'boolean'
             )
             or (
-                field.key = 'notes'
+                field.key in ('notes', 'whiteboard')
                 and jsonb_typeof(field.value) <> 'string'
             )
             or (
@@ -168,6 +169,14 @@ begin
         ) then
             raise exception 'Invalid progress field type'
                 using errcode = '22023';
+        end if;
+        if p_patch ? 'whiteboard' and p_patch ->> 'whiteboard' <> '' then
+            if length(p_patch ->> 'whiteboard') > 250000
+               or jsonb_typeof((p_patch ->> 'whiteboard')::jsonb) <> 'array'
+            then
+                raise exception 'Invalid whiteboard data'
+                    using errcode = '22023';
+            end if;
         end if;
     end if;
 
@@ -226,7 +235,7 @@ begin
                 if v_expected = 'null'::jsonb then
                     insert into public.user_progress (
                         user_id, problem_id, completed,
-                        bookmarked, needs_revision, notes,
+                        bookmarked, needs_revision, notes, whiteboard,
                         completed_at, last_revised_at
                     )
                     values (
@@ -235,6 +244,7 @@ begin
                         coalesce(v_patch.bookmarked, false),
                         coalesce(v_patch.needs_revision, false),
                         coalesce(v_patch.notes, ''),
+                        coalesce(v_patch.whiteboard, ''),
                         v_patch.completed_at,
                         v_patch.last_revised_at
                     )
@@ -250,6 +260,8 @@ begin
                             then v_patch.needs_revision else existing.needs_revision end,
                         notes = case when p_patch ? 'notes'
                             then v_patch.notes else existing.notes end,
+                        whiteboard = case when p_patch ? 'whiteboard'
+                            then v_patch.whiteboard else existing.whiteboard end,
                         completed_at = case when p_patch ? 'completed_at'
                             then v_patch.completed_at else existing.completed_at end,
                         last_revised_at = case when p_patch ? 'last_revised_at'
@@ -260,6 +272,7 @@ begin
                       and existing.bookmarked is not distinct from v_expected_row.bookmarked
                       and existing.needs_revision is not distinct from v_expected_row.needs_revision
                       and existing.notes is not distinct from v_expected_row.notes
+                      and existing.whiteboard is not distinct from coalesce(v_expected_row.whiteboard, '')
                       and existing.completed_at is not distinct from v_expected_row.completed_at
                       and existing.last_revised_at is not distinct from v_expected_row.last_revised_at;
                 end if;
@@ -282,6 +295,7 @@ begin
                 bookmarked,
                 needs_revision,
                 notes,
+                whiteboard,
                 completed_at,
                 last_revised_at
             )
@@ -292,6 +306,7 @@ begin
                 coalesce(v_patch.bookmarked, false),
                 coalesce(v_patch.needs_revision, false),
                 coalesce(v_patch.notes, ''),
+                coalesce(v_patch.whiteboard, ''),
                 v_patch.completed_at,
                 v_patch.last_revised_at
             )
@@ -319,6 +334,12 @@ begin
                     when p_patch ? 'notes'
                     then excluded.notes
                     else existing.notes
+                end,
+
+                whiteboard = case
+                    when p_patch ? 'whiteboard'
+                    then excluded.whiteboard
+                    else existing.whiteboard
                 end,
 
                 completed_at = case

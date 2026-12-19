@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_WHITEBOARD_LENGTH, whiteboardSchema as whiteboardDocumentSchema } from "../whiteboard";
 
 const problemIdSchema = z
   .string()
@@ -29,6 +30,19 @@ function isValidPostgresText(value: string): boolean {
 }
 
 const notesSchema = z.string().refine(isValidPostgresText, "Notes contain an invalid character.");
+const whiteboardTextSchema = z
+  .string()
+  .max(MAX_WHITEBOARD_LENGTH)
+  .refine(isValidPostgresText, "Whiteboard contains an invalid character.")
+  .refine((value) => {
+    if (value === "") return true;
+    try {
+      return whiteboardDocumentSchema.safeParse(JSON.parse(value)).success;
+    } catch {
+      return false;
+    }
+  }, "Invalid whiteboard data.");
+
 export const progressSessionSchema = z.strictObject({
   expectedUserId: z.uuid(),
 });
@@ -42,6 +56,7 @@ export const progressPatchSchema = z
     needsRevision: z.boolean().optional(),
 
     notes: notesSchema.optional(),
+    whiteboard: whiteboardTextSchema.optional(),
 
     completedAt: timestampSchema.optional(),
 
@@ -57,6 +72,7 @@ export const progressEntrySchema = z.strictObject({
   bookmarked: z.boolean(),
   needsRevision: z.boolean(),
   notes: notesSchema,
+  whiteboard: whiteboardTextSchema.default(""),
   completedAt: timestampSchema,
   lastRevisedAt: timestampSchema,
 });

@@ -313,3 +313,44 @@ describe("fractional timestamp precision", () => {
     expect(merged.lastRevisedAt).toBe(newer.lastRevisedAt);
   });
 });
+
+describe("whiteboard guest import conflicts", () => {
+  const drawingA = JSON.stringify([
+    { tool: "pen", color: "#1d4ed8", size: 3, points: [[100, 200]] },
+  ]);
+
+  const drawingB = JSON.stringify([
+    { tool: "pen", color: "#ef4444", size: 3, points: [[200, 300]] },
+  ]);
+
+  const base = {
+    completed: false,
+    bookmarked: false,
+    needsRevision: false,
+    notes: "",
+    whiteboard: "",
+    completedAt: null,
+    lastRevisedAt: null,
+  };
+
+  it("detects different guest and account drawings", () => {
+    expect(
+      preciseEntriesEqual({ ...base, whiteboard: drawingA }, { ...base, whiteboard: drawingB }),
+    ).toBe(false);
+  });
+
+  it("preserves account drawings by default and during merge", () => {
+    const guest = { ...base, whiteboard: drawingA };
+    const account = { ...base, whiteboard: drawingB };
+
+    expect(resolvePreciseConflict(guest, account, "keep-account").whiteboard).toBe(drawingB);
+    expect(resolvePreciseConflict(guest, account, "merge").whiteboard).toBe(drawingB);
+    expect(resolvePreciseConflict(guest, account, "use-guest").whiteboard).toBe(drawingA);
+  });
+
+  it("preserves a guest drawing when the account has no drawing", () => {
+    expect(
+      resolvePreciseConflict({ ...base, whiteboard: drawingA }, base, "merge").whiteboard,
+    ).toBe(drawingA);
+  });
+});

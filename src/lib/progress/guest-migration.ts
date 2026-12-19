@@ -30,6 +30,7 @@ export function parseGuestProgress(raw: string | null): ProgressMap {
         bookmarked: value.bookmarked === true,
         needsRevision: value.needsRevision === true,
         notes: typeof value.notes === "string" ? value.notes : "",
+        whiteboard: typeof value.whiteboard === "string" ? value.whiteboard : "",
         completedAt: typeof value.completedAt === "string" ? value.completedAt : null,
         lastRevisedAt: typeof value.lastRevisedAt === "string" ? value.lastRevisedAt : null,
       };
@@ -39,6 +40,7 @@ export function parseGuestProgress(raw: string | null): ProgressMap {
         entry.bookmarked ||
         entry.needsRevision ||
         entry.notes.trim() ||
+        entry.whiteboard.trim() ||
         entry.completedAt ||
         entry.lastRevisedAt
       ) {

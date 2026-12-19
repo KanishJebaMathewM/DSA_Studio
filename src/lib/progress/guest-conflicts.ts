@@ -50,6 +50,7 @@ export function progressEntriesEqual(first: ProgressEntry, second: ProgressEntry
     first.bookmarked === second.bookmarked &&
     first.needsRevision === second.needsRevision &&
     first.notes === second.notes &&
+    first.whiteboard === second.whiteboard &&
     timestampsEqual(first.completedAt, second.completedAt) &&
     timestampsEqual(first.lastRevisedAt, second.lastRevisedAt)
   );
@@ -93,6 +94,7 @@ export function resolveGuestConflict(
     bookmarked: account.bookmarked || guest.bookmarked,
     needsRevision: account.needsRevision || guest.needsRevision,
     notes,
+    whiteboard: account.whiteboard || guest.whiteboard,
     completedAt: latestTimestamp(account.completedAt, guest.completedAt),
     lastRevisedAt: latestTimestamp(account.lastRevisedAt, guest.lastRevisedAt),
   };
