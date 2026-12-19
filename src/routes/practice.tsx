@@ -1,11 +1,17 @@
 import { useMemo } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ProgressBar } from "@/components/ProgressBar";
 import { EmptyState } from "@/components/EmptyState";
+import { ProblemFilters } from "@/components/ProblemFilters";
+import {
+  matchesProblemFilters,
+  validateProblemFilters,
+  type ProblemFilterValues,
+} from "@/lib/problem-filters";
 import { Button } from "@/components/ui/button";
-import { TOPICS } from "@/data/problems";
+import { PROBLEM_MAP, TOPICS } from "@/data/problems";
 import { useProgress } from "@/lib/progress-store";
 import { useGlobalSearch } from "@/lib/search-context";
 import { PracticeSkeleton } from "@/components/LoadingSkeletons";
@@ -19,6 +25,7 @@ function PracticePending() {
 }
 
 export const Route = createFileRoute("/practice")({
+  validateSearch: validateProblemFilters,
   pendingComponent: PracticePending,
   head: () => ({
     meta: [
@@ -28,24 +35,54 @@ export const Route = createFileRoute("/practice")({
       { property: "og:description", content: "Choose a topic to start practicing." },
     ],
   }),
-  component: PracticePage,
+  component: () => (
+    <ClientOnly fallback={<PracticePending />}>
+      <PracticePage />
+    </ClientOnly>
+  ),
 });
 
 function PracticePage() {
   const progress = useProgress();
   const { query, setQuery } = useGlobalSearch();
   const q = query.trim().toLowerCase();
+  // TanStack merges the validated values back into the raw URL search.
+  const filters = Route.useSearch({ select: validateProblemFilters, structuralSharing: true });
+  const navigate = Route.useNavigate();
+  const filtersActive = Boolean(filters.difficulty || filters.platform || filters.status);
+  const updateFilters = (update: ProblemFilterValues) =>
+    void navigate({ search: (previous) => ({ ...validateProblemFilters(previous), ...update }) });
+  const clearFilters = () => {
+    setQuery("");
+    void navigate({ search: {} });
+  };
 
   const filteredTopics = useMemo(() => {
-    if (!q) return TOPICS;
-    return TOPICS.filter(
-      (t) =>
-        t.name.toLowerCase().includes(q) ||
-        t.short.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q) ||
-        t.slug.toLowerCase().includes(q),
-    );
-  }, [q]);
+    return TOPICS.flatMap((topic) => {
+      if (
+        q &&
+        ![topic.name, topic.short, topic.description, topic.slug].some((text) =>
+          text.toLowerCase().includes(q),
+        )
+      ) {
+        return [];
+      }
+
+      const levels = [
+        ...(topic.levels ?? []),
+        ...(topic.parts?.flatMap((part) => part.levels) ?? []),
+      ];
+      const ids = [...new Set(levels.flatMap((level) => level.problems.map(({ id }) => id)))];
+      const matching = filtersActive
+        ? ids.filter((id) => {
+            const problem = PROBLEM_MAP[id];
+            return problem && matchesProblemFilters(problem, progress[id], filters);
+          })
+        : ids;
+
+      return filtersActive && matching.length === 0 ? [] : [{ topic, matching }];
+    });
+  }, [q, filtersActive, filters, progress]);
 
   return (
     <AppShell title="Practice">
@@ -56,43 +93,47 @@ function PracticePage() {
             Structured practice tracks organized by pattern and level.
           </p>
         </div>
-        {q && (
-          <div className="flex items-center gap-2 text-fluid-xs text-muted-foreground self-start sm:self-auto">
-            <span>
+        <div className="flex flex-wrap items-center gap-2">
+          {(q || filtersActive) && (
+            <p role="status" className="text-fluid-xs text-muted-foreground">
               Showing {filteredTopics.length} of {TOPICS.length} topics
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setQuery("")}
-              className="h-[var(--ctrl-sm)] text-fluid-xs text-muted-foreground hover:text-foreground"
-            >
-              Clear search
-            </Button>
-          </div>
-        )}
+            </p>
+          )}
+          <Button asChild variant="outline">
+            <Link to="/problems" search={{}}>
+              Browse all problems
+            </Link>
+          </Button>
+        </div>
       </div>
 
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <ProblemFilters filters={filters} onChange={updateFilters} />
+        {filtersActive && (
+          <Button variant="ghost" size="sm" onClick={clearFilters}>
+            Clear filters
+          </Button>
+        )}
+      </div>
       {filteredTopics.length === 0 ? (
         <EmptyState
-          title="No topics match your search"
-          description={`No topics found matching "${query}". Try adjusting your keywords.`}
+          title={filtersActive ? "No topics match your filters" : "No topics match your search"}
+          description={
+            filtersActive
+              ? "Try a different filter or search term."
+              : `No topics found matching "${query}". Try adjusting your keywords.`
+          }
           action={
-            <Button variant="outline" size="sm" onClick={() => setQuery("")}>
-              Clear search
+            <Button variant="outline" size="sm" onClick={clearFilters}>
+              {filtersActive ? "Clear filters" : "Clear search"}
             </Button>
           }
         />
       ) : (
         <div className="grid flex-1 auto-rows-fr gap-[clamp(0.75rem,1.6vh,1.25rem)] md:grid-cols-2 xl:grid-cols-3">
-          {filteredTopics.map((t) => {
-            const ids = new Set<string>();
-            t.levels?.forEach((lvl) => lvl.problems.forEach((lp) => ids.add(lp.id)));
-            t.parts?.forEach((p) =>
-              p.levels.forEach((lvl) => lvl.problems.forEach((lp) => ids.add(lp.id))),
-            );
-            const tt = ids.size;
-            const ts = Array.from(ids).filter((id) => progress[id]?.completed).length;
+          {filteredTopics.map(({ topic: t, matching }) => {
+            const tt = matching.length;
+            const ts = matching.filter((id) => progress[id]?.completed).length;
             const tp = tt ? Math.round((ts / tt) * 100) : 0;
             return (
               <Link

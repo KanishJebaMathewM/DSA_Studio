@@ -1,59 +1,40 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
-export function useStepPlayer(totalSteps: number, speed: number) {
-  const [index, setIndex] = useState(0);
+export function useStepPlayer(totalSteps: number, speed: number, initialIndex = 0) {
+  const lastIndex = Math.max(0, totalSteps - 1);
+  const [index, setIndex] = useState(() => Math.max(0, Math.min(initialIndex, lastIndex)));
   const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
-    setIndex(0);
-    setPlaying(false);
-  }, [totalSteps]);
-
-  useEffect(() => {
-    if (!playing) return;
-    if (index >= totalSteps - 1) {
-      setPlaying(false);
-      return;
-    }
+    if (!playing || index >= lastIndex) return;
     const timer = setTimeout(() => {
-      setIndex((i) => Math.min(i + 1, totalSteps - 1));
+      const next = index + 1;
+      setIndex(next);
+      if (next === lastIndex) setPlaying(false);
     }, 700 / speed);
     return () => clearTimeout(timer);
-  }, [playing, index, totalSteps, speed]);
+  }, [playing, index, lastIndex, speed]);
 
-  const next = useCallback(() => {
+  const seek = (step: number) => {
     setPlaying(false);
-    setIndex((i) => Math.min(i + 1, Math.max(totalSteps - 1, 0)));
-  }, [totalSteps]);
+    setIndex(Math.max(0, Math.min(step, lastIndex)));
+  };
 
-  const prev = useCallback(() => {
-    setPlaying(false);
-    setIndex((i) => Math.max(i - 1, 0));
-  }, []);
-
-  const reset = useCallback(() => {
-    setPlaying(false);
-    setIndex(0);
-  }, []);
-
-  const toggle = useCallback(() => {
-    setPlaying((p) => {
-      if (!p && index >= totalSteps - 1) {
-        setIndex(0);
-        return true;
-      }
-      return !p;
-    });
-  }, [index, totalSteps]);
+  const toggle = () => {
+    if (lastIndex === 0) return;
+    if (!playing && index === lastIndex) setIndex(0);
+    setPlaying(!playing);
+  };
 
   return {
     index,
     playing,
-    next,
-    prev,
-    reset,
+    next: () => seek(index + 1),
+    prev: () => seek(index - 1),
+    reset: () => seek(0),
+    seek,
     toggle,
-    atStart: index <= 0,
-    atEnd: index >= totalSteps - 1,
+    atStart: index === 0,
+    atEnd: index >= lastIndex,
   };
 }

@@ -4,6 +4,27 @@
 
 DSA Studio uses Supabase PostgreSQL as the database foundation for user profiles, personal learning sheets, drafts, published snapshots, and sheet sharing metadata.
 
+## Run the app with Docker
+
+Run these commands from the repository root:
+
+```sh
+docker compose --env-file .env.example up --build -d
+docker compose ps
+```
+
+Open http://localhost:3000. This starts the production-style TanStack app in guest mode, with practice and visualizations available immediately. The container serves client assets, server-rendered pages, and the app's API handlers. Use `docker compose logs -f app` to follow logs and `docker compose down` to stop it. For hot reload, run `npm ci` and `npm run dev` on the host.
+
+### Connect a Supabase project
+
+Copy `.env.example` to `.env.docker` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to the project's public API values. Build with `docker compose --env-file .env.docker up --build -d`. The Vite variables are baked into the client build. Keep administrative database credentials and OAuth provider secrets in Supabase.
+
+To use the local database stack, run the [local Supabase setup](#local-development) first. Use `http://127.0.0.1:54321` as `VITE_SUPABASE_URL` and its local publishable key. Set `SUPABASE_SERVER_URL=http://host.docker.internal:54321` on Docker Desktop so the container can reach the same stack. On Linux, use an address reachable from the container, or add `host.docker.internal:host-gateway` under `services.app.extra_hosts` in a local Compose override. Enable your OAuth provider in the chosen Supabase project to test sign-in. The app callback is `http://localhost:3000/auth/callback`. If you change `APP_PORT`, update the callback allowlist to match.
+
+Google sign-in is implemented through Supabase Auth and is hidden by default. To enable it, configure the Google OAuth client credentials in Supabase Auth, add Supabase's provider callback URL in the Google Cloud Console, and allowlist the app callback URL in Supabase's redirect settings. Set `VITE_GOOGLE_AUTH_ENABLED=true` in `.env.docker` (or the build environment for your deployment), then rebuild the app. Keep the Google client secret in Supabase; it must not be added to a `VITE_` variable.
+
+For deployment, use the existing full-stack app host with managed Supabase, or run the Node container on a container host. Keep the app and Supabase in nearby regions. The Node container exposes `GET /healthz` for liveness and can be replicated because persistent user data lives in Supabase. Application requests use Supabase Auth and its HTTP data API, so they share the project's Postgres and connection pool.
+
 The database is managed through version-controlled SQL migrations. Existing guest learning features and local progress tracking remain independent of the database.
 
 ## Prerequisites
@@ -36,6 +57,11 @@ npx supabase@3.5.0 stop
 ```
 
 ## Database Architecture
+
+The `user_progress` table keeps each user's completion, revision, bookmark,
+notes, and problem-specific whiteboard data together. Whiteboards are saved
+through the existing idempotent progress operation, which applies drawing and
+progress changes together and preserves fields outside the patch.
 
 ```mermaid
 erDiagram
@@ -194,7 +220,26 @@ npx supabase@3.5.0 db reset
 
 **Warning:** Resetting discards local database data. Do not target production databases with development reset commands.
 
-Hosted project configuration and deployment should be handled by authorized maintainers.
+### Apply migrations to a hosted project
+
+Use an account with permission to manage the project. From the repository root, set the project reference to the one in your `VITE_SUPABASE_URL`. For example, the reference in `https://example-ref.supabase.co` is `example-ref`.
+
+```bash
+dsa_supabase_project_ref='replace-with-your-project-ref'
+npx supabase@3.5.0 login
+npx supabase@3.5.0 db push --remote="$dsa_supabase_project_ref" --dry-run
+```
+
+Compare the preview with the SQL files in [`supabase/migrations/`](../supabase/migrations/). A new project should list every migration in the checkout in version order. An existing project should list only the versions missing from its remote migration history. Stop if the preview targets the wrong project or shows unexpected migrations.
+
+```bash
+npx supabase@3.5.0 db push --remote="$dsa_supabase_project_ref"
+npx supabase@3.5.0 migration list --remote="$dsa_supabase_project_ref"
+```
+
+Before testing GitHub sign-in, confirm that all expected versions from the preview now appear in the remote migration history. For an existing project, review its migration history and take a backup before applying pending migrations.
+
+See Supabase's [deployment guide](https://supabase.com/docs/guides/deployment/database-migrations).
 
 ## Database Security Testing
 
@@ -210,11 +255,17 @@ npx supabase@3.5.0 test db
 | ---------------------- | ---------: |
 | Schema and constraints |         18 |
 | Profile RLS            |         15 |
+| User progress RLS      |         28 |
+| Progress operations    |         27 |
 | Sheet RLS              |         14 |
 | Share-link RLS         |         14 |
-| Total                  |         61 |
+| Sheet publication      |         10 |
+| Studio cards           |          5 |
+| Public profiles        |         25 |
+| Public profile handles |         12 |
+| Total                  |        168 |
 
-The tests cover foreign keys, unique constraints, ownership restrictions, unauthorized writes, anonymous access, token hash validation, profile initialization compatibility, and cascading deletion.
+The tests cover foreign keys, unique constraints, ownership restrictions, unauthorized writes, anonymous access, token hash validation, profile initialization compatibility, aggregate-only public progress, and cascading deletion.
 
 Tests create temporary fixtures inside transactions and roll them back after execution.
 
@@ -241,3 +292,25 @@ Live OAuth, browser session management, and provider integration are tested sepa
 - Public sheet discovery
 - Share-token generation and validation APIs
 - Frontend profile management
+
+### Unlisted sheet publishing
+
+Apply `supabase/migrations/20261208120000_add_sheet_publication.sql` to the Supabase project used by the deployment. It adds the RPCs that publish, resolve, and revoke links.
+
+Publishing replaces the previous link and copies the saved title, description, and ordered catalog problem IDs into a separate snapshot. People who receive the full URL can open that snapshot without signing in. Guests cannot query a list of sheets or links. The database stores only a hash of the URL token. Copy the URL when it is issued. Publishing another URL disables the previous one.
+
+### Public profiles, profile cards and Google sign-up
+
+Apply the migrations in order, including `supabase/migrations/20261212180000_profile_page_and_follows.sql`, before deploying public profiles. The app uses the existing Supabase publishable key. The card and follow tables require row-level security.
+
+Configure [Google in Supabase Auth](https://supabase.com/docs/guides/auth/social-login/auth-google) with the OAuth client ID and secret. Register the Supabase provider callback in Google and allow the app's `/auth/callback` URL in Supabase. Keep the provider secret in Supabase. The default login screen offers Google and GitHub. Set `VITE_GOOGLE_AUTH_ENABLED=false` at build time for installations without Google.
+
+The public URL uses `/profile/<handle>` when a handle is available and the profile UUID otherwise. The `20261213113000_public_profile_handles.sql` migration starts with available provider usernames. Owners can choose a handle in Edit profile. Previous handles, profile UUIDs and published card links redirect to the current URL. The page shows identity, aggregate practice stats and any published card. The activity heatmap and following profiles without a published card require the profile-page migration. The `20261213120000_public_profile_follow_lists.sql` migration adds public follower and following counts and lists containing profile IDs, usernames and display names.
+
+Owners edit profile details and cards from the public page. Visitors see the same practice totals, UTC activity heatmap and published card. The profile refreshes Studio totals while open. Published card stats from linked platforms refresh automatically with a five-minute provider cache. The card keeps the last available values when a provider is temporarily unavailable.
+
+Only aggregate progress is exposed by the public-profile RPC. Individual problem rows, notes and bookmarks remain private; the RPC does not return them. A private card save stores a separate snapshot. Publishing exposes that snapshot to anyone with the profile link, and making the card private hides it while preserving the basic profile and aggregate progress.
+
+The owner chooses which handles, photo and stats to include on the optional card. Fetch stats sends the selected public IDs to the server. CodeChef uses the third-party codechef-api.vercel.app endpoint. Other platforms use their own public endpoints. Results are cached for five minutes. Rate limits and unrated accounts can leave a link without stats. GitHub star totals are omitted above 1,000 public repositories. Linked handles are not proof of account ownership.
+
+For a smoke check, sign in without creating a card and open the canonical profile URL in a signed-out browser. Confirm that identity and aggregate progress appear but individual progress records do not. Then publish a card and verify it appears at the same URL. A second account should be able to follow and unfollow the profile before or after its owner publishes a card. Making the card private hides the card and keeps the public profile, aggregate progress and followers visible.

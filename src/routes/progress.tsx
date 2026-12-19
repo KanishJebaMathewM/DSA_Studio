@@ -1,9 +1,36 @@
-import { useMemo } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
+import { Download, RotateCcw, Upload } from "lucide-react";
+import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { ListPageSkeleton } from "@/components/LoadingSkeletons";
 import { ProgressBar } from "@/components/ProgressBar";
+import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { PROBLEM_MAP, TOPICS, UNIQUE_PROBLEM_IDS } from "@/data/problems";
-import { useProgress } from "@/lib/progress-store";
+import {
+  progressExportSchema,
+  progressRepo,
+  useProgress,
+  useProgressAccess,
+} from "@/lib/progress-store";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useGlobalSearch } from "@/lib/search-context";
 
 export const Route = createFileRoute("/progress")({
@@ -18,7 +45,17 @@ export const Route = createFileRoute("/progress")({
       { property: "og:description", content: "Detailed DSA practice progress overview." },
     ],
   }),
-  component: ProgressPage,
+  component: () => (
+    <ClientOnly
+      fallback={
+        <AppShell title="Progress">
+          <ListPageSkeleton />
+        </AppShell>
+      }
+    >
+      <ProgressPage />
+    </ClientOnly>
+  ),
 });
 
 function topicStats(slug: string, progress: ReturnType<typeof useProgress>) {
@@ -33,6 +70,54 @@ function topicStats(slug: string, progress: ReturnType<typeof useProgress>) {
 
 function ProgressPage() {
   const progress = useProgress();
+  const { owner, ready } = useProgressAccess();
+  const canRestore = ready && owner === "guest";
+  const restoreAllowed = useRef(false);
+  const importInput = useRef<HTMLInputElement>(null);
+  const [importMode, setImportMode] = useState<"merge" | "replace">("merge");
+
+  useEffect(() => {
+    restoreAllowed.current = canRestore;
+    return () => {
+      restoreAllowed.current = false;
+    };
+  }, [canRestore]);
+
+  const exportProgress = () => {
+    const payload = { version: 1 as const, progress };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const date = new Date();
+    const datePart = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `dsa-progress-${datePart}.json`;
+    anchor.click();
+    // Let the browser start consuming the blob before releasing its URL.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success("Progress download started.");
+  };
+
+  const importProgress = async (file?: File) => {
+    if (!file) return;
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      const result = progressExportSchema.safeParse(parsed);
+      if (!result.success) {
+        toast.error("This file is not a valid DSA progress export.");
+        return;
+      }
+      if (!restoreAllowed.current || !progressRepo.importProgress(result.data.progress, importMode))
+        return;
+      toast.success(
+        importMode === "merge" ? "Progress imported and merged." : "Progress replaced.",
+      );
+    } catch {
+      toast.error("Could not read this file. Choose a valid JSON progress export.");
+    } finally {
+      if (importInput.current) importInput.current.value = "";
+    }
+  };
 
   const total = UNIQUE_PROBLEM_IDS.length;
   const solvedIds = UNIQUE_PROBLEM_IDS.filter((id) => progress[id]?.completed);
@@ -74,9 +159,19 @@ function ProgressPage() {
     .slice(0, 3);
 
   const recent = Object.entries(progress)
-    .filter(([, e]) => e.completedAt)
+    .filter(([id, e]) => PROBLEM_MAP[id] && e.completedAt)
     .sort((a, b) => new Date(b[1].completedAt!).getTime() - new Date(a[1].completedAt!).getTime())
     .slice(0, 8);
+
+  if (!ready) {
+    return (
+      <AppShell title="Progress">
+        <p className="p-4 text-sm text-muted-foreground" role="status">
+          Waiting for progress to load...
+        </p>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell title="Progress">
@@ -105,6 +200,97 @@ function ProgressPage() {
           className="mt-[clamp(0.5rem,1.2vh,0.75rem)] h-[clamp(0.5rem,calc(0.35rem+0.15vw+0.4vh),0.75rem)]"
         />
       </div>
+
+      <section
+        className="mt-4 rounded-xl border border-border/70 bg-surface px-4 py-4 sm:px-5 shadow-xs backdrop-blur-md card-glass-line"
+        aria-labelledby="progress-data-title"
+      >
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 id="progress-data-title" className="text-fluid-sm font-semibold">
+              Data
+            </h3>
+            <p className="mt-1 text-fluid-xs text-muted-foreground">
+              {canRestore
+                ? "Back up local progress or restore a backup."
+                : "Download your synced progress. Import and reset are available in guest mode."}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={exportProgress}>
+              <Download aria-hidden="true" /> Export
+            </Button>
+            {canRestore && (
+              <>
+                <Select
+                  value={importMode}
+                  onValueChange={(value) => setImportMode(value as "merge" | "replace")}
+                >
+                  <SelectTrigger
+                    aria-label="Import behavior"
+                    className="h-8 w-auto min-w-[165px] cursor-pointer rounded-md border border-input bg-background px-2 text-xs transition-colors hover:bg-accent hover:text-accent-foreground"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem
+                      value="merge"
+                      className="cursor-pointer text-xs focus:bg-accent focus:text-accent-foreground"
+                    >
+                      Merge
+                    </SelectItem>
+                    <SelectItem
+                      value="replace"
+                      className="cursor-pointer text-xs focus:bg-accent focus:text-accent-foreground"
+                    >
+                      Replace local progress
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <input
+                  ref={importInput}
+                  type="file"
+                  accept=".json,application/json"
+                  hidden
+                  aria-label="Choose a progress export file"
+                  onChange={(event) => void importProgress(event.target.files?.[0])}
+                />
+                <Button type="button" size="sm" onClick={() => importInput.current?.click()}>
+                  <Upload aria-hidden="true" /> Import
+                </Button>
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button type="button" variant="destructive" size="sm">
+                      <RotateCcw aria-hidden="true" /> Reset
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Reset all progress?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        This removes all saved completions, bookmarks, revision flags, and notes
+                        from this browser. This action cannot be undone.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction
+                        onClick={() => {
+                          if (restoreAllowed.current && progressRepo.importProgress({}, "replace"))
+                            toast.success("Local progress reset.");
+                        }}
+                      >
+                        Reset progress
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
 
       <div className="mt-4 sm:mt-6 grid gap-2.5 sm:gap-3 grid-cols-1 sm:grid-cols-3">
         <DiffProgress label="Easy" tone="easy" {...easy} />

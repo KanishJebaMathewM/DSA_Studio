@@ -5,7 +5,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DifficultyBadge } from "./DifficultyBadge";
 import { PlatformBadge } from "./PlatformBadge";
 import { ProblemNotes } from "./ProblemNotes";
-import { hasNotes, progressRepo, useProgress, type ProgressEntry } from "@/lib/progress-store";
+import { ProblemWhiteboard } from "./ProblemWhiteboard";
+import {
+  hasNotes,
+  useProgress,
+  useProgressAccess,
+  useProgressActions,
+  type ProgressEntry,
+} from "@/lib/progress-store";
 import type { Problem } from "@/data/problems";
 
 export interface ProblemTableRow {
@@ -33,6 +40,7 @@ function VisualizationLink({ problem, visualizationId }: ProblemTableRow) {
 export function ProblemTable({
   rows,
   showNotes = false,
+  showPattern = false,
   embedded = false,
   renderRowMeta,
   renderRowActions,
@@ -40,6 +48,7 @@ export function ProblemTable({
   rows: ProblemTableRow[];
   /** Show a short preview of each problem's notes under its title. */
   showNotes?: boolean;
+  showPattern?: boolean;
   /** Skip nested backdrop-blur when already inside a blurred accordion card. */
   embedded?: boolean;
   /** Optional metadata rendered under a problem's title/notes. */
@@ -48,14 +57,15 @@ export function ProblemTable({
   renderRowActions?: (problem: Problem, entry: ProgressEntry | undefined) => ReactNode;
 }) {
   const progress = useProgress();
-
+  const { ready } = useProgressAccess();
+  const progressActions = useProgressActions();
   if (rows.length === 0) return null;
 
   return (
-    <>
+    <div className="@container w-full min-w-0">
       {/* Desktop table */}
       <div
-        className={`hidden overflow-x-auto rounded-lg border border-border/70 shadow-xs md:block ${
+        className={`hidden overflow-x-auto rounded-lg border border-border/70 shadow-xs @min-[44rem]:block ${
           embedded ? "bg-card/70" : "bg-surface backdrop-blur-md"
         }`}
       >
@@ -79,7 +89,7 @@ export function ProblemTable({
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ problem, visualizationId }, i) => {
+            {rows.map(({ problem, pattern, visualizationId }, i) => {
               const entry = progress[problem.id];
               const done = !!entry?.completed;
               const rev = !!entry?.needsRevision;
@@ -91,8 +101,9 @@ export function ProblemTable({
                 >
                   <td className="px-3 py-[clamp(0.35rem,0.9vh,0.55rem)] align-middle transition-[box-shadow] duration-150 group-hover:shadow-[inset_3px_0_0_0_var(--primary)]">
                     <Checkbox
+                      disabled={!ready}
                       checked={done}
-                      onCheckedChange={() => progressRepo.toggleCompleted(problem.id)}
+                      onCheckedChange={() => progressActions.toggleCompleted(problem.id)}
                       aria-label={`Mark ${problem.title} as completed`}
                       className="transition-transform duration-150 active:scale-90 cursor-pointer"
                     />
@@ -117,6 +128,7 @@ export function ProblemTable({
                       )}
                       <div className="ml-auto flex items-center gap-2">
                         <VisualizationLink problem={problem} visualizationId={visualizationId} />
+                        <ProblemWhiteboard problemId={problem.id} problemTitle={problem.title} />
                         <ProblemNotes
                           problemId={problem.id}
                           problemTitle={problem.title}
@@ -125,9 +137,10 @@ export function ProblemTable({
                         <button
                           aria-label={`Bookmark ${problem.title}`}
                           aria-pressed={bookmarked}
-                          onClick={() => progressRepo.toggleBookmarked(problem.id)}
+                          disabled={!ready}
+                          onClick={() => progressActions.toggleBookmarked(problem.id)}
                           className={`cursor-pointer transition-all duration-200 hover:scale-115 active:scale-90 focus-visible:opacity-100 ${
-                            bookmarked ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                            bookmarked ? "opacity-100" : "opacity-70 group-hover:opacity-100"
                           }`}
                         >
                           <Bookmark
@@ -141,6 +154,9 @@ export function ProblemTable({
                         </button>
                       </div>
                     </div>
+                    {showPattern && pattern && (
+                      <p className="mt-1 text-fluid-xs text-muted-foreground">{pattern}</p>
+                    )}
                     {showNotes && hasNotes(entry?.notes) && (
                       <p className="mt-1 line-clamp-2 whitespace-pre-line text-fluid-xs text-muted-foreground">
                         {entry!.notes}
@@ -157,7 +173,8 @@ export function ProblemTable({
                   </td>
                   <td className="px-3 py-[clamp(0.35rem,0.9vh,0.55rem)] text-center align-middle">
                     <button
-                      onClick={() => progressRepo.toggleNeedsRevision(problem.id)}
+                      disabled={!ready}
+                      onClick={() => progressActions.toggleNeedsRevision(problem.id)}
                       aria-label={`Mark ${problem.title} as needs revision`}
                       aria-pressed={rev}
                       className="inline-flex h-[clamp(1.5rem,2.4vh,2rem)] w-[clamp(1.5rem,2.4vh,2rem)] items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground hover:scale-115 active:scale-90 cursor-pointer"
@@ -192,8 +209,8 @@ export function ProblemTable({
       </div>
 
       {/* Mobile cards */}
-      <div className="space-y-[clamp(0.5rem,1.2vh,0.75rem)] md:hidden">
-        {rows.map(({ problem, visualizationId }, i) => {
+      <div className="space-y-[clamp(0.5rem,1.2vh,0.75rem)] @min-[44rem]:hidden">
+        {rows.map(({ problem, pattern, visualizationId }, i) => {
           const entry = progress[problem.id];
           const done = !!entry?.completed;
           const rev = !!entry?.needsRevision;
@@ -207,8 +224,9 @@ export function ProblemTable({
             >
               <div className="flex items-start gap-2.5">
                 <Checkbox
+                  disabled={!ready}
                   checked={done}
-                  onCheckedChange={() => progressRepo.toggleCompleted(problem.id)}
+                  onCheckedChange={() => progressActions.toggleCompleted(problem.id)}
                   aria-label={`Mark ${problem.title} as completed`}
                   className="mt-0.5 shrink-0 transition-transform duration-150 active:scale-90 cursor-pointer"
                 />
@@ -241,6 +259,9 @@ export function ProblemTable({
                     </a>
                   </div>
 
+                  {showPattern && pattern && (
+                    <p className="mt-1 text-fluid-xs text-muted-foreground">{pattern}</p>
+                  )}
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <DifficultyBadge difficulty={problem.difficulty} />
@@ -253,6 +274,7 @@ export function ProblemTable({
                     </div>
                     <div className="flex flex-wrap items-center gap-0.5 sm:gap-1">
                       <VisualizationLink problem={problem} visualizationId={visualizationId} />
+                      <ProblemWhiteboard problemId={problem.id} problemTitle={problem.title} />
                       <ProblemNotes
                         problemId={problem.id}
                         problemTitle={problem.title}
@@ -261,7 +283,8 @@ export function ProblemTable({
                       <button
                         aria-label={`Bookmark ${problem.title}`}
                         aria-pressed={bookmarked}
-                        onClick={() => progressRepo.toggleBookmarked(problem.id)}
+                        disabled={!ready}
+                        onClick={() => progressActions.toggleBookmarked(problem.id)}
                         className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground active:scale-95 transition-all cursor-pointer"
                         title={bookmarked ? "Remove bookmark" : "Bookmark problem"}
                       >
@@ -275,7 +298,8 @@ export function ProblemTable({
                       <button
                         aria-label={`Mark ${problem.title} as needs revision`}
                         aria-pressed={rev}
-                        onClick={() => progressRepo.toggleNeedsRevision(problem.id)}
+                        disabled={!ready}
+                        onClick={() => progressActions.toggleNeedsRevision(problem.id)}
                         className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground active:scale-95 transition-all cursor-pointer"
                         title={rev ? "Remove from revision" : "Flag for revision"}
                       >
@@ -299,6 +323,6 @@ export function ProblemTable({
           );
         })}
       </div>
-    </>
+    </div>
   );
 }

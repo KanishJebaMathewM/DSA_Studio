@@ -1,8 +1,8 @@
 import { useState } from "react";
 
-import { Github, LogOut, UserRound, Loader2 } from "lucide-react";
+import { LogIn, LogOut, UserRound, Loader2 } from "lucide-react";
 
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,8 @@ import {
 import { LayoutDashboard } from "lucide-react";
 
 export function UserMenu() {
-  const { user, status, isLoading, isAuthenticated, signOut } = useAuth();
+  const { user, isLoading, isAuthenticated, signOut } = useAuth();
+  const next = useRouterState({ select: ({ location }) => location.href });
 
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,15 +31,16 @@ export function UserMenu() {
     setError(null);
 
     try {
-      await signOut();
+      const result = await signOut();
+
+      if (result === "cancelled") {
+        setSigningOut(false);
+        return;
+      }
     } catch {
       setError("Sign-out failed. Please try again.");
       setSigningOut(false);
     }
-  }
-
-  if (status === "unavailable") {
-    return null;
   }
 
   if (isLoading) {
@@ -51,17 +53,16 @@ export function UserMenu() {
 
   if (!isAuthenticated || !user) {
     return (
-      <Button asChild variant="outline" size="sm" className="shrink-0 gap-2">
-        <Link to="/login" search={{ next: "/" }} aria-label="Sign in with GitHub">
-          <Github className="size-4" />
-
-          <span className="hidden sm:inline">Sign in</span>
+      <Button asChild size="sm" className="shrink-0 gap-1.5">
+        <Link to="/login" search={{ next }}>
+          <LogIn aria-hidden="true" className="hidden size-4 sm:block" />
+          Log in / Sign up
         </Link>
       </Button>
     );
   }
 
-  const displayName = user.name ?? user.username ?? "GitHub User";
+  const displayName = user.name ?? user.username ?? "DSA Studio user";
 
   return (
     <DropdownMenu>
@@ -96,6 +97,12 @@ export function UserMenu() {
             )}
           </div>
         </DropdownMenuLabel>
+        <DropdownMenuItem asChild>
+          <Link to="/profile/$slug" params={{ slug: user.id }} className="cursor-pointer">
+            <UserRound className="mr-2 size-4" />
+            Profile
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link to="/workspace" className="cursor-pointer">
             <LayoutDashboard className="mr-2 size-4" />

@@ -1,10 +1,11 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
-  LayoutDashboard,
-  BookOpenCheck,
-  RotateCcw,
-  Bookmark,
   BarChart3,
+  Bookmark,
+  BookOpenCheck,
+  Boxes,
+  Folders,
+  LayoutDashboard,
   Share2,
   Network,
   Sigma,
@@ -14,7 +15,6 @@ import {
   GitFork,
   Link2,
   Layers,
-  Code2,
   SearchCode,
   Layers3,
   ListOrdered,
@@ -29,10 +29,13 @@ import {
   Type,
   Hash,
   AppWindow,
+  RotateCcw,
+  StickyNote,
   X,
   type LucideIcon,
 } from "lucide-react";
 import { TOPICS } from "@/data/problems";
+import { StudioLogo } from "@/components/StudioLogo";
 import {
   Sidebar,
   SidebarContent,
@@ -50,6 +53,25 @@ import {
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+
+const workspaceLinks = [
+  { to: "/", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/practice", label: "Topic Tracks", icon: BookOpenCheck },
+  { to: "/sheets", label: "My Sheets", icon: Folders },
+] as const;
+
+const studyToolLinks = [
+  { to: "/revision", label: "Revision", icon: RotateCcw },
+  { to: "/bookmarks", label: "Bookmarks", icon: Bookmark },
+  { to: "/notes", label: "Notes Library", icon: StickyNote },
+  { to: "/progress", label: "Progress", icon: BarChart3 },
+] as const;
+
+const visualizationLink = {
+  to: "/visualizations",
+  label: "Visualization Lab",
+  icon: Boxes,
+} as const;
 
 const iconMap: Record<string, LucideIcon> = {
   Share2,
@@ -77,15 +99,16 @@ const iconMap: Record<string, LucideIcon> = {
   AppWindow,
 };
 
-const sourceUrl =
-  import.meta.env.VITE_SOURCE_URL || "https://github.com/KanishJebaMathewM/DSA_Studio";
-
 export function AppSidebar() {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
-  const { state, toggleSidebar, isMobile } = useSidebar();
+  const { state, toggleSidebar, isMobile, setOpenMobile } = useSidebar();
   const collapsed = state === "collapsed" && !isMobile;
-  const isActive = (p: string) => pathname === p;
   const isTopicActive = (slug: string) => pathname === `/topics/${slug}`;
+  const isRouteActive = (to: string) =>
+    pathname === to || (to !== "/" && pathname.startsWith(`${to}/`));
+  const closeMobileSidebar = () => {
+    if (isMobile) setOpenMobile(false);
+  };
 
   return (
     <Sidebar variant="floating" collapsible="icon">
@@ -105,15 +128,17 @@ export function AppSidebar() {
             />
           ) : (
             <>
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex h-[var(--ctrl-sm)] w-[var(--ctrl-sm)] shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-sm">
-                  <Code2 className="h-[var(--icon-sm)] w-[var(--icon-sm)]" />
-                </div>
+              <Link
+                to="/"
+                className="flex min-w-0 items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-ring"
+                aria-label="DSA Studio dashboard"
+              >
+                <StudioLogo className="size-9 shrink-0 rounded-lg bg-background object-contain" />
                 <div className="flex flex-col leading-tight truncate">
                   <span className="text-fluid-sm font-semibold truncate">DSA Studio</span>
                   <span className="text-fluid-2xs text-muted-foreground">Practice tracker</span>
                 </div>
-              </div>
+              </Link>
               {isMobile ? (
                 <Button
                   variant="ghost"
@@ -136,30 +161,25 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={isActive("/")} tooltip="Dashboard">
-                  <Link to="/">
-                    <LayoutDashboard />
-                    <span>Dashboard</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={isActive("/practice")} tooltip="Practice">
-                  <Link to="/practice">
-                    <BookOpenCheck />
-                    <span>Practice</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        <div className="mx-3 my-0.5 hairline-divider group-data-[collapsible=icon]:hidden" />
+        <nav aria-label="Workspace">
+          <SidebarGroup>
+            <SidebarGroupLabel>Workspace</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {workspaceLinks.map(({ to, label, icon: Icon }) => (
+                  <SidebarMenuItem key={to}>
+                    <SidebarMenuButton asChild isActive={isRouteActive(to)} tooltip={label}>
+                      <Link to={to} onClick={closeMobileSidebar}>
+                        <Icon />
+                        <span className="truncate">{label}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </nav>
 
         <SidebarGroup>
           <SidebarGroupLabel>Topics</SidebarGroupLabel>
@@ -170,7 +190,11 @@ export function AppSidebar() {
                 return (
                   <SidebarMenuItem key={t.slug}>
                     <SidebarMenuButton asChild isActive={isTopicActive(t.slug)} tooltip={t.name}>
-                      <Link to="/topics/$slug" params={{ slug: t.slug }}>
+                      <Link
+                        to="/topics/$slug"
+                        params={{ slug: t.slug }}
+                        onClick={closeMobileSidebar}
+                      >
                         <Icon />
                         <span className="truncate">{t.name}</span>
                       </Link>
@@ -182,53 +206,48 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <div className="mx-3 my-0.5 hairline-divider group-data-[collapsible=icon]:hidden" />
-
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={isActive("/revision")} tooltip="Revision">
-                  <Link to="/revision">
-                    <RotateCcw />
-                    <span>Revision</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={isActive("/bookmarks")} tooltip="Bookmarks">
-                  <Link to="/bookmarks">
-                    <Bookmark />
-                    <span>Bookmarks</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={isActive("/progress")} tooltip="Progress">
-                  <Link to="/progress">
-                    <BarChart3 />
-                    <span>Progress</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        <nav aria-label="Study tools">
+          <SidebarGroup>
+            <SidebarGroupLabel>Study tools</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {studyToolLinks.map(({ to, label, icon: Icon }) => (
+                  <SidebarMenuItem key={to}>
+                    <SidebarMenuButton asChild isActive={isRouteActive(to)} tooltip={label}>
+                      <Link to={to} onClick={closeMobileSidebar}>
+                        <Icon />
+                        <span className="truncate">{label}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </nav>
       </SidebarContent>
 
       <SidebarFooter className="border-t border-sidebar-border/40 p-2 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:p-2">
-        {!collapsed && (
-          <div className="flex items-center justify-center px-2 py-1 text-fluid-2xs text-muted-foreground">
-            <a
-              href={sourceUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-foreground transition-colors"
-            >
-              Source
-            </a>
-          </div>
-        )}
+        <nav aria-label="Visualization Lab">
+          <SidebarGroup className="p-0">
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    asChild
+                    isActive={isRouteActive("/visualizations")}
+                    tooltip="Visualization Lab"
+                  >
+                    <Link to="/visualizations" onClick={closeMobileSidebar}>
+                      <Boxes />
+                      <span className="truncate">Visualization Lab</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </nav>
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

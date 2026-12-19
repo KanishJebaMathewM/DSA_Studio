@@ -19,8 +19,10 @@ import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { PersistentWorkspaceLayout } from "@/components/AppShell";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
+import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/lib/auth/AuthProvider";
 import { getCurrentUser } from "@/lib/auth/auth.functions";
+import { ProgressSyncProvider } from "@/lib/progress/ProgressSyncProvider";
 
 function NotFoundComponent() {
   return (
@@ -83,7 +85,8 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  loader: async () => {
+  loader: async ({ location }) => {
+    if (location.pathname.startsWith("/s/")) return { user: null };
     try {
       const user = await getCurrentUser();
 
@@ -161,28 +164,36 @@ function MobileSidebarCloser() {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
   const { user } = Route.useLoaderData();
+  const isSharedSheet = useRouterState({
+    select: (state) => state.location.pathname.startsWith("/s/"),
+  });
+  if (isSharedSheet) return <Outlet />;
 
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider initialUser={user}>
-        <ThemeProvider>
-          <SoundscapeProvider>
-            <SearchProvider>
-              <SidebarProvider>
-                <MobileSidebarCloser />
+        <ProgressSyncProvider>
+          <ThemeProvider>
+            <SoundscapeProvider>
+              <SearchProvider>
+                <SidebarProvider>
+                  <MobileSidebarCloser />
 
-                {/* Required: nested routes render here. */}
-                <PersistentWorkspaceLayout>
-                  <Outlet />
-                </PersistentWorkspaceLayout>
+                  <PersistentWorkspaceLayout>
+                    <Outlet />
+                  </PersistentWorkspaceLayout>
 
-                <Analytics />
-                <SpeedInsights />
-              </SidebarProvider>
-            </SearchProvider>
-          </SoundscapeProvider>
-        </ThemeProvider>
+                  <Toaster />
+                  <Analytics />
+
+                  <SpeedInsights />
+                </SidebarProvider>
+              </SearchProvider>
+            </SoundscapeProvider>
+          </ThemeProvider>
+        </ProgressSyncProvider>
       </AuthProvider>
     </QueryClientProvider>
   );

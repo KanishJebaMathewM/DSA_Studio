@@ -11,18 +11,28 @@ import {
   GitBranch,
   Lightbulb,
   ListOrdered,
-  Share2,
-  Sparkles,
   Timer,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InteractiveVisualizer } from "@/components/visualizations/InteractiveVisualizer";
-import { getVisualization } from "@/lib/visualizations/registry";
-import { getTopic } from "@/data/problems";
+import {
+  getRelatedPracticeProblems,
+  getVisualization,
+  getVisualizationsForTopic,
+} from "@/lib/visualizations/registry";
+import { getProblem, getTopic } from "@/data/problems";
+import { readSharedTrace, validateSharedTrace } from "@/lib/visualizations/share-link";
 
 export const Route = createFileRoute("/visualizations/$id")({
+  validateSearch: (search): { step?: number; trace?: string | null } => ({
+    step:
+      typeof search.step === "number" && Number.isSafeInteger(search.step) && search.step > 1
+        ? search.step
+        : undefined,
+    trace: validateSharedTrace(search.trace),
+  }),
   loader: ({ params }) => {
     if (!getVisualization(params.id)) throw notFound();
     return { id: params.id };
@@ -49,11 +59,14 @@ export const Route = createFileRoute("/visualizations/$id")({
 
 function VisualizationLearningPage() {
   const { id } = Route.useLoaderData();
+  const { step, trace } = Route.useSearch();
   const [copiedCode, setCopiedCode] = useState(false);
   const visualization = getVisualization(id);
   if (!visualization) throw notFound();
 
   const topic = getTopic(visualization.topicSlug);
+  const relatedProblems = getRelatedPracticeProblems(visualization.id, getProblem);
+  const topicLessons = getVisualizationsForTopic(visualization.topicSlug);
   const { theory } = visualization;
 
   const handleCopyCode = async () => {
@@ -68,9 +81,8 @@ function VisualizationLearningPage() {
 
   return (
     <AppShell title={`${visualization.name} — Learning Guide`}>
-      <div className="mx-auto max-w-5xl space-y-8 pb-12">
-        {/* Navigation Breadcrumb / Header */}
-        <div className="flex flex-col gap-4 rounded-xl border border-border/70 bg-card p-4 sm:p-6 shadow-sm backdrop-blur-md">
+      <div className="mx-auto w-full max-w-7xl space-y-6 pb-12">
+        <header className="flex flex-col gap-3 rounded-xl border border-border/70 bg-card p-4 shadow-xs sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Link
               to="/topics/$slug"
@@ -81,13 +93,13 @@ function VisualizationLearningPage() {
               <span>Back to {topic?.name ?? "Topic"}</span>
             </Link>
 
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="text-xs uppercase tracking-wider">
-                {visualization.kind === "graph" ? "Graph Algorithm" : "Sorting Algorithm"}
-              </Badge>
-              <Badge variant="secondary" className="text-xs font-semibold">
-                {visualization.algorithm}
-              </Badge>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/visualizations"
+                className="text-sm font-medium text-primary hover:underline"
+              >
+                All visualizations
+              </Link>
             </div>
           </div>
 
@@ -99,13 +111,76 @@ function VisualizationLearningPage() {
               {visualization.description}
             </p>
           </div>
-        </div>
+        </header>
+
+        {/* Interactive visualization */}
+        <section aria-label="Interactive visualization" className="space-y-3">
+          <div className="rounded-xl border border-border/70 bg-card p-3 sm:p-4 shadow-sm">
+            <InteractiveVisualizer
+              definition={visualization}
+              initialStep={step ?? 1}
+              sharedTrace={readSharedTrace(trace)}
+              persistResume
+            />
+          </div>
+          {topicLessons.length > 1 && (
+            <nav
+              aria-label={`${topic?.name ?? "Topic"} visualizations`}
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {topicLessons.map(({ id: lessonId, name }) => (
+                <Button
+                  key={lessonId}
+                  asChild
+                  size="sm"
+                  variant={lessonId === id ? "secondary" : "outline"}
+                >
+                  <Link
+                    to="/visualizations/$id"
+                    params={{ id: lessonId }}
+                    search={{}}
+                    aria-current={lessonId === id ? "page" : undefined}
+                  >
+                    {name}
+                  </Link>
+                </Button>
+              ))}
+            </nav>
+          )}
+          <Button asChild variant="outline">
+            <Link to="/problems" search={{ topic: visualization.topicSlug }}>
+              Practice this topic
+            </Link>
+          </Button>
+          {relatedProblems.length > 0 && (
+            <div className="space-y-3">
+              <h2 className="text-sm font-semibold text-foreground">Related practice problems</h2>
+              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {relatedProblems.map((problem) => (
+                  <li key={problem.id}>
+                    <a
+                      href={problem.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex h-full items-center justify-between gap-3 rounded-xl border border-border/70 bg-card p-4 shadow-xs transition-colors hover:border-primary/50"
+                    >
+                      <span className="text-sm font-medium text-foreground">{problem.title}</span>
+                      <Badge variant="secondary" className="shrink-0 text-[11px]">
+                        {problem.difficulty}
+                      </Badge>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
 
         {/* 1. Topic Overview */}
         <section className="space-y-3">
           <SectionHeader
             icon={<BookOpen className="h-5 w-5 text-primary" />}
-            title="1. Topic Overview"
+            title="Topic Overview"
             subtitle="Definition and conceptual introduction"
           />
           <div className="rounded-xl border border-border/70 bg-card p-5 sm:p-6 shadow-xs leading-relaxed text-sm sm:text-base text-foreground/90">
@@ -117,7 +192,7 @@ function VisualizationLearningPage() {
         <section className="space-y-3">
           <SectionHeader
             icon={<Lightbulb className="h-5 w-5 text-warning" />}
-            title="2. Theory & Core Principles"
+            title="Theory & Core Principles"
             subtitle="The underlying fundamentals governing this algorithm"
           />
           <div className="grid gap-3 sm:grid-cols-3">
@@ -139,7 +214,7 @@ function VisualizationLearningPage() {
         <section className="space-y-3">
           <SectionHeader
             icon={<ListOrdered className="h-5 w-5 text-primary" />}
-            title="3. Working Process"
+            title="Working Process"
             subtitle="Step-by-step breakdown of algorithmic execution"
           />
           <div className="rounded-xl border border-border/70 bg-card p-5 sm:p-6 shadow-xs">
@@ -162,7 +237,7 @@ function VisualizationLearningPage() {
         <section className="space-y-3">
           <SectionHeader
             icon={<Code2 className="h-5 w-5 text-primary" />}
-            title="4. Algorithm & Pseudocode"
+            title="Algorithm & Pseudocode"
             subtitle="Formal procedure representation and key state variables"
           />
           <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs">
@@ -197,23 +272,11 @@ function VisualizationLearningPage() {
           </div>
         </section>
 
-        {/* 5. Interactive Visualization */}
-        <section className="space-y-3">
-          <SectionHeader
-            icon={<Sparkles className="h-5 w-5 text-primary" />}
-            title="5. Interactive Visualization"
-            subtitle="Experiment with execution steps, speed, and custom inputs in real time"
-          />
-          <div className="rounded-xl border border-border/70 bg-card p-4 sm:p-6 shadow-sm">
-            <InteractiveVisualizer definition={visualization} />
-          </div>
-        </section>
-
         {/* 6. Example Walkthrough */}
         <section className="space-y-3">
           <SectionHeader
             icon={<GitBranch className="h-5 w-5 text-primary" />}
-            title="6. Example Walkthrough"
+            title="Example Walkthrough"
             subtitle={theory.exampleWalkthrough.title}
           />
           <div className="rounded-xl border border-border/70 bg-card p-5 sm:p-6 shadow-xs space-y-4">
@@ -235,12 +298,22 @@ function VisualizationLearningPage() {
         <section className="space-y-3">
           <SectionHeader
             icon={<Timer className="h-5 w-5 text-primary" />}
-            title="7. Complexity Analysis"
+            title="Complexity Analysis"
             subtitle="Asymptotic time and space requirements"
           />
-          <div className="grid gap-3 sm:grid-cols-4">
-            <ComplexityCard label="Best Time" value={theory.complexity.timeBest} />
-            <ComplexityCard label="Average Time" value={theory.complexity.timeAverage} />
+          <div
+            className={
+              visualization.kind === "trace"
+                ? "grid gap-3 sm:grid-cols-2"
+                : "grid gap-3 sm:grid-cols-4"
+            }
+          >
+            {visualization.kind !== "trace" && (
+              <>
+                <ComplexityCard label="Best Time" value={theory.complexity.timeBest} />
+                <ComplexityCard label="Average Time" value={theory.complexity.timeAverage} />
+              </>
+            )}
             <ComplexityCard label="Worst Time" value={theory.complexity.timeWorst} />
             <ComplexityCard label="Auxiliary Space" value={theory.complexity.space} />
           </div>
@@ -252,45 +325,46 @@ function VisualizationLearningPage() {
           )}
         </section>
 
-        {/* 8. Further Reading & External Resources */}
-        <section className="space-y-3">
-          <SectionHeader
-            icon={<ExternalLink className="h-5 w-5 text-primary" />}
-            title="8. Further Reading & Resources"
-            subtitle="Curated authoritative articles, reference implementations, and visualizations"
-          />
-          <div className="grid gap-3 sm:grid-cols-2">
-            {theory.resources.map((res, i) => (
-              <a
-                key={i}
-                href={res.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group flex flex-col justify-between gap-3 rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-xs transition-all hover:border-primary/50 hover:shadow-md"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge variant="secondary" className="text-[11px] font-medium">
-                      {res.source}
-                    </Badge>
-                    <ExternalLink className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
+        {theory.resources.length > 0 && (
+          <section className="space-y-3">
+            <SectionHeader
+              icon={<ExternalLink className="h-5 w-5 text-primary" />}
+              title="Further Reading & Resources"
+              subtitle="Curated authoritative articles, reference implementations, and visualizations"
+            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              {theory.resources.map((res, i) => (
+                <a
+                  key={i}
+                  href={res.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group flex flex-col justify-between gap-3 rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-xs transition-all hover:border-primary/50 hover:shadow-md"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge variant="secondary" className="text-[11px] font-medium">
+                        {res.source}
+                      </Badge>
+                      <ExternalLink className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
+                    </div>
+                    <h3 className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
+                      {res.title}
+                    </h3>
+                    {res.description && (
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        {res.description}
+                      </p>
+                    )}
                   </div>
-                  <h3 className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
-                    {res.title}
-                  </h3>
-                  {res.description && (
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      {res.description}
-                    </p>
-                  )}
-                </div>
-                <span className="text-xs font-semibold text-primary inline-flex items-center gap-1">
-                  Read article &rarr;
-                </span>
-              </a>
-            ))}
-          </div>
-        </section>
+                  <span className="text-xs font-semibold text-primary inline-flex items-center gap-1">
+                    Read article &rarr;
+                  </span>
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     </AppShell>
   );

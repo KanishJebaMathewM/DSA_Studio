@@ -1,4 +1,5 @@
-import { Bug, Code2, GitPullRequest, Scale } from "lucide-react";
+import { Bug, GitPullRequest, Scale } from "lucide-react";
+import { StudioLogo } from "@/components/StudioLogo";
 
 const REPO_URL = "https://github.com/KanishJebaMathewM/DSA_Studio";
 const ISSUES_URL = `${REPO_URL}/issues`;
@@ -27,9 +28,7 @@ export function AppFooter() {
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
         {/* Branding */}
         <div className="order-1 flex min-w-0 items-center gap-2 text-fluid-xs text-muted-foreground">
-          <span className="flex h-[var(--ctrl-sm)] w-[var(--ctrl-sm)] shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <Code2 className="h-[var(--icon-sm)] w-[var(--icon-sm)]" />
-          </span>
+          <StudioLogo className="size-8 shrink-0 rounded-lg bg-background object-contain" />
           <span className="truncate">
             Developed by <span className="font-medium text-foreground">DSA Studio Team</span>
           </span>

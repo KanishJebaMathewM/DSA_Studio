@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
-import { LayoutDashboard, BookOpen, FileText, Cloud } from "lucide-react";
+import { LayoutDashboard, BookOpen, NotebookPen, Folders } from "lucide-react";
 
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 
@@ -46,21 +46,27 @@ function WorkspacePage() {
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-3 rounded-xl border bg-card p-5">
-          <Cloud className="size-6 text-primary" />
+          <Folders className="size-6 text-primary" />
 
-          <h2 className="font-semibold">Cloud Sheets</h2>
+          <h2 className="font-semibold">Custom sheets</h2>
 
           <p className="text-sm text-muted-foreground">
-            Cloud-based sheets will be available in a future update.
+            Organize problems into drafts and publish a snapshot with an unlisted link.
           </p>
+          <Button asChild size="sm" variant="outline">
+            <Link to="/sheets">Open sheets</Link>
+          </Button>
         </div>
 
         <div className="space-y-3 rounded-xl border bg-card p-5">
-          <FileText className="size-6 text-primary" />
+          <NotebookPen className="size-6 text-primary" />
 
-          <h2 className="font-semibold">My Drafts</h2>
+          <h2 className="font-semibold">Notes Library</h2>
 
-          <p className="text-sm text-muted-foreground">Draft management is coming soon.</p>
+          <p className="text-sm text-muted-foreground">Search and edit your saved problem notes.</p>
+          <Button asChild size="sm" variant="outline">
+            <Link to="/notes">Open notes</Link>
+          </Button>
         </div>
 
         <div className="space-y-3 rounded-xl border bg-card p-5">

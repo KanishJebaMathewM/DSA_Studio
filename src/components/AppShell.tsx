@@ -23,9 +23,17 @@ const ShellContext = createContext<ShellContextValue | null>(null);
 function deriveRouteTitle(pathname: string): string {
   if (pathname === "/") return "Dashboard";
   if (pathname === "/practice") return "Practice";
+  if (pathname === "/problems") return "Problems";
+  if (pathname === "/study") return "Study Sessions";
+  if (pathname === "/notes") return "Notes Library";
+  if (pathname === "/sheets") return "My Sheets";
+  if (pathname === "/pricing") return "Pricing";
+  if (pathname === "/visualizations" || pathname.startsWith("/visualizations/"))
+    return "Visualizations";
   if (pathname === "/revision") return "Revision";
   if (pathname === "/bookmarks") return "Bookmarks";
   if (pathname === "/progress") return "Progress";
+  if (pathname === "/profile" || pathname.startsWith("/profile/")) return "Profile";
   if (pathname.startsWith("/topics/")) {
     const slug = pathname.slice("/topics/".length).replace(/\/$/, "");
     return getTopic(slug)?.name ?? "Topic";
@@ -68,14 +76,22 @@ export function PersistentWorkspaceLayout({ children }: { children: ReactNode })
   return (
     <ShellContext.Provider value={value}>
       <div className="relative flex min-h-dvh w-full overflow-x-clip">
+        <a
+          href="#workspace-main"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-background focus:p-3 focus:ring-2 focus:ring-ring"
+        >
+          Skip to main content
+        </a>
         <ThemeBackground />
         {/* Full-width proportional responsive workspace */}
-        <div className="relative z-10 flex min-h-dvh w-full px-2.5 sm:px-4 md:px-5 lg:px-6 py-2 md:py-3 gap-2.5 sm:gap-3 md:gap-4 lg:gap-5 items-stretch">
+        <div className="relative z-10 flex min-h-dvh w-full px-2.5 sm:px-4 md:px-5 lg:px-6 pt-[var(--workspace-top-inset)] pb-2 md:pb-3 gap-2.5 sm:gap-3 md:gap-4 lg:gap-5 items-stretch">
           <AppSidebar />
           <div className="flex min-w-0 flex-1 flex-col">
             <AppHeader title={headerTitle} />
             <main
               key={pathname}
+              id="workspace-main"
+              tabIndex={-1}
               className="flex flex-1 flex-col w-full pt-[clamp(0.5rem,1.5vh,1rem)] animate-fade-in-up"
             >
               {children}
@@ -102,13 +118,23 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
 
   return (
     <div className="relative flex min-h-dvh w-full overflow-x-clip">
+      <a
+        href="#workspace-main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-background focus:p-3 focus:ring-2 focus:ring-ring"
+      >
+        Skip to main content
+      </a>
       <ThemeBackground />
       {/* Full-width proportional responsive workspace */}
-      <div className="relative z-10 flex min-h-dvh w-full px-2.5 sm:px-4 md:px-5 lg:px-6 py-2 md:py-3 gap-2.5 sm:gap-3 md:gap-4 lg:gap-5 items-stretch">
+      <div className="relative z-10 flex min-h-dvh w-full px-2.5 sm:px-4 md:px-5 lg:px-6 pt-[var(--workspace-top-inset)] pb-2 md:pb-3 gap-2.5 sm:gap-3 md:gap-4 lg:gap-5 items-stretch">
         <AppSidebar />
         <div className="flex min-w-0 flex-1 flex-col">
           <AppHeader title={title} />
-          <main className="flex flex-1 flex-col w-full pt-[clamp(0.5rem,1.5vh,1rem)] animate-fade-in-up">
+          <main
+            id="workspace-main"
+            tabIndex={-1}
+            className="flex flex-1 flex-col w-full pt-[clamp(0.5rem,1.5vh,1rem)] animate-fade-in-up"
+          >
             {children}
           </main>
           <AppFooter />

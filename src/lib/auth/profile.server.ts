@@ -19,7 +19,7 @@ export async function initializeProfile(supabase: SupabaseClient, user: User): P
   const displayName =
     readMetadataString(metadata.full_name) ?? readMetadataString(metadata.name) ?? username;
 
-  const avatarUrl = readMetadataString(metadata.avatar_url);
+  const avatarUrl = readMetadataString(metadata.avatar_url) ?? readMetadataString(metadata.picture);
 
   const { error } = await supabase.from("profiles").upsert(
     {

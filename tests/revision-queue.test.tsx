@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,10 +7,37 @@ const searchState = vi.hoisted(() => ({
   setQuery: vi.fn((next: string) => {
     searchState.query = next;
   }),
+  routeSearch: {} as Record<string, unknown>,
+  listeners: new Set<() => void>(),
 }));
 
 vi.mock("@tanstack/react-router", () => ({
-  createFileRoute: () => () => ({}),
+  createFileRoute: () => () => ({
+    useSearch: ({ select }: { select?: (s: Record<string, unknown>) => unknown } = {}) => {
+      const [, forceUpdate] = useState(0);
+      if (!searchState.listeners.size) {
+        // subscribed via useNavigate below
+      }
+      void forceUpdate;
+      return select ? select(searchState.routeSearch) : searchState.routeSearch;
+    },
+    useNavigate: () => {
+      const [, setTick] = useState(0);
+      const notify = () => setTick((n) => n + 1);
+      searchState.listeners.add(notify);
+      return async ({
+        search,
+      }: {
+        search:
+          Record<string, unknown> | ((prev: Record<string, unknown>) => Record<string, unknown>);
+      }) => {
+        searchState.routeSearch =
+          typeof search === "function" ? search(searchState.routeSearch) : search;
+        searchState.listeners.forEach((fn) => fn());
+      };
+    },
+  }),
+  ClientOnly: ({ children }: { children: ReactNode }) => <>{children}</>,
   Link: ({ children, to, ...props }: { children: ReactNode; to?: string }) => (
     <a href={to ?? "#"} {...props}>
       {children}
@@ -66,6 +93,12 @@ vi.mock("@/data/problems", () => {
   };
 
   return {
+    TOPICS: [
+      { slug: "graphs", name: "Graphs" },
+      { slug: "dp", name: "Dynamic Programming" },
+      { slug: "arrays", name: "Arrays" },
+      { slug: "trees", name: "Trees" },
+    ],
     PROBLEM_MAP: problems,
     ALL_PLACEMENTS: [
       {
@@ -111,6 +144,8 @@ beforeEach(() => {
   localStorage.clear();
   progressRepo.resetAll();
   searchState.query = "";
+  searchState.routeSearch = {};
+  searchState.listeners.clear();
   searchState.setQuery.mockClear();
   Object.defineProperty(navigator, "locks", { value: undefined, configurable: true });
   if (!HTMLElement.prototype.scrollIntoView) {
@@ -482,7 +517,7 @@ describe("RevisionPage due-today queue", () => {
     seedStorage({
       "p-legacy": { needsRevision: true },
     });
-    const reviewSpy = vi.spyOn(progressRepo, "reviewProblem");
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
 
     render(<RevisionPage />);
 
@@ -498,8 +533,8 @@ describe("RevisionPage due-today queue", () => {
       fireEvent.click(confirmBtn);
     });
 
-    expect(reviewSpy).toHaveBeenCalledTimes(1);
+    expect(setItemSpy).toHaveBeenCalledTimes(1);
     expect(getEntry("p-legacy").revisionSchedule?.repetitions).toBe(1);
-    reviewSpy.mockRestore();
+    setItemSpy.mockRestore();
   });
 });

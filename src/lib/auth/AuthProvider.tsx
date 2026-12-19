@@ -11,7 +11,7 @@ import { getSupabaseBrowserClient } from "../supabase/client";
 import { useRouter } from "@tanstack/react-router";
 import { resolveSessionState } from "./session-state";
 import { redirectAfterSignOut } from "./navigation";
-import { setProgressScope } from "../progress-store";
+import { hasDirtyDrafts, hasVolatileProgress, setProgressScope } from "../progress-store";
 
 interface AuthProviderProps {
   children: ReactNode;
@@ -85,7 +85,7 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
     };
   }, [router]);
 
-  async function signInWithGitHub(next = "/") {
+  async function signInWithOAuth(provider: "github" | "google", next = "/") {
     setError(null);
 
     if (!isAuthConfigured) {
@@ -103,7 +103,7 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
       callback.searchParams.set("next", getSafeRedirect(next));
 
       const { error: authError } = await supabase.auth.signInWithOAuth({
-        provider: "github",
+        provider,
         options: {
           redirectTo: callback.toString(),
         },
@@ -113,13 +113,36 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
         throw authError;
       }
     } catch (err) {
-      setError("Unable to sign in with GitHub.");
+      setError("Unable to start sign-in.");
       throw err;
     }
   }
 
-  async function signOut() {
+  async function signOut(): Promise<void | "cancelled"> {
     setError(null);
+
+    // Warn before losing memory-only pending edits (queued operations not yet synced).
+    if (hasVolatileProgress()) {
+      const confirmed = window.confirm(
+        "Some progress is only stored in memory. Signing out may lose these changes. Sign out anyway?",
+      );
+
+      if (!confirmed) {
+        return "cancelled";
+      }
+    }
+
+    // Separately warn if there are note drafts that have not yet been flushed
+    // to the account (i.e. the debounce window is still open).
+    if (hasDirtyDrafts()) {
+      const confirmedLoss = window.confirm(
+        "Some notes may not have been saved to your account. They will be lost on sign-out. Continue?",
+      );
+
+      if (!confirmedLoss) {
+        return "cancelled";
+      }
+    }
 
     try {
       const supabase = getSupabaseBrowserClient();
@@ -135,12 +158,17 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
       previousUserId.current = null;
       setProgressScope(null);
       setUser(null);
+
       setStatus("unauthenticated");
 
-      // Reload a public route and discard private in-memory state.
+      // Preserve the existing logout behavior.
+      // Reload the public route and discard private
+      // in-memory application state.
+
       redirectAfterSignOut();
     } catch (err) {
       setError("Unable to sign out. Please try again.");
+
       throw err;
     }
   }
@@ -153,7 +181,7 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
         error,
         isAuthenticated: status === "authenticated",
         isLoading: status === "loading",
-        signInWithGitHub,
+        signInWithOAuth,
         signOut,
       }}
     >

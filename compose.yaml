@@ -1,0 +1,13 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
+        VITE_GOOGLE_AUTH_ENABLED: ${VITE_GOOGLE_AUTH_ENABLED:-false}
+    environment:
+      SUPABASE_SERVER_URL: ${SUPABASE_SERVER_URL:-}
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    init: true

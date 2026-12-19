@@ -1,13 +1,21 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { ClientOnly, createFileRoute } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
+import { ListPageSkeleton } from "@/components/LoadingSkeletons";
 import { ProblemTable, type ProblemTableRow } from "@/components/ProblemTable";
 import { EmptyState } from "@/components/EmptyState";
+import { ProblemFilters } from "@/components/ProblemFilters";
+import {
+  matchesProblemFilters,
+  validateProblemFilters,
+  type ProblemFilterValues,
+} from "@/lib/problem-filters";
 import { Button } from "@/components/ui/button";
 import { ALL_PLACEMENTS, PROBLEM_MAP } from "@/data/problems";
-import { useProgress } from "@/lib/progress-store";
+import { useProgress, useProgressAccess } from "@/lib/progress-store";
 import { useGlobalSearch } from "@/lib/search-context";
 
 export const Route = createFileRoute("/bookmarks")({
+  validateSearch: validateProblemFilters,
   head: () => ({
     meta: [
       { title: "Bookmarks — DSA Studio" },
@@ -16,13 +24,34 @@ export const Route = createFileRoute("/bookmarks")({
       { property: "og:description", content: "Bookmarked DSA problems." },
     ],
   }),
-  component: BookmarksPage,
+  component: () => (
+    <ClientOnly
+      fallback={
+        <AppShell title="Bookmarks">
+          <ListPageSkeleton />
+        </AppShell>
+      }
+    >
+      <BookmarksPage />
+    </ClientOnly>
+  ),
 });
 
 function BookmarksPage() {
   const progress = useProgress();
+  const { ready } = useProgressAccess();
   const { query, setQuery } = useGlobalSearch();
   const q = query.trim().toLowerCase();
+  // TanStack merges the validated values back into the raw URL search.
+  const filters = Route.useSearch({ select: validateProblemFilters, structuralSharing: true });
+  const navigate = Route.useNavigate();
+  const filtersActive = Boolean(filters.difficulty || filters.platform || filters.status);
+  const updateFilters = (update: ProblemFilterValues) =>
+    void navigate({ search: (previous) => ({ ...validateProblemFilters(previous), ...update }) });
+  const clearFilters = () => {
+    setQuery("");
+    void navigate({ search: {} });
+  };
 
   const seenMatching = new Set<string>();
   const seenBookmarked = new Set<string>();
@@ -34,7 +63,8 @@ function BookmarksPage() {
     if (!pr) continue;
     seenBookmarked.add(pl.problemId);
 
-    if (seenMatching.has(pl.problemId)) continue;
+    if (seenMatching.has(pl.problemId) || !matchesProblemFilters(pr, progress[pr.id], filters))
+      continue;
     if (q && !pr.title.toLowerCase().includes(q) && !pl.topicName.toLowerCase().includes(q))
       continue;
 
@@ -43,6 +73,16 @@ function BookmarksPage() {
   }
 
   const totalBookmarkedCount = seenBookmarked.size;
+
+  if (!ready) {
+    return (
+      <AppShell title="Bookmarks">
+        <p className="p-4 text-sm text-muted-foreground">
+          Your bookmarks are temporarily unavailable. Please retry progress synchronization.
+        </p>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell title="Bookmarks">
@@ -64,14 +104,28 @@ function BookmarksPage() {
           </Button>
         )}
       </div>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <ProblemFilters filters={filters} onChange={updateFilters} />
+        {filtersActive && (
+          <Button variant="ghost" size="sm" onClick={clearFilters}>
+            Clear filters
+          </Button>
+        )}
+      </div>
       {rows.length === 0 ? (
-        totalBookmarkedCount > 0 && q ? (
+        totalBookmarkedCount > 0 && (q || filtersActive) ? (
           <EmptyState
-            title="No bookmarks match your search"
-            description={`No bookmarked problems match "${query}".`}
+            title={
+              filtersActive ? "No bookmarks match your filters" : "No bookmarks match your search"
+            }
+            description={
+              filtersActive
+                ? "Try a different filter or search term."
+                : `No bookmarked problems match "${query}".`
+            }
             action={
-              <Button variant="outline" size="sm" onClick={() => setQuery("")}>
-                Clear search
+              <Button variant="outline" size="sm" onClick={clearFilters}>
+                {filtersActive ? "Clear filters" : "Clear search"}
               </Button>
             }
           />

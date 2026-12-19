@@ -1,8 +1,10 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ListPageSkeleton } from "@/components/LoadingSkeletons";
 import { ProblemTable, type ProblemTableRow } from "@/components/ProblemTable";
 import { EmptyState } from "@/components/EmptyState";
+import { ProblemFilters } from "@/components/ProblemFilters";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,10 +24,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ALL_PLACEMENTS, PROBLEM_MAP, type Problem } from "@/data/problems";
+import { ALL_PLACEMENTS, PROBLEM_MAP, TOPICS, type Problem } from "@/data/problems";
 import {
-  progressRepo,
+  matchesProblemFilters,
+  validateProblemFilters,
+  type ProblemFilterValues,
+} from "@/lib/problem-filters";
+import {
   useProgress,
+  useProgressAccess,
+  useProgressActions,
   type ProgressEntry,
   type ReviewRating,
 } from "@/lib/progress-store";
@@ -38,7 +46,16 @@ import {
 import { useGlobalSearch } from "@/lib/search-context";
 import { getVisualizationForProblem } from "@/lib/visualizations/registry";
 
+function validateRevisionSearch(
+  search: Record<string, unknown>,
+): ProblemFilterValues & { topic?: string } {
+  const filters = validateProblemFilters(search, true);
+  const topic = TOPICS.find(({ slug }) => slug === search.topic)?.slug;
+  return topic ? { ...filters, topic } : filters;
+}
+
 export const Route = createFileRoute("/revision")({
+  validateSearch: validateRevisionSearch,
   head: () => ({
     meta: [
       { title: "Revision — DSA Studio" },
@@ -47,7 +64,17 @@ export const Route = createFileRoute("/revision")({
       { property: "og:description", content: "Problems flagged for revision." },
     ],
   }),
-  component: RevisionPage,
+  component: () => (
+    <ClientOnly
+      fallback={
+        <AppShell title="Revision">
+          <ListPageSkeleton />
+        </AppShell>
+      }
+    >
+      <RevisionPage />
+    </ClientOnly>
+  ),
 });
 
 type RevisionBucket = "overdue" | "due_today" | "upcoming";
@@ -97,9 +124,14 @@ function formatIntervalLabel(intervalDays: number): string {
 
 export function RevisionPage() {
   const progress = useProgress();
+  const { ready } = useProgressAccess();
+  const { reviewProblem } = useProgressActions();
   const { query, setQuery } = useGlobalSearch();
-  const [topic, setTopic] = useState("all");
-  const [difficulty, setDifficulty] = useState("all");
+  const filters = Route.useSearch({ select: validateRevisionSearch, structuralSharing: true });
+  const navigate = Route.useNavigate();
+  const topic = filters.topic ?? "all";
+  const updateFilters = (update: ProblemFilterValues & { topic?: string }) =>
+    void navigate({ search: (previous) => ({ ...validateRevisionSearch(previous), ...update }) });
   const [view, setView] = useState("list");
   const [pendingReview, setPendingReview] = useState<PendingReview | null>(null);
   const [todayKey, setTodayKey] = useState(() => toLocalDateKey(new Date()));
@@ -135,7 +167,9 @@ export function RevisionPage() {
 
   const now = new Date();
   const q = query.trim().toLowerCase();
-  const filtersActive = q !== "" || topic !== "all" || difficulty !== "all";
+  const filtersActive = Boolean(
+    q || filters.topic || filters.difficulty || filters.platform || filters.status,
+  );
 
   const seenMatching = new Set<string>();
   const seenRevision = new Set<string>();
@@ -157,7 +191,7 @@ export function RevisionPage() {
 
     if (seenMatching.has(pl.problemId)) continue;
     if (topic !== "all" && pl.topicSlug !== topic) continue;
-    if (difficulty !== "all" && pr.difficulty !== difficulty) continue;
+    if (!matchesProblemFilters(pr, progress[pr.id], filters)) continue;
     if (q && !pr.title.toLowerCase().includes(q) && !pl.topicName.toLowerCase().includes(q))
       continue;
 
@@ -189,20 +223,8 @@ export function RevisionPage() {
     {
       label: "Topic",
       value: topic,
-      onChange: setTopic,
+      onChange: (value: string) => updateFilters({ topic: value === "all" ? undefined : value }),
       options: [["all", "All topics"], ...topics],
-    },
-    {
-      label: "Difficulty",
-      value: difficulty,
-      onChange: setDifficulty,
-      options: [
-        ["all", "All difficulties"],
-        ["Easy", "Easy"],
-        ["Medium", "Medium"],
-        ["Hard", "Hard"],
-        ["Unverified", "Unverified"],
-      ],
     },
     {
       label: "View",
@@ -217,9 +239,18 @@ export function RevisionPage() {
 
   const clearFilters = () => {
     setQuery("");
-    setTopic("all");
-    setDifficulty("all");
+    void navigate({ search: {} });
   };
+
+  if (!ready) {
+    return (
+      <AppShell title="Revision">
+        <p className="p-4 text-sm text-muted-foreground">
+          Your revision list is temporarily unavailable. Please retry progress synchronization.
+        </p>
+      </AppShell>
+    );
+  }
 
   const handleSelectRating = (problem: Problem, rating: ReviewRating) => {
     confirmingRef.current = false;
@@ -232,7 +263,7 @@ export function RevisionPage() {
   const handleConfirmReview = () => {
     if (!pendingReview || confirmingRef.current) return;
     confirmingRef.current = true;
-    progressRepo.reviewProblem(pendingReview.problem.id, pendingReview.rating, pendingReview.now);
+    reviewProblem(pendingReview.problem.id, pendingReview.rating, pendingReview.now);
     setPendingReview(null);
   };
 
@@ -245,6 +276,7 @@ export function RevisionPage() {
           type="button"
           variant="outline"
           size="sm"
+          disabled={!ready}
           aria-label={`Rate ${problem.title} as ${label}`}
           onClick={() => handleSelectRating(problem, rating)}
           className="h-7 px-2.5 text-fluid-xs"
@@ -366,6 +398,11 @@ export function RevisionPage() {
             or remove it.
           </p>
         </div>
+        <Button asChild size="sm" variant="outline">
+          <Link to="/study" search={{ mode: "revision" }}>
+            Start a revision session
+          </Link>
+        </Button>
       </div>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {controls.map(({ label, value, onChange, options }) => (
@@ -385,6 +422,7 @@ export function RevisionPage() {
             </SelectContent>
           </Select>
         ))}
+        <ProblemFilters filters={filters} onChange={updateFilters} includeUnverified />
         {filtersActive && (
           <Button
             variant="ghost"

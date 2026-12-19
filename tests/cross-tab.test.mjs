@@ -10,6 +10,14 @@ import assert from "node:assert/strict";
 import { createDraft, editDraft, isDirty, syncDraft } from "../src/lib/notes-draft.ts";
 
 const KEY = "dsa-sheet-progress-v1";
+const validEntry = (notes = "") => ({
+  completed: false,
+  needsRevision: false,
+  bookmarked: false,
+  notes,
+  completedAt: null,
+  lastRevisedAt: null,
+});
 let data = {};
 let quotaExceeded = false;
 let setItemCalls = 0;
@@ -163,6 +171,42 @@ await test("resetAll() clears everything, and later edits survive it", async () 
   assert.equal(a.getEntry("x").completed, false);
   grantAll();
   assert.deepEqual(Object.keys(saved()), ["y"]);
+});
+
+await test("import validation accepts a valid export and rejects malformed entries", async () => {
+  const { progressExportSchema } = await import("../src/lib/progress-store.ts");
+  assert.equal(progressExportSchema.safeParse({ version: 1, progress: { x: validEntry() } }).success, true);
+  assert.equal(progressExportSchema.safeParse({ version: 2, progress: {} }).success, false);
+  assert.equal(progressExportSchema.safeParse({ version: 1, progress: { x: { notes: "partial" } } }).success, false);
+});
+
+await test("merge imports entries while retaining existing progress", async () => {
+  data[KEY] = JSON.stringify({ keep: validEntry("existing") });
+  const a = await openTab();
+  a.progressRepo.importProgress({ added: validEntry("imported") }, "merge");
+  grantAll();
+  assert.equal(saved().keep.notes, "existing");
+  assert.equal(saved().added.notes, "imported");
+});
+
+await test("replace imports entries and removes existing progress", async () => {
+  data[KEY] = JSON.stringify({ remove: validEntry("old") });
+  const a = await openTab();
+  a.progressRepo.importProgress({ imported: validEntry("new") }, "replace");
+  grantAll();
+  assert.deepEqual(Object.keys(saved()), ["imported"]);
+});
+
+await test("merge after another tab writes preserves that tab's progress", async () => {
+  data[KEY] = JSON.stringify({ original: validEntry("old") });
+  const a = await openTab();
+  a.progressRepo.importProgress({ imported: validEntry("from import") }, "merge");
+  // Simulate another tab completing its locked write before this tab gets its lock.
+  data[KEY] = JSON.stringify({ original: validEntry("old"), otherTab: validEntry("remote") });
+  grantAll();
+  assert.equal(saved().original.notes, "old");
+  assert.equal(saved().otherTab.notes, "remote");
+  assert.equal(saved().imported.notes, "from import");
 });
 
 await test("closing the page saves edits still waiting for the lock", async () => {

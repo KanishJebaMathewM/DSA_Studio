@@ -1,9 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
-import { Code2, ShieldCheck, ArrowLeft } from "lucide-react";
+import { ShieldCheck, ArrowLeft } from "lucide-react";
+import { StudioLogo } from "@/components/StudioLogo";
 
 import { Button } from "@/components/ui/button";
-import { GitHubSignInButton } from "@/components/auth/GitHubSignInButton";
+import { OAuthSignInButtons } from "@/components/auth/OAuthSignInButtons";
 import { getSafeRedirect } from "@/lib/auth/redirect";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -13,7 +14,7 @@ interface LoginSearch {
 }
 
 const errorMessages: Record<string, string> = {
-  oauth_cancelled: "GitHub authorization was cancelled. You can try again.",
+  oauth_cancelled: "Sign-in was cancelled. You can try again.",
 
   missing_code: "The authentication response was incomplete.",
 
@@ -28,7 +29,7 @@ const errorMessages: Record<string, string> = {
 
 export const Route = createFileRoute("/login")({
   validateSearch: (search: Record<string, unknown>): LoginSearch => ({
-    next: getSafeRedirect(typeof search.next === "string" ? search.next : "/"),
+    next: getSafeRedirect(typeof search.next === "string" ? search.next : "/profile"),
 
     error: typeof search.error === "string" ? search.error : undefined,
   }),
@@ -58,14 +59,14 @@ function LoginPage() {
     <div className="flex min-h-[70vh] items-center justify-center px-4 py-10">
       <div className="w-full max-w-md space-y-6">
         <div className="space-y-3 text-center">
-          <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-border bg-card">
-            <Code2 className="size-7 text-primary" />
-          </div>
+          <StudioLogo className="mx-auto size-16 rounded-2xl border border-border bg-background object-contain" />
 
           <h1 className="text-2xl font-bold tracking-tight">Welcome to DSA Studio</h1>
 
           <p className="text-sm text-muted-foreground">
-            Sign in to access your personal workspace and future cloud-based learning features.
+            Sign up or sign in to get a public profile URL. Your aggregate progress will be visible
+            to anyone with the link; individual problems, notes, and bookmarks stay private. Add a
+            coding profile card whenever you like.
           </p>
         </div>
 
@@ -88,7 +89,7 @@ function LoginPage() {
               </Button>
             </div>
           ) : (
-            <GitHubSignInButton next={next} />
+            <OAuthSignInButtons next={next} />
           )}
 
           <div className="relative">

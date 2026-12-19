@@ -114,15 +114,6 @@ export function generateBfsSteps(input: GraphInput): GraphStep[] {
     const current = frontier.shift() as string;
     order.push(current);
 
-    const newlyQueued: string[] = [];
-    for (const neighbor of adjacency.get(current) ?? []) {
-      if (!visited.has(neighbor)) {
-        visited.add(neighbor);
-        frontier.push(neighbor);
-        newlyQueued.push(neighbor);
-      }
-    }
-
     steps.push(
       snapshot({
         visited,
@@ -131,14 +122,13 @@ export function generateBfsSteps(input: GraphInput): GraphStep[] {
         current,
         activeEdge: null,
         frontierLabel: "Queue",
-        message:
-          newlyQueued.length > 0
-            ? `Visit ${current}. Enqueue ${newlyQueued.join(", ")}.`
-            : `Visit ${current}. No new neighbors to enqueue.`,
+        message: `Dequeue and visit ${current}.`,
       }),
     );
-
-    for (const neighbor of newlyQueued) {
+    for (const neighbor of adjacency.get(current) ?? []) {
+      if (visited.has(neighbor)) continue;
+      visited.add(neighbor);
+      frontier.push(neighbor);
       steps.push(
         snapshot({
           visited,
@@ -147,7 +137,7 @@ export function generateBfsSteps(input: GraphInput): GraphStep[] {
           current,
           activeEdge: [current, neighbor],
           frontierLabel: "Queue",
-          message: `Discover ${neighbor} through ${current}.`,
+          message: `Discover ${neighbor} through ${current} and enqueue it.`,
         }),
       );
     }
@@ -175,7 +165,20 @@ export function generateDfsSteps(input: GraphInput): GraphStep[] {
 
   while (stack.length > 0) {
     const current = stack.pop() as string;
-    if (visited.has(current)) continue;
+    if (visited.has(current)) {
+      steps.push(
+        snapshot({
+          visited,
+          order,
+          frontier: stack,
+          current,
+          activeEdge: null,
+          frontierLabel: "Stack",
+          message: `Pop ${current}. It has already been visited, so skip it.`,
+        }),
+      );
+      continue;
+    }
     visited.add(current);
     order.push(current);
 
@@ -199,7 +202,7 @@ export function generateDfsSteps(input: GraphInput): GraphStep[] {
         frontierLabel: "Stack",
         message:
           pushed.length > 0
-            ? `Visit ${current}. Push ${pushed.reverse().join(", ")}.`
+            ? `Visit ${current}. Push ${pushed.join(", ")}.`
             : `Visit ${current}. No unvisited neighbors to push.`,
       }),
     );
