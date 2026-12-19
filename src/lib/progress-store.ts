@@ -26,7 +26,7 @@ export interface ProgressEntry {
 
 export type ProgressMap = Record<string, ProgressEntry>;
 
-const STORAGE_KEY = "dsa-sheet-progress-v1";
+const GUEST_STORAGE_KEY = "dsa-sheet-progress-v1";
 
 const EMPTY_MAP: ProgressMap = Object.freeze({});
 
@@ -34,8 +34,60 @@ function getServerSnapshot(): ProgressMap {
   return EMPTY_MAP;
 }
 
+export function getStorageKeyForUser(userId: string | null | undefined): string {
+  return userId ? `${GUEST_STORAGE_KEY}:user:${userId}` : GUEST_STORAGE_KEY;
+}
+
+interface ScopeState {
+  key: string;
+  cache: ProgressMap | null;
+  pending: Map<string, Partial<ProgressEntry>>;
+  pendingReset: boolean;
+  view: ProgressMap | null;
+  viewBase: ProgressMap | null;
+  commitScheduled: boolean;
+}
+
 const listeners = new Set<() => void>();
-let cache: ProgressMap | null = null;
+const scopes = new Map<string, ScopeState>();
+let activeKey = GUEST_STORAGE_KEY;
+let unloadHooked = false;
+
+function getScope(key: string): ScopeState {
+  let scope = scopes.get(key);
+  if (!scope) {
+    scope = {
+      key,
+      cache: null,
+      pending: new Map<string, Partial<ProgressEntry>>(),
+      pendingReset: false,
+      view: null,
+      viewBase: null,
+      commitScheduled: false,
+    };
+    scopes.set(key, scope);
+  }
+  return scope;
+}
+
+function getActiveScope(): ScopeState {
+  return getScope(activeKey);
+}
+
+export function getActiveStorageKey(): string {
+  return activeKey;
+}
+
+export function setProgressScope(userId: string | null): void {
+  const nextKey = getStorageKeyForUser(userId);
+  if (nextKey === activeKey) return;
+  activeKey = nextKey;
+  const nextScope = getScope(nextKey);
+  nextScope.cache = null;
+  nextScope.view = null;
+  nextScope.viewBase = null;
+  notify();
+}
 
 function isBrowser(): boolean {
   try {
@@ -46,16 +98,16 @@ function isBrowser(): boolean {
   }
 }
 
-function read(): ProgressMap {
+function readScope(scope: ScopeState): ProgressMap {
   if (typeof window === "undefined") return EMPTY_MAP;
-  if (cache) return cache;
+  if (scope.cache) return scope.cache;
   if (!isBrowser()) return EMPTY_MAP;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return (cache = EMPTY_MAP);
+    const raw = localStorage.getItem(scope.key);
+    if (!raw) return (scope.cache = EMPTY_MAP);
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return (cache = EMPTY_MAP);
+      return (scope.cache = EMPTY_MAP);
     }
     const normalized: ProgressMap = {};
     for (const [id, entry] of Object.entries(parsed)) {
@@ -67,103 +119,99 @@ function read(): ProgressMap {
         normalized[id] = merged;
       }
     }
-    cache = normalized;
+    scope.cache = normalized;
   } catch {
-    cache = EMPTY_MAP;
+    scope.cache = EMPTY_MAP;
   }
-  return cache;
+  return scope.cache;
 }
 
-// Edits that have not reached localStorage yet, as field-level patches. They
-// stay here until a save succeeds, so a failed save never discards them.
-const pending = new Map<string, Partial<ProgressEntry>>();
-let pendingReset = false;
-
-let view: ProgressMap | null = null;
-let viewBase: ProgressMap | null = null;
-
-function hasPending(): boolean {
-  return pendingReset || pending.size > 0;
+function hasPending(scope: ScopeState): boolean {
+  return scope.pendingReset || scope.pending.size > 0;
 }
 
-function applyPending(stored: ProgressMap): ProgressMap {
-  const next: ProgressMap = pendingReset ? {} : { ...stored };
-  for (const [id, patch] of pending) {
+function applyPending(scope: ScopeState, stored: ProgressMap): ProgressMap {
+  const next: ProgressMap = scope.pendingReset ? {} : { ...stored };
+  for (const [id, patch] of scope.pending) {
     next[id] = { ...defaultEntry(), ...next[id], ...patch };
   }
   return next;
 }
 
-// What the UI sees: stored progress plus pending edits. The result is reused
-// until either changes, because useSyncExternalStore needs a stable reference.
+// What the UI sees: stored progress plus pending edits for the active scope.
+// The result is reused until either changes, because useSyncExternalStore needs a stable reference.
 function snapshot(): ProgressMap {
-  const stored = read();
-  if (!hasPending()) return stored;
-  if (!view || viewBase !== stored) {
-    view = applyPending(stored);
-    viewBase = stored;
+  const scope = getActiveScope();
+  const stored = readScope(scope);
+  if (!hasPending(scope)) return stored;
+  if (!scope.view || scope.viewBase !== stored) {
+    scope.view = applyPending(scope, stored);
+    scope.viewBase = stored;
   }
-  return view;
+  return scope.view;
 }
 
 function notify(): void {
   listeners.forEach((l) => l());
 }
 
-// Merge pending edits into the latest stored map and save it. Synchronous, so
-// nothing else in this tab can run between the read and the write.
-function commit(): void {
-  if (!hasPending() || !isBrowser()) return;
-  cache = null;
-  const next = applyPending(read());
+// Merge pending edits for a specific scope into its latest stored map and save.
+// Synchronous, so nothing else in this tab can run between the read and the write.
+function commitScope(scope: ScopeState): void {
+  if (!hasPending(scope) || !isBrowser()) return;
+  scope.cache = null;
+  const next = applyPending(scope, readScope(scope));
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(scope.key, JSON.stringify(next));
   } catch {
     // Storage is full or blocked: keep the edits pending and retry later.
-    notify();
+    if (scope.key === activeKey) notify();
     return;
   }
-  cache = next;
-  pending.clear();
-  pendingReset = false;
-  view = null;
-  notify();
+  scope.cache = next;
+  scope.pending.clear();
+  scope.pendingReset = false;
+  scope.view = null;
+  if (scope.key === activeKey) notify();
+}
+
+function commitAllPending(): void {
+  for (const scope of scopes.values()) {
+    commitScope(scope);
+  }
 }
 
 // Browsers pass localStorage changes to other tabs asynchronously. Holding the
 // lock briefly after a save lets the next tab see it before it reads.
 const SETTLE_MS = 50;
 
-let commitScheduled = false;
-let unloadHooked = false;
-
-// Save under a Web Lock so that only one tab at a time runs commit(). Browsers
-// without Web Locks (or pages not allowed to use them) save immediately.
-function scheduleCommit(): void {
+// Save under a Web Lock keyed by the scope's storage key so that only one tab
+// at a time runs commitScope() for that scope. Browsers without Web Locks save immediately.
+function scheduleCommit(scope: ScopeState): void {
   if (!isBrowser()) return;
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   if (!locks) {
-    commit();
+    commitScope(scope);
     return;
   }
   if (!unloadHooked) {
     unloadHooked = true;
-    // Last chance to save: the page may be gone before the lock is granted.
-    window.addEventListener("pagehide", commit);
+    // Last chance to save: flush each scope to its own key before page exit.
+    window.addEventListener("pagehide", commitAllPending);
   }
-  if (commitScheduled) return;
-  commitScheduled = true;
+  if (scope.commitScheduled) return;
+  scope.commitScheduled = true;
   const run = () => {
-    commitScheduled = false;
-    commit();
+    scope.commitScheduled = false;
+    commitScope(scope);
   };
   locks
-    .request(STORAGE_KEY, async () => {
+    .request(scope.key, async () => {
       run();
       await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
     })
     .catch(() => {
-      if (commitScheduled) run();
+      if (scope.commitScheduled) run();
     });
 }
 
@@ -202,7 +250,8 @@ type EntryPatch = Partial<ProgressEntry> | ((entry: ProgressEntry) => Partial<Pr
 function update(id: string, patch: EntryPatch): void {
   // Re-read from storage so we build on the latest data, not a stale
   // in-memory copy.
-  cache = null;
+  const scope = getActiveScope();
+  scope.cache = null;
   const current = snapshot();
   const existing = current[id] ? { ...defaultEntry(), ...current[id] } : defaultEntry();
   // Updater functions receive the freshly read entry, so toggles flip the
@@ -210,10 +259,10 @@ function update(id: string, patch: EntryPatch): void {
   const changes = typeof patch === "function" ? patch(existing) : patch;
   // Only the changed fields are queued, so saving can't revert other fields
   // or problems that another tab changed in the meantime.
-  pending.set(id, { ...pending.get(id), ...changes });
-  view = null;
+  scope.pending.set(id, { ...scope.pending.get(id), ...changes });
+  scope.view = null;
   notify();
-  scheduleCommit();
+  scheduleCommit(scope);
 }
 
 export const progressRepo = {
@@ -244,11 +293,12 @@ export const progressRepo = {
     update(id, { notes });
   },
   resetAll(): void {
-    pending.clear();
-    pendingReset = true;
-    view = null;
+    const scope = getActiveScope();
+    scope.pending.clear();
+    scope.pendingReset = true;
+    scope.view = null;
     notify();
-    scheduleCommit();
+    scheduleCommit(scope);
   },
 };
 
@@ -256,11 +306,22 @@ export const progressRepo = {
 // localStorage changes. Drop our cache and re-render so this tab shows the
 // new progress. `key === null` means the other tab called localStorage.clear().
 function onStorage(e: StorageEvent): void {
-  if (e.key !== null && e.key !== STORAGE_KEY) return;
-  cache = null;
-  notify();
-  // Retry edits left over from a failed save; there may be room now.
-  if (hasPending()) scheduleCommit();
+  if (e.key === null) {
+    for (const scope of scopes.values()) {
+      scope.cache = null;
+      if (hasPending(scope)) scheduleCommit(scope);
+    }
+    notify();
+    return;
+  }
+  const scope = scopes.get(e.key);
+  if (scope) {
+    scope.cache = null;
+    if (hasPending(scope)) scheduleCommit(scope);
+  }
+  if (e.key === activeKey) {
+    notify();
+  }
 }
 
 function subscribe(cb: () => void): () => void {
@@ -268,7 +329,7 @@ function subscribe(cb: () => void): () => void {
     // No listener was attached while there were no subscribers, so storage
     // events from other tabs may have been missed. Drop the cache so the
     // next read loads fresh data from localStorage.
-    cache = null;
+    getActiveScope().cache = null;
     window.addEventListener("storage", onStorage);
   }
   listeners.add(cb);
