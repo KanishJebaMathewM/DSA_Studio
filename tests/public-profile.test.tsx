@@ -46,10 +46,10 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-function openProfile(owner: boolean) {
+function openProfile(owner: boolean, viewerId?: string) {
   vi.mocked(useAuth).mockReturnValue({
-    user: owner ? { id: profileId } : null,
-    status: owner ? "authenticated" : "guest",
+    user: owner ? { id: profileId } : viewerId ? { id: viewerId } : null,
+    status: owner || viewerId ? "authenticated" : "guest",
   } as ReturnType<typeof useAuth>);
   vi.mocked(getSupabaseBrowserClient).mockReturnValue({
     rpc: () => ({
@@ -108,9 +108,22 @@ it("shows activity and refreshed card stats to a visitor without owner controls"
   );
   const activity = screen.getByRole("region", { name: "Activity" });
   expect(within(activity).getByText("3")).toBeTruthy();
+  expect(within(activity).getByRole("grid", { name: "Daily activity grid in UTC" })).toBeTruthy();
+  expect(
+    within(activity).getByLabelText(`${new Date().toISOString().slice(0, 10)} UTC: 3 solved`),
+  ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Edit profile", exact: true })).toBeNull();
   expect(screen.queryByRole("button", { name: "Edit card", exact: true })).toBeNull();
 }, 15_000);
+
+it("lets another signed-in user view and follow a profile without owner edit controls", async () => {
+  openProfile(false, viewerId);
+
+  expect(await screen.findByRole("heading", { name: "Ada", level: 1 })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Follow", exact: true })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Edit profile", exact: true })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit card", exact: true })).toBeNull();
+});
 
 it("lets the owner open both editors and save profile details without leaving the public route", async () => {
   vi.mocked(getProfile).mockResolvedValue({

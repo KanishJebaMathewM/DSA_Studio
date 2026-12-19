@@ -2,7 +2,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { cardSchema, handleFor, isProfilePathSegment, type Card } from "@/lib/studio-card";
 import { importStats, readCardStats } from "@/lib/studio-card.server";
-import { ActivityHeatmap } from "@/components/profile/ActivityHeatmap";
 import { ProfileCard, ShareCard } from "@/components/profile/ProfileCard";
 
 it("refreshes provider metrics, shares concurrent lookups, and retains the latest successful values", async () => {
@@ -230,24 +229,3 @@ it.each(["Knight", "Guardian", null])(
     else expect(screen.queryByText(/Knight|Guardian/)).toBeNull();
   },
 );
-
-it("separates months midweek and keeps each date on its weekday", () => {
-  vi.useFakeTimers();
-  vi.setSystemTime(new Date(2026, 0, 3, 12));
-  const { container } = render(<ActivityHeatmap activity={{ "2025-12-31": 1, "2026-01-01": 1 }} />);
-  const dec = screen.getByRole("group", { name: "Dec 2025" });
-  const jan = screen.getByRole("group", { name: "Jan 2026" });
-  expect(dec.nextElementSibling).toBe(jan);
-  expect(dec.parentElement?.style.gap).toBe("10px");
-  const wed = screen.getByTitle("1 solved on 2025-12-31");
-  const thu = screen.getByTitle("1 solved on 2026-01-01");
-  expect(dec.contains(wed) && jan.contains(thu)).toBe(true);
-  expect(wed.style.gridRow).toBe("4");
-  expect(thu.style.gridRow).toBe("5");
-  expect(thu.style.gridColumn).toBe("1");
-  expect(
-    new Set(Array.from(container.querySelectorAll("[title]"), (node) => node.getAttribute("title")))
-      .size,
-  ).toBe(364);
-  expect(screen.getByText("2")).toBeTruthy();
-});

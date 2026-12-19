@@ -100,8 +100,15 @@ for (const legacy of [false, true]) {
     await expect(activity.getByText("Daily activity is temporarily unavailable.")).toHaveCount(
       legacy ? 1 : 0,
     );
-    if (!legacy)
+    if (!legacy) {
       await expect(activity.getByText(/2 problems solved in the last 52 weeks/)).toBeVisible();
+      const today = new Date().toISOString().slice(0, 10);
+      await expect(
+        activity
+          .getByRole("grid", { name: "Daily activity grid in UTC" })
+          .getByRole("gridcell", { name: `${today} UTC: 2 solved` }),
+      ).toBeVisible();
+    }
     await expect(
       main.getByRole("region", { name: "Learning stats" }).getByText("24"),
     ).toBeVisible();

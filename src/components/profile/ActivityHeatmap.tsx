@@ -1,18 +1,13 @@
 import { useEffect, useMemo, useRef } from "react";
 
-const WEEKS = 52;
-const CELL_SIZE = 11;
+import {
+  buildUtcHeatmapGrid,
+  normalizeUtcActivityMap,
+  type HeatmapCell,
+} from "@/lib/profile-activity";
+
+const CELL_SIZE = 12;
 const CELL_GAP = 3;
-const MONTH_GAP = 10;
-
-function levelClass(count: number): string {
-  if (count === 0) return "bg-muted";
-  if (count === 1) return "bg-primary/30";
-  if (count === 2) return "bg-primary/50";
-  if (count <= 4) return "bg-primary/75";
-  return "bg-primary";
-}
-
 const MONTH_NAMES = [
   "Jan",
   "Feb",
@@ -27,50 +22,48 @@ const MONTH_NAMES = [
   "Nov",
   "Dec",
 ];
+const DAY_LABELS = ["", "Mon", "", "Wed", "", "Fri", ""];
+const INTENSITY_LEVELS = [0, 1, 2, 3, 4] as const;
 
-interface Month {
-  key: string;
-  label: string;
-  cells: { key: string; count: number; weekday: number; column: number }[];
-}
+const LEVEL_CLASSES: Record<HeatmapCell["level"], string> = {
+  0: "bg-muted/60 border-border/60",
+  1: "bg-primary/25 border-primary/35",
+  2: "bg-primary/45 border-primary/55",
+  3: "bg-primary/70 border-primary/80",
+  4: "bg-primary border-primary",
+};
 
-export function ActivityHeatmap({ activity }: { activity: Record<string, number> }) {
+export function ActivityHeatmap({
+  activity,
+  referenceDate,
+}: {
+  activity: Record<string, number>;
+  referenceDate?: Date;
+}) {
   const scroller = useRef<HTMLDivElement>(null);
-  const { months, total } = useMemo(() => {
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-
-    // Grid starts on the Sunday that is (WEEKS-1) weeks before this week.
-    const start = new Date(today);
-    start.setUTCDate(today.getUTCDate() - today.getUTCDay() - (WEEKS - 1) * 7);
-
-    const months: Month[] = [];
-    let total = 0;
-    // Split partial weeks at month boundaries without shifting the weekday rows.
-    for (const date = new Date(start); date <= today; date.setUTCDate(date.getUTCDate() + 1)) {
-      const key = date.toISOString().slice(0, 10);
-      const monthKey = key.slice(0, 7);
-      let month = months.at(-1);
-      if (!month || month.key !== monthKey) {
-        month = { key: monthKey, label: MONTH_NAMES[date.getUTCMonth()], cells: [] };
-        months.push(month);
+  const { columns, monthLabels, total } = useMemo(() => {
+    const normalized = normalizeUtcActivityMap(activity);
+    const columns = buildUtcHeatmapGrid(normalized, referenceDate);
+    const total = columns.flat().reduce((sum, cell) => sum + cell.count, 0);
+    const monthLabels: { column: number; label: string }[] = [];
+    let lastMonth = "";
+    columns.forEach((week, index) => {
+      const monthKey = week[0].date.slice(0, 7);
+      if (monthKey !== lastMonth) {
+        monthLabels.push({
+          column: index + 1,
+          label: MONTH_NAMES[Number(monthKey.slice(5, 7)) - 1],
+        });
+        lastMonth = monthKey;
       }
-      const count = activity[key] ?? 0;
-      total += count;
-      const weekday = date.getUTCDay();
-      const column =
-        Math.floor((month.cells.length + (month.cells[0]?.weekday ?? weekday)) / 7) + 1;
-      month.cells.push({ key, count, weekday, column });
-    }
-    return { months, total };
-  }, [activity]);
+    });
+    return { columns, monthLabels, total };
+  }, [activity, referenceDate]);
 
   useEffect(() => {
-    const node = scroller.current;
-    if (node) node.scrollLeft = node.scrollWidth;
-  }, []);
+    if (scroller.current) scroller.current.scrollLeft = scroller.current.scrollWidth;
+  }, [columns.length]);
 
-  const grid = { display: "grid", gridTemplateRows: `repeat(7, ${CELL_SIZE}px)`, gap: CELL_GAP };
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
@@ -78,48 +71,76 @@ export function ActivityHeatmap({ activity }: { activity: Record<string, number>
         52 weeks.
       </p>
       <div className="flex items-start gap-2 text-xs text-muted-foreground">
-        <div className="shrink-0 pt-5 text-right select-none" style={grid}>
-          {["", "Mon", "", "Wed", "", "Fri", ""].map((label, i) => (
-            <div key={i} style={{ lineHeight: CELL_SIZE + "px" }}>
+        <div
+          className="shrink-0 pt-5 text-right select-none"
+          style={{
+            display: "grid",
+            gridTemplateRows: `repeat(7, ${CELL_SIZE}px)`,
+            gap: CELL_GAP,
+          }}
+        >
+          {DAY_LABELS.map((label, index) => (
+            <div key={index} style={{ lineHeight: `${CELL_SIZE}px` }}>
               {label}
             </div>
           ))}
         </div>
-        <div
-          ref={scroller}
-          className="flex min-w-0 overflow-x-auto pb-2"
-          style={{ gap: MONTH_GAP }}
-        >
-          {months.map((month) => (
+        <div ref={scroller} className="min-w-0 overflow-x-auto pb-2">
+          <div className="w-max">
             <div
-              key={month.key}
-              role="group"
-              aria-label={month.label + " " + month.key.slice(0, 4)}
-              className="shrink-0"
+              className="mb-1 grid h-4"
+              style={{
+                gridTemplateColumns: `repeat(${columns.length}, ${CELL_SIZE}px)`,
+                columnGap: CELL_GAP,
+              }}
             >
-              <div className="mb-1 h-4">{month.label}</div>
-              <div style={{ ...grid, gridAutoColumns: CELL_SIZE }}>
-                {month.cells.map((cell) => (
-                  <div
-                    key={cell.key}
-                    title={`${cell.count} solved on ${cell.key}`}
-                    className={`rounded-sm ${levelClass(cell.count)}`}
-                    style={{ gridColumn: cell.column, gridRow: cell.weekday + 1 }}
-                  />
-                ))}
-              </div>
+              {monthLabels.map(({ column, label }) => (
+                <span key={`${label}-${column}`} style={{ gridColumn: column }}>
+                  {label}
+                </span>
+              ))}
             </div>
-          ))}
+            <div
+              role="grid"
+              aria-label="Daily activity grid in UTC"
+              className="grid"
+              style={{
+                gridTemplateRows: `repeat(7, ${CELL_SIZE}px)`,
+                gridTemplateColumns: `repeat(${columns.length}, ${CELL_SIZE}px)`,
+                gap: CELL_GAP,
+              }}
+            >
+              {columns.flatMap((week, weekIndex) =>
+                week.map((cell) => (
+                  <div
+                    key={cell.date}
+                    role="gridcell"
+                    data-date={cell.date}
+                    data-count={cell.count}
+                    data-level={cell.level}
+                    aria-label={`${cell.date} UTC: ${cell.count} solved`}
+                    title={`${cell.date} (UTC): ${cell.count} solved`}
+                    className={`rounded-[2px] border ${LEVEL_CLASSES[cell.level]}`}
+                    style={{
+                      width: CELL_SIZE,
+                      height: CELL_SIZE,
+                      gridColumn: weekIndex + 1,
+                      gridRow: cell.weekday + 1,
+                    }}
+                  />
+                )),
+              )}
+            </div>
+          </div>
         </div>
       </div>
-      {/* Legend */}
       <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
         <span>Less</span>
-        {[0, 1, 2, 3, 5].map((n) => (
-          <div
-            key={n}
-            className={`rounded-sm ${levelClass(n)}`}
-            style={{ width: CELL_SIZE, height: CELL_SIZE }}
+        {INTENSITY_LEVELS.map((level) => (
+          <span
+            key={level}
+            aria-hidden="true"
+            className={`size-3 rounded-[2px] border ${LEVEL_CLASSES[level]}`}
           />
         ))}
         <span>More</span>
