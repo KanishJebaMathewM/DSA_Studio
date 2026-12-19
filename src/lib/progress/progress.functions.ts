@@ -19,6 +19,7 @@ import {
 const PAGE_SIZE = 200;
 
 const PROGRESS_RPC = "apply_user_progress_operation";
+
 /**
  * Load all progress belonging to the verified user.
  */
@@ -90,36 +91,74 @@ export const saveUserProgress = createServerFn({
 })
   .middleware([authMiddleware])
   .validator(saveProgressMutationSchema)
-  .handler(async ({ context, data }): Promise<ProgressRecord | null> => {
-    const { user, supabase } = context;
+  .handler(
+    async ({
+      context,
+      data,
+    }): Promise<
+      | ProgressRecord
+      | null
+      | {
+          applied: boolean;
+          record: ProgressRecord | null;
+        }
+    > => {
+      const { user, supabase } = context;
 
-    assertExpectedUser(user.id, data.expectedUserId);
+      assertExpectedUser(user.id, data.expectedUserId);
 
-    const { data: row, error } = await supabase.rpc(PROGRESS_RPC, {
-      p_expected_user_id: user.id,
-      p_operation_id: data.operationId,
-      p_kind: "patch",
-      p_problem_id: data.problemId,
-      p_patch: toDatabasePatch(data.patch),
-    });
+      const { data: row, error } = await supabase.rpc(PROGRESS_RPC, {
+        p_expected_user_id: user.id,
+        p_operation_id: data.operationId,
+        p_kind: data.expectedCloud === undefined ? "patch" : "guest-import",
+        p_problem_id: data.problemId,
+        p_patch:
+          data.expectedCloud === undefined
+            ? toDatabasePatch(data.patch)
+            : {
+                changes: toDatabasePatch(data.patch),
+                expected_cloud:
+                  data.expectedCloud === null ? null : toDatabasePatch(data.expectedCloud),
+              },
+      });
 
-    if (error) {
-      throw new Error("Unable to save your progress.");
-    }
+      if (error) {
+        if (data.expectedCloud !== undefined && error.message === "Invalid operation kind") {
+          throw new Error("GUEST_IMPORT_UNAVAILABLE");
+        }
 
-    // A previously applied operation may be
-    // retried after a later reset removed its row.
-    // Null is a valid successful response.
-    if (row === null) {
-      return null;
-    }
+        throw new Error("Unable to save your progress.");
+      }
 
-    if (row.problem_id !== data.problemId) {
-      throw new Error("Unexpected progress response.");
-    }
+      if (data.expectedCloud !== undefined) {
+        if (!row || typeof row.applied !== "boolean" || !("record" in row)) {
+          throw new Error("Unexpected guest import response.");
+        }
 
-    return toProgressRecord(row);
-  });
+        if (row.record !== null && row.record?.problem_id !== data.problemId) {
+          throw new Error("Unexpected progress response.");
+        }
+
+        return {
+          applied: row.applied,
+          record: row.record === null ? null : toProgressRecord(row.record),
+        };
+      }
+
+      // A previously applied operation may be
+      // retried after a later reset removed its row.
+      // Null is a valid successful response.
+      if (row === null) {
+        return null;
+      }
+
+      if (row.problem_id !== data.problemId) {
+        throw new Error("Unexpected progress response.");
+      }
+
+      return toProgressRecord(row);
+    },
+  );
 
 /**
  * Reset only the authenticated user's progress.

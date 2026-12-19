@@ -1,12 +1,4 @@
-import { parseWhiteboard } from "../whiteboard";
-import {
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import { useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { AuthContext } from "../auth/auth-context";
 
@@ -14,11 +6,8 @@ import {
   attachCloudProgress,
   ProgressAccessContext,
   STORAGE_KEY,
-  type ProgressEntry,
   type ProgressMap,
 } from "../progress-store";
-
-import type { ProgressPatch } from "./progress.types";
 
 import {
   createBrowserProgressRepository,
@@ -28,7 +17,11 @@ import {
 
 import { supabaseProgressTransport } from "./progress-transport";
 
-const GUEST_MIGRATED_KEY = "dsa-studio:guest-migrated-v1";
+import { GuestImportDialog } from "@/components/migration/GuestImportDialog";
+import { planGuestImport, parseGuestProgress } from "./guest-migration";
+import { progressEntriesEqual, type GuestConflictChoice } from "./guest-conflicts";
+
+const GUEST_SKIP_KEY = "dsa-studio:guest-import-skipped-v1";
 
 interface Binding {
   userId: string;
@@ -130,6 +123,208 @@ function SyncStatus({ repository, state }: SyncStatusProps) {
   );
 }
 
+function GuestImportPrompt({
+  userId,
+  repository,
+  state,
+}: {
+  userId: string;
+  repository: BrowserProgressRepository;
+  state: BrowserProgressSnapshot;
+}) {
+  const [guest, setGuest] = useState<ProgressMap>({});
+  const [selections, setSelections] = useState<
+    Record<
+      string,
+      {
+        choice: GuestConflictChoice;
+        account: ProgressMap[string];
+      }
+    >
+  >({});
+  const [dismissed, setDismissed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const skipped = localStorage.getItem(`${GUEST_SKIP_KEY}:${userId}`);
+
+      if (skipped === "true") {
+        setDismissed(true);
+        return;
+      }
+
+      setGuest(parseGuestProgress(localStorage.getItem(STORAGE_KEY)));
+    } catch {
+      setGuest({});
+    }
+  }, [userId]);
+
+  const pendingGuestImport = repository.hasPendingGuestImports();
+  const total = Object.keys(guest).length;
+  const choices: Record<string, GuestConflictChoice> = Object.create(null);
+
+  for (const [id, selection] of Object.entries(selections)) {
+    if (
+      Object.hasOwn(state.progress, id) &&
+      progressEntriesEqual(selection.account, state.progress[id])
+    ) {
+      choices[id] = selection.choice;
+    }
+  }
+
+  const { entries, excluded, existing, conflicts } = planGuestImport(
+    guest,
+    state.progress,
+    userId,
+    choices,
+  );
+
+  function changeChoice(problemId: string, choice: GuestConflictChoice) {
+    if (!Object.hasOwn(state.progress, problemId)) return;
+
+    setSelections((previous) => ({
+      ...previous,
+      [problemId]: {
+        choice,
+        account: { ...state.progress[problemId] },
+      },
+    }));
+  }
+
+  function skip() {
+    if (repository.hasPendingGuestImports()) return;
+
+    try {
+      localStorage.setItem(`${GUEST_SKIP_KEY}:${userId}`, "true");
+    } catch {
+      // Dismiss for the current session if storage is unavailable.
+    }
+
+    setDismissed(true);
+  }
+
+  async function importProgress() {
+    if (busy || state.offline) return;
+
+    setBusy(true);
+    setError(null);
+
+    try {
+      const refreshed = await repository.sync();
+
+      if (!refreshed) {
+        throw new Error(
+          repository.getSnapshot().error ?? "Unable to refresh account progress. Please retry.",
+        );
+      }
+
+      const latest = repository.getSnapshot();
+
+      if (!latest.ready || latest.offline || latest.pending > 0) {
+        throw new Error("Account progress is not ready. Please retry.");
+      }
+
+      const remaining = [];
+
+      for (const { problemId, patch } of entries) {
+        const before = Object.hasOwn(state.progress, problemId) ? state.progress[problemId] : null;
+        const after = Object.hasOwn(latest.progress, problemId) ? latest.progress[problemId] : null;
+
+        // A previously queued import may have succeeded during refresh.
+        // Do not enqueue it again if the intended values already exist.
+        if (after && progressEntriesEqual({ ...after, ...patch }, after)) {
+          continue;
+        }
+
+        if (
+          (before === null) !== (after === null) ||
+          (before && after && !progressEntriesEqual(before, after))
+        ) {
+          setSelections({});
+          throw new Error("Account progress changed. Review the updated records before importing.");
+        }
+        remaining.push({ problemId, patch });
+      }
+
+      const plan = remaining;
+
+      let rejected = false;
+
+      for (const { problemId, patch } of plan) {
+        const expectedCloud = Object.hasOwn(latest.progress, problemId)
+          ? { ...latest.progress[problemId] }
+          : null;
+
+        if (!repository.patch(problemId, patch, expectedCloud)) {
+          rejected = true;
+          break;
+        }
+      }
+
+      const synced = await repository.sync();
+      const finalState = repository.getSnapshot();
+
+      if (rejected || !synced || finalState.pending > 0 || finalState.error) {
+        throw new Error(
+          finalState.error ??
+            "Import could not be fully synchronized. Your guest data is retained. Please retry.",
+        );
+      }
+
+      for (const { problemId, patch } of entries) {
+        const confirmed = Object.hasOwn(finalState.progress, problemId)
+          ? finalState.progress[problemId]
+          : null;
+
+        if (!confirmed || !progressEntriesEqual({ ...confirmed, ...patch }, confirmed)) {
+          setSelections({});
+          throw new Error(
+            "Account progress changed during import. Review the updated records and retry.",
+          );
+        }
+      }
+
+      setDismissed(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to import guest progress.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (
+    dismissed ||
+    total === 0 ||
+    (!busy && !error && entries.length === 0 && excluded.length === 0 && conflicts.length === 0)
+  ) {
+    return null;
+  }
+
+  if (!busy && !error && (!state.ready || state.status !== "idle" || state.offline)) {
+    return null;
+  }
+
+  return (
+    <GuestImportDialog
+      total={total}
+      importable={entries.length}
+      excluded={excluded.length}
+      existing={existing}
+      conflicts={conflicts}
+      choices={choices}
+      onChoiceChange={pendingGuestImport ? undefined : changeChoice}
+      busy={busy}
+      pendingGuestImport={pendingGuestImport}
+      error={error}
+      onImport={() => void importProgress()}
+      onSkip={skip}
+      onPostpone={() => setDismissed(true)}
+    />
+  );
+}
+
 export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
   const auth = useContext(AuthContext);
 
@@ -140,7 +335,6 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
   const userId = auth.status === "authenticated" ? (auth.user?.id ?? null) : null;
 
   const [binding, setBinding] = useState<Binding | null>(null);
-  const migratedUsersRef = useRef(new Set<string>());
 
   useEffect(() => {
     if (!userId) {
@@ -178,77 +372,6 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
     getEmptySnapshot,
   );
 
-  useEffect(() => {
-    if (!binding || !state || !state.ready || state.status !== "idle") {
-      return;
-    }
-
-    // Only migrate when cloud has zero records (first sign-in scenario).
-    if (Object.keys(state.progress).length !== 0) {
-      return;
-    }
-
-    const { userId: uid, repository: repo } = binding;
-
-    // Skip if already migrated for this account.
-    // The flag stores a JSON array of userIds so multiple accounts on the
-    // same browser each get their own migration record.
-    let migratedIds: string[] = [];
-    try {
-      const raw = localStorage.getItem(GUEST_MIGRATED_KEY);
-      if (raw) migratedIds = JSON.parse(raw) as string[];
-      if (!Array.isArray(migratedIds)) migratedIds = [];
-    } catch {
-      migratedIds = [];
-    }
-    if (migratedUsersRef.current.has(uid) || migratedIds.includes(uid)) return;
-
-    // Persist the migration decision before importing guest progress so a
-    // storage failure cannot cause repeated re-imports across mounts or resets.
-    try {
-      localStorage.setItem(GUEST_MIGRATED_KEY, JSON.stringify([...migratedIds, uid]));
-    } catch {
-      // Storage may be full or restricted; skip automatic import when the
-      // migration decision cannot be persisted.
-      return;
-    }
-
-    // Mark migrated in memory to prevent double-run if the effect fires again
-    // before the state reflects the enqueued patches.
-    migratedUsersRef.current.add(uid);
-
-    let guestMap: ProgressMap;
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const parsed: unknown = JSON.parse(raw);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
-      guestMap = parsed as ProgressMap;
-    } catch {
-      return;
-    }
-
-    for (const [problemId, entry] of Object.entries(guestMap)) {
-      if (!entry || typeof entry !== "object") continue;
-      const e = entry as ProgressEntry;
-      const board = typeof e.whiteboard === "string" ? parseWhiteboard(e.whiteboard) : null;
-      const hasDrawing = Boolean(board?.length);
-      // Skip default/empty entries — nothing worth migrating.
-      if (!e.completed && !e.bookmarked && !e.needsRevision && !e.notes?.trim() && !hasDrawing) {
-        continue;
-      }
-      const patch: ProgressPatch = {};
-      if (e.completed !== undefined) patch.completed = e.completed;
-      if (e.bookmarked !== undefined) patch.bookmarked = e.bookmarked;
-      if (e.needsRevision !== undefined) patch.needsRevision = e.needsRevision;
-      if (e.notes !== undefined) patch.notes = e.notes;
-      if (hasDrawing) patch.whiteboard = e.whiteboard;
-      if (e.completedAt !== undefined) patch.completedAt = e.completedAt;
-      if (e.lastRevisedAt !== undefined) patch.lastRevisedAt = e.lastRevisedAt;
-      repo.patch(problemId, patch);
-    }
-  }, [state, binding]);
-
   const isGuest = !userId && auth.status !== "loading" && auth.status !== "authenticated";
 
   const ready = isGuest || Boolean(repository && state?.ready);
@@ -264,6 +387,10 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
       }}
     >
       {!isGuest && <SyncStatus key={owner} repository={repository} state={state} />}
+
+      {userId && repository && state && (
+        <GuestImportPrompt key={userId} userId={userId} repository={repository} state={state} />
+      )}
 
       {children}
     </ProgressAccessContext.Provider>

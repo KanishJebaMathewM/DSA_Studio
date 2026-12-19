@@ -1,3 +1,4 @@
+import type { ProgressEntry as ExpectedProgressEntry } from "../progress-store";
 import type { ProgressEntry, ProgressMap } from "../progress-store";
 import type { OfflineQueue, ProgressOperation } from "./offline-queue";
 import type { ProgressPatch, ProgressRecord } from "./progress.types";
@@ -7,7 +8,14 @@ export type ResetOperation = Extract<ProgressOperation, { kind: "reset" }>;
 
 export interface ProgressTransport {
   load(userId: string): Promise<ProgressRecord[]>;
-  save(operation: PatchOperation): Promise<ProgressRecord | null>;
+  save(operation: PatchOperation): Promise<
+    | ProgressRecord
+    | null
+    | {
+        applied: boolean;
+        record: ProgressRecord | null;
+      }
+  >;
   reset(operation: ResetOperation): Promise<void>;
 }
 
@@ -25,6 +33,7 @@ interface CloudRepositoryOptions {
   initialProgress?: ProgressMap;
   runExclusive?: (task: () => Promise<boolean>) => Promise<boolean>;
   onOperationConfirmed?: (confirmed: ProgressMap) => void;
+  onAccountLoaded?: () => void;
 }
 
 const EMPTY_ENTRY: Readonly<ProgressEntry> = {
@@ -64,6 +73,12 @@ export function applyOperations(
       result = emptyMap();
       continue;
     }
+    // Conditional imports remain pending until the server
+    // confirms that the reviewed account record still matches.
+    if (operation.expectedCloud !== undefined) {
+      continue;
+    }
+
     const id = operation.problemId;
     result[id] = { ...EMPTY_ENTRY, ...result[id], ...operation.patch };
   }
@@ -76,6 +91,7 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
   const listeners = new Set<() => void>();
   let confirmed = copyMap(options.initialProgress ?? emptyMap());
   let disposed = false;
+  let pendingGuestImports = false;
   let inFlight: Promise<boolean> | null = null;
 
   let snapshot: CloudSnapshot = {
@@ -103,6 +119,9 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
   function publish(status: CloudSnapshot["status"], error: string | null = null): void {
     if (disposed) return;
     const operations = readOperations();
+    pendingGuestImports = operations.some(
+      (operation) => operation.kind === "patch" && operation.expectedCloud !== undefined,
+    );
     snapshot = {
       progress: applyOperations(confirmed, operations),
       pending: operations.length,
@@ -132,10 +151,14 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
     }
   }
 
-  function patch(problemId: string, changes: ProgressPatch): boolean {
+  function patch(
+    problemId: string,
+    changes: ProgressPatch,
+    expectedCloud?: ExpectedProgressEntry | null,
+  ): boolean {
     if (disposed) return false;
     try {
-      queue.enqueuePatch(problemId, changes);
+      queue.enqueuePatch(problemId, changes, expectedCloud);
     } catch {
       reportError("Unable to queue your progress change.");
       return false;
@@ -156,36 +179,84 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
     return true;
   }
 
-  /** Process operations sequentially. Never acknowledge a failed request. */
+  /** Process pending operations, deferring unsupported guest imports. */
   async function performSync(): Promise<boolean> {
     if (disposed) return false;
     publish("syncing");
     let needsRefresh = true;
+    let importConflict = false;
+    const deferredImports = new Set<string>();
+
+    const nextOperation = () =>
+      readOperations().find((operation) => !deferredImports.has(operation.id));
 
     while (!disposed) {
-      const [operation] = readOperations();
+      const operation = nextOperation();
       if (!operation) {
         if (needsRefresh) {
           const records = await transport.load(userId);
           if (disposed) return false;
           confirmed = recordsToMap(records);
+          options.onAccountLoaded?.();
           needsRefresh = false;
           // New edits may have arrived while loading.
-          if (readOperations().length > 0) {
+          if (nextOperation()) {
             publish("syncing");
             continue;
           }
         }
+        if (readOperations().some((pending) => deferredImports.has(pending.id))) {
+          reportError(
+            "Guest import is temporarily unavailable during a database update. Your guest data and pending changes are retained. Please retry later.",
+          );
+          return false;
+        }
+
         publish("idle");
-        if (readOperations().length > 0) {
+        if (nextOperation()) {
           continue;
         }
+        if (importConflict) {
+          reportError("Account progress changed during import. Review the conflicts and retry.");
+          return false;
+        }
+
         return true;
       }
 
       if (operation.kind === "patch") {
-        const record = await transport.save(operation);
+        let response: Awaited<ReturnType<ProgressTransport["save"]>>;
+
+        try {
+          response = await transport.save(operation);
+        } catch (error) {
+          if (disposed) return false;
+
+          if (
+            operation.expectedCloud !== undefined &&
+            error instanceof Error &&
+            error.message === "GUEST_IMPORT_UNAVAILABLE"
+          ) {
+            deferredImports.add(operation.id);
+            continue;
+          }
+
+          throw error;
+        }
         if (disposed) return false;
+
+        const savedResponse = response;
+        const guarded = savedResponse !== null && "applied" in savedResponse;
+
+        if (operation.expectedCloud !== undefined && !guarded) {
+          throw new Error("Missing conditional import outcome.");
+        }
+
+        if (guarded && !savedResponse.applied) {
+          importConflict = true;
+        }
+
+        const record = guarded ? savedResponse.record : savedResponse;
         needsRefresh = true;
         confirmed = copyMap(confirmed);
         if (record === null) {
@@ -198,6 +269,17 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
           confirmed[record.problemId] = { ...record.entry };
         }
       } else {
+        // An explicit reset supersedes older imports that the
+        // server definitively rejected. Keep the local guest source.
+        for (const pending of readOperations()) {
+          if (pending.id === operation.id) break;
+
+          if (deferredImports.has(pending.id)) {
+            queue.acknowledge(pending.id);
+            deferredImports.delete(pending.id);
+          }
+        }
+
         await transport.reset(operation);
         if (disposed) return false;
         // A replayed reset may already have succeeded on an earlier request.
@@ -205,6 +287,7 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
         const records = await transport.load(userId);
         if (disposed) return false;
         confirmed = recordsToMap(records);
+        options.onAccountLoaded?.();
         needsRefresh = false;
       }
 
@@ -228,7 +311,11 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
       .catch((error: unknown) => {
         console.error("[Progress Sync] Synchronization failed:", error);
 
-        reportError("Unable to synchronize progress. Pending changes will be retained.");
+        reportError(
+          error instanceof Error && error.message === "GUEST_IMPORT_UNAVAILABLE"
+            ? "Guest import is temporarily unavailable during a database update. Your guest data and pending changes are retained. Please retry later."
+            : "Unable to synchronize progress. Pending changes will be retained.",
+        );
 
         return false;
       })
@@ -265,6 +352,7 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
   /** Discard private in-memory state while preserving durable operations. */
   function dispose(): void {
     disposed = true;
+    pendingGuestImports = false;
     listeners.clear();
     confirmed = emptyMap();
     snapshot = {
@@ -285,6 +373,7 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
     restoreConfirmedProgress,
     getSnapshot,
     getConfirmedProgress,
+    hasPendingGuestImports: () => pendingGuestImports,
     subscribe,
     dispose,
   };

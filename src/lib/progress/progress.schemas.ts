@@ -43,29 +43,39 @@ const whiteboardTextSchema = z
     }
   }, "Invalid whiteboard data.");
 
-const progressPatchFields = {
-  completed: z.boolean().optional(),
-  bookmarked: z.boolean().optional(),
-  needsRevision: z.boolean().optional(),
-  notes: notesSchema.optional(),
-  completedAt: timestampSchema.optional(),
-  lastRevisedAt: timestampSchema.optional(),
-};
-
-function hasPatchValues(patch: object): boolean {
-  return Object.values(patch).some((value) => value !== undefined);
-}
-
 export const progressSessionSchema = z.strictObject({
   expectedUserId: z.uuid(),
 });
 
 export const progressPatchSchema = z
   .strictObject({
-    ...progressPatchFields,
+    completed: z.boolean().optional(),
+
+    bookmarked: z.boolean().optional(),
+
+    needsRevision: z.boolean().optional(),
+
+    notes: notesSchema.optional(),
     whiteboard: whiteboardTextSchema.optional(),
+
+    completedAt: timestampSchema.optional(),
+
+    lastRevisedAt: timestampSchema.optional(),
   })
-  .refine(hasPatchValues, "At least one progress field is required.");
+  .refine(
+    (patch) => Object.values(patch).some((value) => value !== undefined),
+    "At least one progress field is required.",
+  );
+
+export const progressEntrySchema = z.strictObject({
+  completed: z.boolean(),
+  bookmarked: z.boolean(),
+  needsRevision: z.boolean(),
+  notes: notesSchema,
+  whiteboard: whiteboardTextSchema.default(""),
+  completedAt: timestampSchema,
+  lastRevisedAt: timestampSchema,
+});
 
 export const saveProgressSchema = z.strictObject({
   expectedUserId: z.uuid(),
@@ -73,6 +83,7 @@ export const saveProgressSchema = z.strictObject({
   problemId: problemIdSchema,
 
   patch: progressPatchSchema,
+  expectedCloud: progressEntrySchema.nullable().optional(),
 });
 
 export type ProgressSessionInput = z.infer<typeof progressSessionSchema>;
