@@ -485,6 +485,94 @@ describe("cloud progress repository", () => {
 });
 
 describe("conditional guest imports", () => {
+  it("syncs ordinary edits while retaining an unavailable guest import", async () => {
+    const { repository, queue, server, save } = setup();
+
+    await repository.sync();
+
+    let upgraded = false;
+    const ordinarySave = save.getMockImplementation()!;
+
+    save.mockImplementation(async (operation) => {
+      if (operation.expectedCloud === undefined) {
+        return ordinarySave(operation);
+      }
+
+      if (!upgraded) {
+        throw new Error("GUEST_IMPORT_UNAVAILABLE");
+      }
+
+      const imported = entry(operation.patch);
+      server.set(operation.problemId, imported);
+
+      return {
+        applied: true,
+        record: {
+          problemId: operation.problemId,
+          entry: imported,
+        },
+      };
+    });
+
+    repository.patch("binary-search", { completed: true }, null);
+    const original = queue.read()[0];
+
+    expect(await repository.sync()).toBe(false);
+
+    repository.patch("two-sum", { notes: "Account edit" });
+
+    expect(await repository.sync()).toBe(false);
+    expect(server.get("two-sum")?.notes).toBe("Account edit");
+    expect(queue.read()).toEqual([original]);
+    expect(server.has("binary-search")).toBe(false);
+    expect(repository.getSnapshot().error).toContain("Guest import is temporarily unavailable");
+
+    upgraded = true;
+
+    expect(await repository.sync()).toBe(true);
+    expect(queue.hasPending()).toBe(false);
+    expect(server.get("binary-search")?.completed).toBe(true);
+    expect(server.get("two-sum")?.notes).toBe("Account edit");
+
+    const retried = save.mock.calls
+      .map(([operation]) => operation)
+      .filter((operation) => operation.expectedCloud !== undefined);
+
+    expect(retried.every((operation) => operation.id === original.id)).toBe(true);
+  });
+
+  it("does not replay rejected imports after an explicit account reset", async () => {
+    const { repository, queue, server, save } = setup();
+
+    const ordinarySave = save.getMockImplementation()!;
+
+    save.mockImplementation(async (operation) => {
+      if (operation.expectedCloud !== undefined) {
+        throw new Error("GUEST_IMPORT_UNAVAILABLE");
+      }
+
+      return ordinarySave(operation);
+    });
+
+    await repository.sync();
+
+    repository.patch("binary-search", { completed: true }, null);
+
+    expect(await repository.sync()).toBe(false);
+
+    expect(repository.reset()).toBe(true);
+
+    repository.patch("two-sum", { notes: "After reset" });
+
+    expect(await repository.sync()).toBe(true);
+    expect(queue.hasPending()).toBe(false);
+    expect(server.has("binary-search")).toBe(false);
+    expect(server.get("two-sum")?.notes).toBe("After reset");
+
+    expect(await repository.sync()).toBe(true);
+    expect(server.has("binary-search")).toBe(false);
+  });
+
   it("retains guest imports when the hosted RPC is not upgraded", async () => {
     const { repository, queue, server, save } = setup();
 

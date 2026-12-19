@@ -470,6 +470,80 @@ describe("authenticated progress integration", () => {
 });
 
 describe("user-controlled guest progress import", () => {
+  it("never imports guest notes without consent when saving a decision fails across a reset", async () => {
+    const userId = "00000000-0000-4000-8000-000000000099";
+
+    server.set(userId, new Map());
+
+    const original = localStorage.getItem(GUEST_KEY);
+    const skipKey = `dsa-studio:guest-import-skipped-v1:${userId}`;
+    const originalSetItem = Storage.prototype.setItem;
+
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key === skipKey) {
+        throw new DOMException("Storage unavailable", "QuotaExceededError");
+      }
+
+      return originalSetItem.call(this, key, value);
+    });
+
+    try {
+      const view = render(<Tree id={userId} />);
+
+      fireEvent.click(await screen.findByRole("button", { name: /skip/i }));
+
+      expect(setItemSpy).toHaveBeenCalledWith(skipKey, "true");
+      expect(localStorage.getItem(skipKey)).toBeNull();
+      expect(screen.getByTestId("note").textContent).toBe("empty");
+      expect(transport.save).not.toHaveBeenCalled();
+
+      view.unmount();
+
+      await transport.reset({ expectedUserId: userId });
+
+      render(<Tree id={userId} />);
+
+      await screen.findByRole("button", {
+        name: /import progress/i,
+      });
+
+      expect(screen.getByTestId("note").textContent).toBe("empty");
+      expect(transport.save).not.toHaveBeenCalled();
+      expect(server.get(userId)?.size).toBe(0);
+      expect(localStorage.getItem(GUEST_KEY)).toBe(original);
+
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: /postpone|later|not now/i,
+        }),
+      );
+
+      await waitFor(() => {
+        expect(
+          (
+            screen.getByRole("button", {
+              name: "Edit note",
+            }) as HTMLButtonElement
+          ).disabled,
+        ).toBe(false);
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+
+      await waitFor(() => {
+        expect(server.get(userId)?.get("two-sum")?.notes).toBe("edited");
+      });
+
+      expect(localStorage.getItem(GUEST_KEY)).toBe(original);
+    } finally {
+      setItemSpy.mockRestore();
+    }
+  });
+
   function seedGuestProgress() {
     const raw = JSON.stringify({
       "two-sum": {

@@ -40,3 +40,11 @@ be verified, do not downgrade to an incompatible application build.
 Never delete pending operations, remove expectedCloud from queued
 operations, or convert guarded imports into unconditional patches.
 Preserve the original guest data throughout the rollback.
+
+During rollout, imports rejected by the older RPC remain
+queued with their original operation IDs while ordinary
+account edits continue synchronizing. Once database support
+is available, the pending imports can be retried.
+
+An explicit account reset supersedes previously rejected
+imports without deleting the original local guest data.

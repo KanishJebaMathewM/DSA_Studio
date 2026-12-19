@@ -173,15 +173,19 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
     return true;
   }
 
-  /** Process operations sequentially. Never acknowledge a failed request. */
+  /** Process pending operations, deferring unsupported guest imports. */
   async function performSync(): Promise<boolean> {
     if (disposed) return false;
     publish("syncing");
     let needsRefresh = true;
     let importConflict = false;
+    const deferredImports = new Set<string>();
+
+    const nextOperation = () =>
+      readOperations().find((operation) => !deferredImports.has(operation.id));
 
     while (!disposed) {
-      const [operation] = readOperations();
+      const operation = nextOperation();
       if (!operation) {
         if (needsRefresh) {
           const records = await transport.load(userId);
@@ -189,13 +193,20 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
           confirmed = recordsToMap(records);
           needsRefresh = false;
           // New edits may have arrived while loading.
-          if (readOperations().length > 0) {
+          if (nextOperation()) {
             publish("syncing");
             continue;
           }
         }
+        if (readOperations().some((pending) => deferredImports.has(pending.id))) {
+          reportError(
+            "Guest import is temporarily unavailable during a database update. Your guest data and pending changes are retained. Please retry later.",
+          );
+          return false;
+        }
+
         publish("idle");
-        if (readOperations().length > 0) {
+        if (nextOperation()) {
           continue;
         }
         if (importConflict) {
@@ -207,20 +218,38 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
       }
 
       if (operation.kind === "patch") {
-        const response = await transport.save(operation);
+        let response: Awaited<ReturnType<ProgressTransport["save"]>>;
+
+        try {
+          response = await transport.save(operation);
+        } catch (error) {
+          if (disposed) return false;
+
+          if (
+            operation.expectedCloud !== undefined &&
+            error instanceof Error &&
+            error.message === "GUEST_IMPORT_UNAVAILABLE"
+          ) {
+            deferredImports.add(operation.id);
+            continue;
+          }
+
+          throw error;
+        }
         if (disposed) return false;
 
-        const guarded = response !== null && "applied" in response;
+        const savedResponse = response;
+        const guarded = savedResponse !== null && "applied" in savedResponse;
 
         if (operation.expectedCloud !== undefined && !guarded) {
           throw new Error("Missing conditional import outcome.");
         }
 
-        if (guarded && !response.applied) {
+        if (guarded && !savedResponse.applied) {
           importConflict = true;
         }
 
-        const record = guarded ? response.record : response;
+        const record = guarded ? savedResponse.record : savedResponse;
         needsRefresh = true;
         confirmed = copyMap(confirmed);
         if (record === null) {
@@ -233,6 +262,17 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
           confirmed[record.problemId] = { ...record.entry };
         }
       } else {
+        // An explicit reset supersedes older imports that the
+        // server definitively rejected. Keep the local guest source.
+        for (const pending of readOperations()) {
+          if (pending.id === operation.id) break;
+
+          if (deferredImports.has(pending.id)) {
+            queue.acknowledge(pending.id);
+            deferredImports.delete(pending.id);
+          }
+        }
+
         await transport.reset(operation);
         if (disposed) return false;
         // A replayed reset may already have succeeded on an earlier request.
