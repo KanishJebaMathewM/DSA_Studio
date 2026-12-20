@@ -37,10 +37,14 @@ export function ExperienceSettings() {
     systemReducedMotion,
     effectiveReducedMotion,
     isAtDefaultHome,
+    sfxPreferences,
     setEnabled,
     setCharacterId,
     setMotionPreference,
     setMovementMode,
+    setSfxEnabled,
+    setSfxVolume,
+    playCompanionSound,
     requestResetPosition,
   } = useCompanionPreferences();
 
@@ -77,6 +81,7 @@ export function ExperienceSettings() {
   };
 
   const volumePercent = Math.round(soundscape.volume * 100);
+  const sfxVolumePercent = Math.round(sfxPreferences.volume * 100);
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 pb-10">
@@ -250,6 +255,89 @@ export function ExperienceSettings() {
               <Move aria-hidden="true" className="size-3 shrink-0" />
               Drag your companion anywhere on screen to move its home spot.
             </p>
+          </div>
+        </div>
+
+        {/* Companion Sound Effects (independent of background music) */}
+        <div className="space-y-3 border-t border-border/60 pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <h4 className="text-sm font-semibold text-foreground">Companion sound effects</h4>
+              <p className="text-xs text-muted-foreground">
+                Soft, character-specific chirps, purrs, and celebration chimes. Independent of
+                background music.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!preferences.enabled || !sfxPreferences.enabled || sfxVolumePercent === 0}
+                onClick={() => playCompanionSound("pet")}
+                className="h-8 gap-1.5 text-xs cursor-pointer"
+              >
+                <Volume2 aria-hidden="true" className="size-3.5" />
+                Test sound
+              </Button>
+              <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-muted/40 px-3 py-1.5">
+                <Label
+                  htmlFor="companion-sfx-toggle"
+                  className="cursor-pointer text-xs font-semibold text-foreground"
+                >
+                  {sfxPreferences.enabled ? "On" : "Off"}
+                </Label>
+                <Switch
+                  id="companion-sfx-toggle"
+                  checked={sfxPreferences.enabled}
+                  aria-label="Toggle companion sound effects"
+                  onCheckedChange={(checked) => {
+                    setSfxEnabled(checked);
+                    flashConfirmation(
+                      checked
+                        ? "Companion sound effects enabled."
+                        : "Companion sound effects muted.",
+                    );
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 max-w-md">
+              <Label
+                htmlFor="companion-sfx-volume-slider"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground"
+              >
+                {sfxVolumePercent === 0 || !sfxPreferences.enabled ? (
+                  <VolumeX aria-hidden="true" className="size-3.5 text-muted-foreground" />
+                ) : (
+                  <Volume2 aria-hidden="true" className="size-3.5 text-muted-foreground" />
+                )}
+                Effects volume
+              </Label>
+              <span
+                data-testid="sfx-volume-value"
+                className="text-xs font-semibold tabular-nums text-muted-foreground"
+              >
+                {sfxVolumePercent}%
+              </span>
+            </div>
+            <Slider
+              id="companion-sfx-volume-slider"
+              min={0}
+              max={100}
+              step={1}
+              value={[sfxVolumePercent]}
+              aria-label="Companion sound effects volume"
+              onValueChange={([next]) => {
+                if (typeof next === "number") {
+                  setSfxVolume(next / 100);
+                }
+              }}
+              className="max-w-md cursor-pointer"
+            />
           </div>
         </div>
       </section>

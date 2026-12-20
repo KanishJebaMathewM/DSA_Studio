@@ -1,5 +1,6 @@
 import type { CompanionCustomization } from "@/lib/pet/companion-customization";
 import type { PetAccessoryId, PetMood } from "@/lib/pet/pet-engine";
+import type { PetInteractionAction } from "@/lib/pet/pet-interactions";
 import type { PetFacing, PetLookDirection, PetMotionAction } from "@/lib/pet/pet-movement";
 
 export interface CompanionCharacterProps {
@@ -8,6 +9,7 @@ export interface CompanionCharacterProps {
   customization?: CompanionCustomization;
   hasSparkleBurst?: boolean;
   isReacting?: boolean;
+  interaction?: PetInteractionAction;
   isHovered?: boolean;
   isDragging?: boolean;
   reducedMotion?: boolean;

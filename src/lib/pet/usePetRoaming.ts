@@ -36,6 +36,7 @@ interface UsePetRoamingOptions {
   panelOpen: boolean;
   isHovered: boolean;
   isFocused: boolean;
+  interactionPaused?: boolean;
   moverRef: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -225,6 +226,7 @@ export function usePetRoaming({
   panelOpen,
   isHovered,
   isFocused,
+  interactionPaused = false,
   moverRef,
 }: UsePetRoamingOptions): PetRoamingState {
   const companionCtx = useCompanionContext();
@@ -536,7 +538,13 @@ export function usePetRoaming({
   const moodProfile = getMoodRoamingProfile(mood, companionId, animationPersonality);
   const paused =
     effectiveMode === "roaming" &&
-    (isDragging || panelOpen || isHovered || isFocused || !isTabActive || !moodProfile.canRoam);
+    (isDragging ||
+      panelOpen ||
+      isHovered ||
+      isFocused ||
+      interactionPaused ||
+      !isTabActive ||
+      !moodProfile.canRoam);
 
   // Sync anchorPoint when opening the panel so the panel opens right beside Byte's current spot.
   useEffect(() => {

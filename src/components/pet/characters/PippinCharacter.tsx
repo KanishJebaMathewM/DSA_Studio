@@ -33,6 +33,7 @@ export function PippinCharacter({
   customization,
   hasSparkleBurst = false,
   isReacting = false,
+  interaction = "none",
   isHovered = false,
   isDragging = false,
   reducedMotion = false,
@@ -121,6 +122,7 @@ export function PippinCharacter({
       data-quirk={quirk}
       data-blinking={isBlinking ? "true" : "false"}
       data-reacting={isReacting ? "true" : "false"}
+      data-interaction={interaction}
       data-hovered={isHovered ? "true" : "false"}
       data-dragging={isDragging ? "true" : "false"}
       data-paused={paused ? "true" : "false"}

@@ -68,6 +68,7 @@ function ActiveCompanion({
     panelOpen: open,
     isHovered: hovered,
     isFocused: focused,
+    interactionPaused: pet.interaction !== "none",
     moverRef,
   });
 
@@ -124,6 +125,8 @@ function ActiveCompanion({
       data-dragging={roaming.isDragging ? "true" : "false"}
       data-at-default-home={roaming.isAtDefaultHome ? "true" : "false"}
       data-motion-pref={reducedMotion ? "reduced" : "normal"}
+      data-interaction={pet.interaction}
+      data-treat-balance={pet.treatBalance}
     >
       {/* Screen-reader announcements strictly for meaningful solve/level events */}
       <span className="sr-only" aria-live="polite" role="status">
@@ -210,11 +213,21 @@ function ActiveCompanion({
           onPointerCancel={roaming.dragHandlers.onPointerCancel}
           onClick={() => {
             if (roaming.consumeSuppressedClick()) return;
-            if (!open) pet.dismissBubble();
+            if (!open) {
+              pet.dismissBubble();
+              if (pet.sessionSleepPhase === "sleeping") {
+                pet.wakeCompanion();
+              }
+            }
             setOpen((prev) => !prev);
           }}
           className="byte-trigger"
         >
+          {pet.interaction === "sleeping" && !open && (
+            <span aria-hidden="true" className="pet-sleep-zzz">
+              Zzz
+            </span>
+          )}
           <CompanionRenderer
             companionId={companion.id}
             customization={customization}
@@ -222,6 +235,7 @@ function ActiveCompanion({
             accessory={pet.visibleAccessory}
             hasSparkleBurst={pet.hasSparkleBurst}
             isReacting={pet.isReacting}
+            interaction={pet.interaction}
             isHovered={hovered}
             isDragging={roaming.isDragging}
             reducedMotion={reducedMotion}

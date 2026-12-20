@@ -1,8 +1,37 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { UNIQUE_PROBLEM_IDS } from "@/data/problems";
 import { useAuth } from "@/hooks/useAuth";
+import { getActivityStats } from "@/lib/profile-stats";
 import { useProgress, useProgressAccess } from "@/lib/progress-store";
 import type { BrowserProgressSnapshot } from "@/lib/progress/browser-repository";
+import { useCompanionContext } from "./companion-context";
+import {
+  canFeedTreat,
+  computeTreatBalance,
+  ENCOURAGE_DURATION_MS,
+  FEED_COOLDOWN_MS,
+  FEED_DURATION_MS,
+  findNewStreakMilestone,
+  getCompanionReactionProfile,
+  getCompanionTreatMeta,
+  getInteractionStorageKey,
+  MILESTONE_DURATION_MS,
+  parseInteractionState,
+  PET_COOLDOWN_MS,
+  PET_DURATION_MS,
+  pickInteractionDialogue,
+  recordCelebratedMilestone,
+  serializeInteractionState,
+  shouldCooldownBlock,
+  STUDY_NUDGE_INTERVAL_MS,
+  WAKE_DURATION_MS,
+  type CompanionTreatMeta,
+  type PetInteractionAction,
+  type PetInteractionStorageState,
+  type PetSoundCue,
+} from "./pet-interactions";
+import { DEFAULT_PET_SFX_PREFERENCES, petSoundEngine } from "./pet-sound";
+import { usePetSessionSleep, type SessionSleepPhase } from "./usePetSessionSleep";
 import {
   calculateLevelInfo,
   derivePetFromProgress,
@@ -26,7 +55,7 @@ import {
   pickCompanionDialogue,
   type CompanionId,
 } from "./companion-registry";
-import { usePetPracticing } from "./pet-context";
+import { usePetEventListener, usePetPracticing } from "./pet-context";
 import { syncPetState, updatePetCosmetic, type PetPersistenceMode } from "./pet.functions";
 
 const VALID_PROBLEM_IDS = new Set<string>(UNIQUE_PROBLEM_IDS);
@@ -37,6 +66,24 @@ const CLOCK_TICK_MS = 60_000;
 
 const subscribeNoop = () => () => {};
 const getNullSnapshot = () => null;
+
+function readInteractionState(owner: string): PetInteractionStorageState {
+  if (typeof window === "undefined") return { spentTreats: 0, celebratedStreaks: [] };
+  try {
+    return parseInteractionState(window.localStorage.getItem(getInteractionStorageKey(owner)));
+  } catch {
+    return { spentTreats: 0, celebratedStreaks: [] };
+  }
+}
+
+function writeInteractionState(owner: string, state: PetInteractionStorageState): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(getInteractionStorageKey(owner), serializeInteractionState(state));
+  } catch {
+    // Storage may be full or unavailable.
+  }
+}
 
 export interface PetViewModel {
   status: "loading" | "ready" | "error";
@@ -54,9 +101,19 @@ export interface PetViewModel {
   hasSparkleBurst: boolean;
   isCelebrating: boolean;
   isReacting: boolean;
+  interaction: PetInteractionAction;
+  sessionSleepPhase: SessionSleepPhase;
+  affectionNonce: number;
+  treatBalance: number;
+  totalEarnedTreats: number;
+  treatMeta: CompanionTreatMeta;
+  currentStreak: number;
   bubbleText: string | null;
   announcement: string;
   triggerReaction: () => void;
+  petCompanion: () => void;
+  feedTreat: () => boolean;
+  wakeCompanion: () => void;
   selectCosmetic: (option: PetEquippedOption) => Promise<void>;
   dismissBubble: () => void;
   retrySync: () => void;
@@ -76,12 +133,27 @@ export function usePet(
   companionId: CompanionId = DEFAULT_COMPANION_ID,
   customNameOverride?: string,
 ): PetViewModel {
+  const companionCtx = useCompanionContext();
   const companion = getCompanionDefinition(companionId);
+  const treatMeta = getCompanionTreatMeta(companion.id);
+  const reactionProfile = getCompanionReactionProfile(companion.id);
   const displayName = customNameOverride?.trim() || companion.name;
   const { user, status: authStatus } = useAuth();
   const { owner, ready: progressReady, repository } = useProgressAccess();
   const progress = useProgress();
   const isPracticing = usePetPracticing();
+  const currentStreak = useMemo(() => getActivityStats(progress).currentStreak, [progress]);
+
+  const playSound = useCallback(
+    (cue: PetSoundCue) => {
+      if (companionCtx) {
+        companionCtx.playCompanionSound(cue, companion.id);
+      } else {
+        petSoundEngine.play(companion.id, cue, DEFAULT_PET_SFX_PREFERENCES, true);
+      }
+    },
+    [companionCtx, companion.id],
+  );
 
   const isGuest = owner === "guest" && authStatus !== "loading" && authStatus !== "authenticated";
   const accountUserId =
@@ -99,6 +171,11 @@ export function usePet(
   const [isCelebrating, setIsCelebrating] = useState(false);
   const [wasReturning, setWasReturning] = useState(false);
   const [isReacting, setIsReacting] = useState(false);
+  const [transientInteraction, setTransientInteraction] = useState<PetInteractionAction>("none");
+  const [affectionNonce, setAffectionNonce] = useState(0);
+  const [interactionStorage, setInteractionStorage] = useState<PetInteractionStorageState>(() =>
+    readInteractionState(owner),
+  );
   const [bubbleText, setBubbleText] = useState<string | null>(null);
   const [dialogueOverride, setDialogueOverride] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -112,18 +189,31 @@ export function usePet(
   const lastSolvedBeforeCelebrateRef = useRef<string | null>(null);
   const lastSyncedSignatureRef = useRef<string | null>(null);
   const tapCountRef = useRef(0);
+  const petCountRef = useRef(0);
+  const eatCountRef = useRef(0);
+  const encourageCountRef = useRef(0);
+  const studyNudgeCountRef = useRef(0);
+  const lastPetAtRef = useRef(0);
+  const lastFeedAtRef = useRef(0);
   const celebrateTimerRef = useRef<number | undefined>(undefined);
   const reactTimerRef = useRef<number | undefined>(undefined);
+  const interactionTimerRef = useRef<number | undefined>(undefined);
   const bubbleTimerRef = useRef<number | undefined>(undefined);
   const lastBubbleAtRef = useRef(0);
+  const currentStreakRef = useRef(currentStreak);
+  const transientInteractionRef = useRef<PetInteractionAction>("none");
 
   activeOwnerRef.current = owner;
   accountStateRef.current = accountState;
+  currentStreakRef.current = currentStreak;
+  transientInteractionRef.current = transientInteraction;
 
-  // Periodic low-frequency clock check (1x/min) so inactivity moods transition naturally.
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
-    return () => window.clearInterval(id);
+  const scheduleInteraction = useCallback((action: PetInteractionAction, durationMs: number) => {
+    setTransientInteraction(action);
+    window.clearTimeout(interactionTimerRef.current);
+    interactionTimerRef.current = window.setTimeout(() => {
+      setTransientInteraction((prev) => (prev === action ? "none" : prev));
+    }, durationMs);
   }, []);
 
   const showBubble = useCallback((text: string, force = false) => {
@@ -137,24 +227,97 @@ export function usePet(
     }, BUBBLE_MS);
   }, []);
 
+  const { sessionSleepPhase, wake: wakeFromSleep } = usePetSessionSleep({
+    enabled: true,
+    onSleepEnter: () => {
+      if (transientInteractionRef.current !== "none") return;
+      playSound("sleep");
+    },
+    onWake: () => {
+      const wakeLine = pickInteractionDialogue(companion.id, "wake", tapCountRef.current++);
+      setDialogueOverride(wakeLine);
+      showBubble(wakeLine, true);
+      scheduleInteraction("waking", WAKE_DURATION_MS);
+      playSound("wake");
+    },
+  });
+
+  const wakeCompanion = useCallback(() => {
+    wakeFromSleep(true);
+  }, [wakeFromSleep]);
+
+  // Periodic low-frequency clock check (1x/min) so inactivity moods transition naturally.
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Cross-tab sync for treat spending and recognized streak milestones.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const key = getInteractionStorageKey(owner);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === key) {
+        setInteractionStorage(readInteractionState(owner));
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [owner]);
+
   const triggerCelebration = useCallback(
     (solvedCount: number, prevLastSolvedAt: string | null, xpGained: number, newLevel?: number) => {
+      wakeFromSleep(false);
       const prevMs = parseValidTimestampMs(prevLastSolvedAt);
       const returning = prevMs !== null && Math.max(0, Date.now() - prevMs) >= MISSING_MIN_MS;
+
+      // Record and celebrate streak milestones strictly once per owner.
+      const latestStored = readInteractionState(activeOwnerRef.current);
+      const streakMilestone = findNewStreakMilestone(
+        currentStreakRef.current,
+        latestStored.celebratedStreaks,
+      );
+      if (streakMilestone !== null) {
+        const updated: PetInteractionStorageState = {
+          ...latestStored,
+          celebratedStreaks: recordCelebratedMilestone(
+            latestStored.celebratedStreaks,
+            streakMilestone,
+          ),
+        };
+        writeInteractionState(activeOwnerRef.current, updated);
+        setInteractionStorage(updated);
+      }
+
       const category = returning ? "returning" : newLevel ? "milestone" : "solved";
-      const message = pickCompanionDialogue(companion.id, category, tapCountRef.current++);
+      const message =
+        !returning && streakMilestone !== null
+          ? pickInteractionDialogue(
+              companion.id,
+              "milestone",
+              tapCountRef.current++,
+              streakMilestone,
+            )
+          : pickCompanionDialogue(companion.id, category, tapCountRef.current++);
 
       setWasReturning(returning);
       setIsCelebrating(true);
       setDialogueOverride(message);
+      setAffectionNonce((n) => n + 1);
       showBubble(message, true);
+      scheduleInteraction(
+        streakMilestone !== null || newLevel ? "milestone" : "celebrating",
+        streakMilestone !== null || newLevel ? MILESTONE_DURATION_MS : CELEBRATION_MS,
+      );
+      playSound(streakMilestone !== null || newLevel ? "milestone" : "celebrate");
 
       const levelNote = newLevel ? ` ${displayName} reached Level ${newLevel}!` : "";
       const xpNote = xpGained > 0 ? ` +${xpGained} XP.` : "";
+      const streakNote = streakMilestone !== null ? ` ${streakMilestone}-day streak!` : "";
       setAnnouncement(
         solvedCount > 1
-          ? `Solved ${solvedCount} problems!${xpNote}${levelNote}`
-          : `Problem solved!${xpNote}${levelNote}`,
+          ? `Solved ${solvedCount} problems!${xpNote}${levelNote}${streakNote}`
+          : `Problem solved!${xpNote}${levelNote}${streakNote}`,
       );
 
       window.clearTimeout(celebrateTimerRef.current);
@@ -164,7 +327,7 @@ export function usePet(
         setDialogueOverride(null);
       }, CELEBRATION_MS);
     },
-    [companion.id, displayName, showBubble],
+    [companion.id, displayName, playSound, scheduleInteraction, showBubble, wakeFromSleep],
   );
 
   // Clean up timers on unmount.
@@ -172,6 +335,7 @@ export function usePet(
     return () => {
       window.clearTimeout(celebrateTimerRef.current);
       window.clearTimeout(reactTimerRef.current);
+      window.clearTimeout(interactionTimerRef.current);
       window.clearTimeout(bubbleTimerRef.current);
     };
   }, []);
@@ -184,14 +348,44 @@ export function usePet(
     lastSyncedSignatureRef.current = null;
     lastSolvedBeforeCelebrateRef.current = null;
     setAccountState((prev) => (prev?.owner === owner ? prev : null));
+    setInteractionStorage(readInteractionState(owner));
     setSyncError(null);
     setIsCelebrating(false);
     setWasReturning(false);
     setIsReacting(false);
+    setTransientInteraction("none");
     setBubbleText(null);
     setDialogueOverride(null);
     setAnnouncement("");
   }, [owner]);
+
+  // Subtle, infrequent encouragement during active study sessions.
+  useEffect(() => {
+    if (!isPracticing) return;
+    const id = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (transientInteractionRef.current !== "none" || sessionSleepPhase === "sleeping") return;
+      const line = pickInteractionDialogue(
+        companion.id,
+        "studyNudge",
+        studyNudgeCountRef.current++,
+      );
+      setDialogueOverride(line);
+      showBubble(line, false);
+    }, STUDY_NUDGE_INTERVAL_MS);
+    return () => window.clearInterval(id);
+  }, [companion.id, isPracticing, sessionSleepPhase, showBubble]);
+
+  // Supportive zero-shame encouragement when a learner skips or flags a problem in study mode.
+  usePetEventListener((event) => {
+    if (event !== "encourage") return;
+    wakeFromSleep(false);
+    const line = pickInteractionDialogue(companion.id, "encourage", encourageCountRef.current++);
+    setDialogueOverride(line);
+    showBubble(line, true);
+    scheduleInteraction("encouraging", ENCOURAGE_DURATION_MS);
+    playSound("encourage");
+  });
 
   // Clear transient playful overrides when switching companion character.
   useEffect(() => {
@@ -343,16 +537,113 @@ export function usePet(
   }, [isGuest, progressReady, guestCompletedKey, guestDerived, triggerCelebration]);
 
   const triggerReaction = useCallback(() => {
+    const now = Date.now();
+    if (shouldCooldownBlock(lastPetAtRef.current, now, PET_COOLDOWN_MS)) return;
+    lastPetAtRef.current = now;
+    wakeFromSleep(false);
+
     setIsReacting(true);
+    setAffectionNonce((n) => n + 1);
     const nextMessage = pickCompanionDialogue(companion.id, "playful", tapCountRef.current++);
     setDialogueOverride(nextMessage);
     showBubble(nextMessage, true);
+    scheduleInteraction("petting", PET_DURATION_MS);
+    playSound("pet");
 
     window.clearTimeout(reactTimerRef.current);
     reactTimerRef.current = window.setTimeout(() => {
       setIsReacting(false);
     }, 680);
-  }, [companion.id, showBubble]);
+  }, [companion.id, playSound, scheduleInteraction, showBubble, wakeFromSleep]);
+
+  const petCompanion = useCallback(() => {
+    const now = Date.now();
+    if (shouldCooldownBlock(lastPetAtRef.current, now, PET_COOLDOWN_MS)) return;
+    lastPetAtRef.current = now;
+    const wasSleeping = sessionSleepPhase === "sleeping";
+    wakeFromSleep(false);
+
+    setIsReacting(true);
+    setAffectionNonce((n) => n + 1);
+    const message = pickInteractionDialogue(
+      companion.id,
+      wasSleeping ? "wake" : "pet",
+      petCountRef.current++,
+    );
+    setDialogueOverride(message);
+    showBubble(message, true);
+    scheduleInteraction(
+      wasSleeping ? "waking" : "petting",
+      wasSleeping ? WAKE_DURATION_MS : PET_DURATION_MS,
+    );
+    playSound(wasSleeping ? "wake" : "pet");
+
+    window.clearTimeout(reactTimerRef.current);
+    reactTimerRef.current = window.setTimeout(() => {
+      setIsReacting(false);
+    }, 680);
+  }, [companion.id, playSound, scheduleInteraction, sessionSleepPhase, showBubble, wakeFromSleep]);
+
+  const totalEarnedTreats = isGuest
+    ? (guestDerived?.awardedCount ?? 0)
+    : accountState?.owner === owner
+      ? accountState.awardedCount
+      : 0;
+  const treatBalance = computeTreatBalance(totalEarnedTreats, interactionStorage.spentTreats);
+
+  const feedTreat = useCallback((): boolean => {
+    const now = Date.now();
+    if (shouldCooldownBlock(lastFeedAtRef.current, now, FEED_COOLDOWN_MS)) return false;
+
+    const latest = readInteractionState(activeOwnerRef.current);
+    const earnedNow = isGuest
+      ? (guestDerived?.awardedCount ?? 0)
+      : accountStateRef.current?.owner === activeOwnerRef.current
+        ? accountStateRef.current.awardedCount
+        : 0;
+
+    if (!canFeedTreat(earnedNow, latest.spentTreats)) {
+      setDialogueOverride(reactionProfile.emptyTreatLine);
+      showBubble(reactionProfile.emptyTreatLine, true);
+      return false;
+    }
+
+    lastFeedAtRef.current = now;
+    wakeFromSleep(false);
+
+    const updated: PetInteractionStorageState = {
+      ...latest,
+      spentTreats: latest.spentTreats + 1,
+    };
+    writeInteractionState(activeOwnerRef.current, updated);
+    setInteractionStorage(updated);
+
+    const eatMessage = pickInteractionDialogue(companion.id, "eat", eatCountRef.current++);
+    setDialogueOverride(eatMessage);
+    setAffectionNonce((n) => n + 1);
+    setIsReacting(true);
+    showBubble(eatMessage, true);
+    scheduleInteraction("eating", FEED_DURATION_MS);
+    playSound("eat");
+    setAnnouncement(`${displayName} enjoyed a ${treatMeta.name}!`);
+
+    window.clearTimeout(reactTimerRef.current);
+    reactTimerRef.current = window.setTimeout(() => {
+      setIsReacting(false);
+    }, 680);
+    return true;
+  }, [
+    companion.id,
+    displayName,
+    guestDerived?.awardedCount,
+    isGuest,
+    playSound,
+    reactionProfile.emptyTreatLine,
+    scheduleInteraction,
+    showBubble,
+    treatMeta.name,
+    wakeFromSleep,
+  ]);
 
   const dismissBubble = useCallback(() => {
     window.clearTimeout(bubbleTimerRef.current);
@@ -396,6 +687,13 @@ export function usePet(
     [accountUserId, owner, accountState, displayName],
   );
 
+  const effectiveInteraction: PetInteractionAction =
+    transientInteraction !== "none"
+      ? transientInteraction
+      : sessionSleepPhase === "sleeping"
+        ? "sleeping"
+        : "none";
+
   // Derive current view model cleanly without ever mixing guest/account or showing bogus 0 XP while loading.
   if (isGuest) {
     const derived = guestDerived ?? derivePetFromProgress({}, VALID_PROBLEM_IDS);
@@ -406,11 +704,10 @@ export function usePet(
       isPracticing,
     });
     const inactiveDays = getInactiveDays(derived.lastSolvedAt, nowMs);
-    const defaultDialogue = pickCompanionDialogue(
-      companion.id,
-      moodToDialogueCategory(mood, wasReturning),
-      0,
-    );
+    const defaultDialogue =
+      sessionSleepPhase === "sleeping" && transientInteraction === "none"
+        ? pickInteractionDialogue(companion.id, "sleep", 0)
+        : pickCompanionDialogue(companion.id, moodToDialogueCategory(mood, wasReturning), 0);
 
     return {
       status: progressReady ? "ready" : "loading",
@@ -428,9 +725,19 @@ export function usePet(
       hasSparkleBurst: derived.unlockedCosmetics.includes("sparkle-burst"),
       isCelebrating,
       isReacting,
+      interaction: effectiveInteraction,
+      sessionSleepPhase,
+      affectionNonce,
+      treatBalance,
+      totalEarnedTreats,
+      treatMeta,
+      currentStreak,
       bubbleText,
       announcement,
       triggerReaction,
+      petCompanion,
+      feedTreat,
+      wakeCompanion,
       selectCosmetic,
       dismissBubble,
       retrySync,
@@ -464,9 +771,19 @@ export function usePet(
       hasSparkleBurst: false,
       isCelebrating: false,
       isReacting: false,
+      interaction: "none",
+      sessionSleepPhase,
+      affectionNonce: 0,
+      treatBalance: 0,
+      totalEarnedTreats: 0,
+      treatMeta,
+      currentStreak,
       bubbleText: null,
       announcement: "",
       triggerReaction,
+      petCompanion,
+      feedTreat,
+      wakeCompanion,
       selectCosmetic,
       dismissBubble,
       retrySync,
@@ -484,11 +801,10 @@ export function usePet(
     isPracticing,
   });
   const inactiveDays = getInactiveDays(currentAccount.lastSolvedAt, nowMs);
-  const defaultDialogue = pickCompanionDialogue(
-    companion.id,
-    moodToDialogueCategory(mood, wasReturning),
-    0,
-  );
+  const defaultDialogue =
+    sessionSleepPhase === "sleeping" && transientInteraction === "none"
+      ? pickInteractionDialogue(companion.id, "sleep", 0)
+      : pickCompanionDialogue(companion.id, moodToDialogueCategory(mood, wasReturning), 0);
 
   return {
     status: "ready",
@@ -506,9 +822,19 @@ export function usePet(
     hasSparkleBurst: unlocked.includes("sparkle-burst"),
     isCelebrating,
     isReacting,
+    interaction: effectiveInteraction,
+    sessionSleepPhase,
+    affectionNonce,
+    treatBalance,
+    totalEarnedTreats,
+    treatMeta,
+    currentStreak,
     bubbleText,
     announcement,
     triggerReaction,
+    petCompanion,
+    feedTreat,
+    wakeCompanion,
     selectCosmetic,
     dismissBubble,
     retrySync,

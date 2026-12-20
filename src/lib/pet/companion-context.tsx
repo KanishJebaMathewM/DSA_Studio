@@ -33,6 +33,16 @@ import {
   type PetMovementMode,
 } from "./pet-movement";
 import {
+  clampPetSfxVolume,
+  DEFAULT_PET_SFX_PREFERENCES,
+  getPetSfxStorageKey,
+  parsePetSfxPreferences,
+  petSoundEngine,
+  serializePetSfxPreferences,
+  type PetSfxPreferences,
+} from "./pet-sound";
+import type { PetSoundCue } from "./pet-interactions";
+import {
   getCustomizationsStorageKey,
   getDefaultCustomization,
   parseCustomizationsMap,
@@ -59,10 +69,14 @@ export interface CompanionContextValue {
   effectiveReducedMotion: boolean;
   isAtDefaultHome: boolean;
   resetPositionNonce: number;
+  sfxPreferences: PetSfxPreferences;
   setEnabled: (enabled: boolean) => void;
   setCharacterId: (id: CompanionId) => void;
   setMotionPreference: (preference: MotionPreference) => void;
   setMovementMode: (mode: PetMovementMode) => void;
+  setSfxEnabled: (enabled: boolean) => void;
+  setSfxVolume: (volume: number) => void;
+  playCompanionSound: (cue: PetSoundCue, overrideCompanionId?: CompanionId) => boolean;
   requestResetPosition: () => void;
   notifyPositionDefaultChange: (isDefault: boolean) => void;
 }
@@ -150,6 +164,24 @@ function writeStoredCustomizations(owner: string, map: CompanionCustomizationMap
   }
 }
 
+function readStoredSfxPrefs(owner: string): PetSfxPreferences {
+  if (typeof window === "undefined") return { ...DEFAULT_PET_SFX_PREFERENCES };
+  try {
+    return parsePetSfxPreferences(window.localStorage.getItem(getPetSfxStorageKey(owner)));
+  } catch {
+    return { ...DEFAULT_PET_SFX_PREFERENCES };
+  }
+}
+
+function writeStoredSfxPrefs(owner: string, prefs: PetSfxPreferences): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(getPetSfxStorageKey(owner), serializePetSfxPreferences(prefs));
+  } catch {
+    // Storage may be unavailable or full.
+  }
+}
+
 export function CompanionProvider({ children }: { children: ReactNode }) {
   const { owner } = useProgressAccess();
   const [preferences, setPreferences] = useState<CompanionPreferences>(() =>
@@ -164,6 +196,9 @@ export function CompanionProvider({ children }: { children: ReactNode }) {
   const [systemReducedMotion, setSystemReducedMotion] = useState(false);
   const [isAtDefaultHome, setIsAtDefaultHome] = useState(() => readIsDefaultPosition(owner));
   const [resetPositionNonce, setResetPositionNonce] = useState(0);
+  const [sfxPreferences, setSfxPreferences] = useState<PetSfxPreferences>(() =>
+    readStoredSfxPrefs(owner),
+  );
 
   // Sync preferences when account/guest owner changes.
   useEffect(() => {
@@ -171,6 +206,7 @@ export function CompanionProvider({ children }: { children: ReactNode }) {
     setCustomizations(readStoredCustomizations(owner));
     setMovementModeState(readStoredMovementMode(owner));
     setIsAtDefaultHome(readIsDefaultPosition(owner));
+    setSfxPreferences(readStoredSfxPrefs(owner));
   }, [owner]);
 
   // Listen to OS prefers-reduced-motion preference dynamically.
@@ -190,6 +226,7 @@ export function CompanionProvider({ children }: { children: ReactNode }) {
     const customKey = getCustomizationsStorageKey(owner);
     const modeKey = getMovementStorageKey(owner);
     const posKey = getPositionStorageKey(owner);
+    const sfxKey = getPetSfxStorageKey(owner);
 
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === prefsKey) {
@@ -203,6 +240,9 @@ export function CompanionProvider({ children }: { children: ReactNode }) {
       }
       if (event.key === null || event.key === posKey) {
         setIsAtDefaultHome(readIsDefaultPosition(owner));
+      }
+      if (event.key === null || event.key === sfxKey) {
+        setSfxPreferences(readStoredSfxPrefs(owner));
       }
     };
 
@@ -250,6 +290,42 @@ export function CompanionProvider({ children }: { children: ReactNode }) {
       writeStoredMovementMode(owner, mode);
     },
     [owner],
+  );
+
+  const setSfxEnabled = useCallback(
+    (enabled: boolean) => {
+      setSfxPreferences((prev) => {
+        if (prev.enabled === enabled) return prev;
+        const next = { ...prev, enabled };
+        writeStoredSfxPrefs(owner, next);
+        return next;
+      });
+    },
+    [owner],
+  );
+
+  const setSfxVolume = useCallback(
+    (volume: number) => {
+      const clamped = clampPetSfxVolume(volume);
+      setSfxPreferences((prev) => {
+        if (prev.volume === clamped) return prev;
+        const next = { ...prev, volume: clamped };
+        writeStoredSfxPrefs(owner, next);
+        return next;
+      });
+    },
+    [owner],
+  );
+
+  const playCompanionSound = useCallback(
+    (cue: PetSoundCue, overrideCompanionId?: CompanionId) =>
+      petSoundEngine.play(
+        overrideCompanionId ?? preferences.characterId,
+        cue,
+        sfxPreferences,
+        preferences.enabled,
+      ),
+    [preferences.characterId, preferences.enabled, sfxPreferences],
   );
 
   const requestResetPosition = useCallback(() => {
@@ -328,10 +404,14 @@ export function CompanionProvider({ children }: { children: ReactNode }) {
       effectiveReducedMotion,
       isAtDefaultHome,
       resetPositionNonce,
+      sfxPreferences,
       setEnabled,
       setCharacterId,
       setMotionPreference,
       setMovementMode,
+      setSfxEnabled,
+      setSfxVolume,
+      playCompanionSound,
       requestResetPosition,
       notifyPositionDefaultChange,
     }),
@@ -351,10 +431,14 @@ export function CompanionProvider({ children }: { children: ReactNode }) {
       effectiveReducedMotion,
       isAtDefaultHome,
       resetPositionNonce,
+      sfxPreferences,
       setEnabled,
       setCharacterId,
       setMotionPreference,
       setMovementMode,
+      setSfxEnabled,
+      setSfxVolume,
+      playCompanionSound,
       requestResetPosition,
       notifyPositionDefaultChange,
     ],
@@ -379,10 +463,14 @@ const FALLBACK_COMPANION_CONTEXT: CompanionContextValue = {
   effectiveReducedMotion: false,
   isAtDefaultHome: true,
   resetPositionNonce: 0,
+  sfxPreferences: DEFAULT_PET_SFX_PREFERENCES,
   setEnabled: () => {},
   setCharacterId: () => {},
   setMotionPreference: () => {},
   setMovementMode: () => {},
+  setSfxEnabled: () => {},
+  setSfxVolume: () => {},
+  playCompanionSound: () => false,
   requestResetPosition: () => {},
   notifyPositionDefaultChange: () => {},
 };

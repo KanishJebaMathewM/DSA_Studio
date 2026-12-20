@@ -1,6 +1,16 @@
 import { useEffect, useRef } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Footprints, Move, Palette, Pin, RotateCcw, Settings2, X } from "lucide-react";
+import {
+  Cookie,
+  Footprints,
+  Heart,
+  Move,
+  Palette,
+  Pin,
+  RotateCcw,
+  Settings2,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { CompanionCustomization } from "@/lib/pet/companion-customization";
 import {
@@ -68,7 +78,22 @@ export default function PetPanel({
               {companion.species}
             </span>
           </div>
-          <PetMood mood={pet.mood} inactiveDays={pet.inactiveDays} />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <PetMood mood={pet.mood} inactiveDays={pet.inactiveDays} />
+            {pet.interaction === "sleeping" && (
+              <span className="inline-flex items-center rounded-full border border-slate-300/70 bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:border-slate-500/40 dark:bg-slate-800/80 dark:text-slate-200">
+                Napping · Zzz
+              </span>
+            )}
+            {pet.currentStreak >= 3 && (
+              <span
+                data-testid="pet-streak-badge"
+                className="inline-flex items-center rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-amber-900 dark:border-amber-400/35 dark:bg-amber-950/60 dark:text-amber-200"
+              >
+                {pet.currentStreak}d streak
+              </span>
+            )}
+          </div>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <Button
@@ -116,34 +141,122 @@ export default function PetPanel({
       </div>
 
       {/* Dreamy character-first showcase */}
-      <div className="mt-1 flex flex-col items-center gap-1.5">
-        <button
-          type="button"
-          onClick={pet.triggerReaction}
-          aria-label={`Tap ${effectiveName} to say hi`}
-          className="byte-stage"
-          style={
-            {
-              "--companion-stage-light": companion.palette.stageLight,
-              "--companion-stage-dark": companion.palette.stageDark,
-            } as React.CSSProperties
-          }
-        >
-          <CompanionRenderer
-            companionId={companion.id}
-            customization={customization}
-            mood={pet.mood}
-            accessory={pet.visibleAccessory}
-            hasSparkleBurst={pet.hasSparkleBurst}
-            isReacting={pet.isReacting}
-            reducedMotion={reducedMotion}
-            size={156}
-            className="size-[144px] sm:size-[156px]"
-          />
-        </button>
+      <div className="mt-1 flex flex-col items-center gap-2">
+        <div className="relative">
+          <button
+            type="button"
+            onClick={pet.triggerReaction}
+            aria-label={`Tap ${effectiveName} to say hi`}
+            className="byte-stage"
+            style={
+              {
+                "--companion-stage-light": companion.palette.stageLight,
+                "--companion-stage-dark": companion.palette.stageDark,
+              } as React.CSSProperties
+            }
+          >
+            <CompanionRenderer
+              companionId={companion.id}
+              customization={customization}
+              mood={pet.mood}
+              accessory={pet.visibleAccessory}
+              hasSparkleBurst={pet.hasSparkleBurst}
+              isReacting={pet.isReacting}
+              interaction={pet.interaction}
+              reducedMotion={reducedMotion}
+              size={156}
+              className="size-[144px] sm:size-[156px]"
+            />
+          </button>
+
+          {pet.affectionNonce > 0 &&
+            (pet.interaction === "petting" ||
+              pet.interaction === "celebrating" ||
+              pet.interaction === "milestone" ||
+              pet.interaction === "eating") && (
+              <div
+                key={`fx-${pet.affectionNonce}`}
+                aria-hidden="true"
+                className={cn(
+                  "pet-affection-burst pointer-events-none absolute inset-0",
+                  pet.interaction === "milestone" && "pet-affection-burst-milestone",
+                )}
+              >
+                <span className="pet-fx-particle pet-fx-p1">
+                  {pet.interaction === "milestone" ? "★" : "♥"}
+                </span>
+                <span className="pet-fx-particle pet-fx-p2">✦</span>
+                <span className="pet-fx-particle pet-fx-p3">
+                  {pet.interaction === "eating" ? pet.treatMeta.symbol : "♥"}
+                </span>
+                {pet.interaction === "milestone" && (
+                  <span className="pet-fx-particle pet-fx-p4">✨</span>
+                )}
+              </div>
+            )}
+
+          {pet.interaction === "eating" && (
+            <span
+              key={`treat-${pet.affectionNonce}`}
+              aria-hidden="true"
+              className="pet-treat-flight"
+              style={{ "--treat-color": pet.treatMeta.accentHex } as React.CSSProperties}
+            >
+              {pet.treatMeta.symbol}
+            </span>
+          )}
+        </div>
 
         <div key={pet.dialogue} className="byte-bubble-enter w-full">
           <PetDialogue message={pet.dialogue} />
+        </div>
+
+        {/* Interactive Pet & Feed actions */}
+        <div
+          role="group"
+          aria-label={`Interact with ${effectiveName}`}
+          className="grid w-full grid-cols-2 gap-1.5"
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={pet.petCompanion}
+            aria-label={
+              pet.interaction === "sleeping"
+                ? `Wake and pet ${effectiveName}`
+                : `Pet ${effectiveName}`
+            }
+            className="h-8 gap-1.5 rounded-xl text-xs font-medium cursor-pointer"
+          >
+            <Heart aria-hidden="true" className="size-3.5 text-rose-500" />
+            <span>{pet.interaction === "sleeping" ? "Wake & Pet" : "Pet"}</span>
+          </Button>
+          <Button
+            type="button"
+            variant={pet.treatBalance > 0 ? "outline" : "ghost"}
+            size="sm"
+            onClick={() => void pet.feedTreat()}
+            aria-label={`Feed ${effectiveName} ${pet.treatMeta.name} (${pet.treatBalance} available)`}
+            title={
+              pet.treatBalance > 0
+                ? `Feed a ${pet.treatMeta.name}`
+                : "Solve a problem to earn +1 treat"
+            }
+            className={cn(
+              "h-8 gap-1.5 rounded-xl text-xs font-medium cursor-pointer",
+              pet.treatBalance === 0 && "border border-dashed border-border text-muted-foreground",
+            )}
+          >
+            <Cookie aria-hidden="true" className="size-3.5 text-amber-500" />
+            <span className="truncate">Feed</span>
+            <span
+              data-testid="pet-treat-balance"
+              className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums leading-none text-foreground"
+            >
+              ×{pet.treatBalance}
+            </span>
+          </Button>
         </div>
       </div>
 

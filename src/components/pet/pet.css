@@ -2224,9 +2224,310 @@
   }
 }
 
+/* ==========================================================================
+   Interactive Behaviours (Petting, Eating, Sleeping, Waking, Milestones)
+   ========================================================================== */
+
+.byte-svg[data-interaction="petting"] .byte-layer-root {
+  animation: pet-cuddle-joy 0.65s cubic-bezier(0.22, 1, 0.36, 1) 2;
+}
+
+.byte-svg[data-animation-style="cat"][data-interaction="petting"] .byte-layer-root {
+  animation: pet-purr-nuzzle 0.72s ease-in-out 2;
+}
+
+.byte-svg[data-animation-style="robot"][data-interaction="petting"] .byte-layer-root {
+  animation: pet-bot-chirp 0.52s cubic-bezier(0.22, 1, 0.36, 1) 2;
+}
+
+.byte-svg[data-animation-style="duck"][data-interaction="petting"] .byte-layer-wing-left,
+.byte-svg[data-animation-style="penguin"][data-interaction="petting"] .byte-layer-wing-left {
+  transform: rotate(-28deg);
+}
+
+.byte-svg[data-animation-style="duck"][data-interaction="petting"] .byte-layer-wing-right,
+.byte-svg[data-animation-style="penguin"][data-interaction="petting"] .byte-layer-wing-right {
+  transform: rotate(28deg);
+}
+
+.byte-svg[data-animation-style="dragon"][data-interaction="petting"] .dragon-wing-near,
+.byte-svg[data-animation-style="dragon"][data-interaction="petting"] .dragon-wing-far {
+  animation: pet-dragon-perk 0.7s ease-in-out 2;
+}
+
+.byte-svg[data-animation-style="wolf"][data-interaction="petting"] .wolf-tail,
+.byte-svg[data-animation-style="cat"][data-interaction="petting"] .pet-layer-tail,
+.byte-svg[data-animation-style="fox"][data-interaction="petting"] .pet-layer-tail {
+  animation: pet-happy-wag 0.36s ease-in-out 4 alternate;
+}
+
+.byte-svg[data-interaction="eating"] .byte-layer-root {
+  animation: pet-munch-bob 0.36s ease-in-out 4;
+}
+
+.byte-svg[data-interaction="sleeping"] .byte-layer-root {
+  animation: pet-nap-breathe 4.4s ease-in-out infinite;
+  transform: translateY(3px) scaleY(0.95) scaleX(1.03);
+}
+
+.byte-svg[data-interaction="sleeping"] .byte-layer-eyelid-top {
+  transform: translateY(-2px);
+}
+
+.byte-svg[data-interaction="waking"] .byte-layer-root {
+  animation: pet-wake-stretch 0.95s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.byte-svg[data-interaction="celebrating"] .byte-layer-root {
+  animation: pet-cuddle-joy 0.6s cubic-bezier(0.22, 1, 0.36, 1) 3;
+}
+
+.byte-svg[data-interaction="milestone"] .byte-layer-root {
+  animation: pet-milestone-cheer 0.62s cubic-bezier(0.22, 1, 0.36, 1) 4;
+}
+
+.byte-svg[data-interaction="encouraging"] .byte-layer-head {
+  transform: rotate(5deg) translateY(-1px);
+}
+
+@keyframes pet-cuddle-joy {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(-5px) scale(1.04, 0.97);
+  }
+  65% {
+    transform: translateY(-1px) scale(0.98, 1.03);
+  }
+}
+
+@keyframes pet-purr-nuzzle {
+  0%,
+  100% {
+    transform: rotate(0deg) translateY(0);
+  }
+  25% {
+    transform: rotate(-4deg) translateY(-2px);
+  }
+  75% {
+    transform: rotate(4deg) translateY(-2px);
+  }
+}
+
+@keyframes pet-bot-chirp {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  40% {
+    transform: translateY(-6px) rotate(-3deg);
+  }
+  70% {
+    transform: translateY(-2px) rotate(3deg);
+  }
+}
+
+@keyframes pet-happy-wag {
+  from {
+    transform: rotate(-9deg);
+  }
+  to {
+    transform: rotate(11deg);
+  }
+}
+
+@keyframes pet-dragon-perk {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-7deg);
+  }
+}
+
+@keyframes pet-munch-bob {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(2px) scale(1.04, 0.96);
+  }
+}
+
+@keyframes pet-nap-breathe {
+  0%,
+  100% {
+    transform: translateY(3px) scale(1.03, 0.95);
+  }
+  50% {
+    transform: translateY(4px) scale(1.05, 0.93);
+  }
+}
+
+@keyframes pet-wake-stretch {
+  0% {
+    transform: translateY(4px) scale(1.04, 0.93);
+  }
+  45% {
+    transform: translateY(-6px) scale(0.96, 1.07);
+  }
+  75% {
+    transform: translateY(-2px) scale(1.02, 0.99);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes pet-milestone-cheer {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  30% {
+    transform: translateY(-9px) rotate(-4deg);
+  }
+  65% {
+    transform: translateY(-4px) rotate(4deg);
+  }
+}
+
+/* Floating sleep badge on collapsed widget */
+.pet-sleep-zzz {
+  position: absolute;
+  top: -6px;
+  right: -2px;
+  z-index: 25;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--card) 92%, transparent);
+  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted-foreground);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+  animation: pet-zzz-float 2.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes pet-zzz-float {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+/* Floating affection particles on PetPanel stage */
+.pet-fx-particle {
+  position: absolute;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+  color: #f472b6;
+  animation: pet-particle-rise 1.2s ease-out forwards;
+}
+
+.pet-fx-p1 {
+  left: 18%;
+  top: 38%;
+  color: #fb7185;
+}
+
+.pet-fx-p2 {
+  right: 16%;
+  top: 32%;
+  color: #f59e0b;
+  animation-delay: 90ms;
+}
+
+.pet-fx-p3 {
+  left: 48%;
+  top: 20%;
+  color: #38bdf8;
+  animation-delay: 160ms;
+}
+
+.pet-fx-p4 {
+  right: 26%;
+  top: 16%;
+  color: #eab308;
+  animation-delay: 220ms;
+}
+
+.pet-affection-burst-milestone .pet-fx-particle {
+  font-size: 18px;
+}
+
+@keyframes pet-particle-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.7);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-28px) scale(1.18);
+  }
+}
+
+/* Treat flying gently toward the companion during feeding */
+.pet-treat-flight {
+  position: absolute;
+  left: 50%;
+  bottom: 12%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--treat-color, #e7a85a);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.2);
+  pointer-events: none;
+  animation: pet-treat-arc 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes pet-treat-arc {
+  0% {
+    opacity: 0;
+    transform: translate(-56px, 24px) scale(0.85);
+  }
+  30% {
+    opacity: 1;
+    transform: translate(-22px, -30px) scale(1.1);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-6px, -42px) scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-4px, -40px) scale(0.2);
+  }
+}
+
 /* App-level Reduced Animations preference mirrors OS prefers-reduced-motion */
 .byte-svg[data-motion-pref="reduced"] *,
-.byte-svg[data-motion-pref="reduced"] .byte-layer-root {
+.byte-svg[data-motion-pref="reduced"] .byte-layer-root,
+[data-motion-pref="reduced"] .pet-sleep-zzz,
+[data-motion-pref="reduced"] .pet-fx-particle,
+[data-motion-pref="reduced"] .pet-treat-flight {
   animation: none !important;
   transition: none !important;
 }
@@ -2250,7 +2551,10 @@
   .byte-svg *,
   .byte-layer-root,
   .byte-panel-enter,
-  .byte-bubble-enter {
+  .byte-bubble-enter,
+  .pet-sleep-zzz,
+  .pet-fx-particle,
+  .pet-treat-flight {
     animation: none !important;
   }
 }
