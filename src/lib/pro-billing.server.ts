@@ -4,11 +4,13 @@ import {
   getRazorpayConfig,
   hostedCheckoutUrl,
   isoTimestamp,
-  PRO_AMOUNT_PAISE,
+  PRO_MONTHLY_PAISE,
+  PRO_YEARLY_PAISE,
   RazorpayRequestError,
   razorpayClient,
   readProEvent,
   verifyRazorpayWebhook,
+  type ProCadence,
   type ProEvent,
   type RazorpayConfig,
 } from "./razorpay.server";
@@ -136,7 +138,7 @@ export async function getBillingSummary(database: SupabaseClient, userId: string
   return describeBilling(row, paidThrough, Boolean(getRazorpayConfig()));
 }
 
-export async function startCheckout(session: SupabaseClient, userId: string) {
+export async function startCheckout(session: SupabaseClient, userId: string, cadence: ProCadence) {
   const config = getRazorpayConfig();
   if (!config) throw new Error("Pro checkout is currently unavailable.");
   const database = billingDatabase();
@@ -174,15 +176,21 @@ export async function startCheckout(session: SupabaseClient, userId: string) {
     }
   }
 
-  await provider.verifyPlan();
+  const amount_paise = cadence === "monthly" ? PRO_MONTHLY_PAISE : PRO_YEARLY_PAISE;
+  if (cadence === "monthly") {
+    await provider.verifyMonthlyPlan();
+  } else {
+    await provider.verifyYearlyPlan();
+  }
   const expiresAt = Math.floor(Date.now() / 1000) + checkoutLifetimeSeconds;
+  const planId = cadence === "monthly" ? config.monthlyPlanId : config.yearlyPlanId;
   const { data: attempt, error: reservationError } = await database
     .from("pro_subscriptions")
     .insert({
       mode: config.mode,
       user_id: userId,
-      plan_id: config.planId,
-      amount_paise: PRO_AMOUNT_PAISE,
+      plan_id: planId,
+      amount_paise,
       checkout_expires_at: isoTimestamp(expiresAt),
     })
     .select("id")
@@ -192,7 +200,7 @@ export async function startCheckout(session: SupabaseClient, userId: string) {
 
   let created;
   try {
-    created = await provider.createSubscription(attempt.id, expiresAt);
+    created = await provider.createSubscription(attempt.id, expiresAt, cadence);
   } catch (error) {
     if (error instanceof RazorpayRequestError && [400, 401, 403, 404, 422].includes(error.status)) {
       await database
@@ -208,7 +216,7 @@ export async function startCheckout(session: SupabaseClient, userId: string) {
   }
 
   const checkoutUrl = hostedCheckoutUrl(created.short_url);
-  if (created.plan_id !== config.planId || created.status !== "created" || !checkoutUrl) {
+  if (created.plan_id !== planId || created.status !== "created" || !checkoutUrl) {
     throw new Error("Razorpay returned an unexpected checkout.");
   }
 

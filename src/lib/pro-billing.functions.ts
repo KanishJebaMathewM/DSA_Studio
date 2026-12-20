@@ -10,10 +10,19 @@ function checkBillingAccount(userId: string, expectedUserId: string) {
 }
 
 export const getProOffer = createServerFn({ method: "GET" }).handler(async () => {
-  const { PRO_AMOUNT_PAISE, PRO_BILLING_CYCLES, getRazorpayConfig } =
-    await import("./razorpay.server");
+  const {
+    PRO_MONTHLY_PAISE,
+    PRO_YEARLY_PAISE,
+    PRO_MONTHLY_USD_APPROX,
+    PRO_YEARLY_USD_APPROX,
+    getRazorpayConfig,
+  } = await import("./razorpay.server");
   const config = isAuthConfigured ? getRazorpayConfig() : null;
-  return { amountPaise: PRO_AMOUNT_PAISE, cycles: PRO_BILLING_CYCLES, mode: config?.mode ?? null };
+  return {
+    monthly: { amountPaise: PRO_MONTHLY_PAISE, usdApprox: PRO_MONTHLY_USD_APPROX },
+    yearly: { amountPaise: PRO_YEARLY_PAISE, usdApprox: PRO_YEARLY_USD_APPROX },
+    mode: config?.mode ?? null,
+  };
 });
 
 export const getProBilling = createServerFn({ method: "GET" })
@@ -27,11 +36,11 @@ export const getProBilling = createServerFn({ method: "GET" })
 
 export const createProCheckout = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(billingSession)
+  .validator(billingSession.extend({ cadence: z.enum(["monthly", "yearly"]) }))
   .handler(async ({ context, data }) => {
     checkBillingAccount(context.user.id, data.expectedUserId);
     const { startCheckout } = await import("./pro-billing.server");
-    return startCheckout(context.supabase, context.user.id);
+    return startCheckout(context.supabase, context.user.id, data.cadence);
   });
 
 export const stopProRenewal = createServerFn({ method: "POST" })

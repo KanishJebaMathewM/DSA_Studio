@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { ArrowRight, Check, ExternalLink, RefreshCw } from "lucide-react";
+import { ArrowRight, Check, ExternalLink, RefreshCw, Star } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
@@ -12,13 +12,14 @@ import {
   stopProRenewal,
 } from "@/lib/pro-billing.functions";
 import type { ProBillingSummary } from "@/lib/pro-billing.server";
+import type { ProCadence } from "@/lib/razorpay.server";
 
 export const Route = createFileRoute("/pricing")({
   loader: () => getProOffer(),
   head: () => ({
     meta: [
       { title: "Plans and Pricing | DSA Studio" },
-      { name: "description", content: "Compare DSA Studio Free and monthly Pro." },
+      { name: "description", content: "Compare DSA Studio Free and Pro plans." },
     ],
   }),
   component: Pricing,
@@ -96,7 +97,7 @@ function ProAccount({ userId }: { userId: string }) {
         setSummary(await getProBilling({ data: { expectedUserId: userId } }));
         if (showError) setError("");
       } catch {
-        if (showError) setError("We couldn’t load your billing status. Try refreshing.");
+        if (showError) setError("We couldn't load your billing status. Try refreshing.");
       }
     },
     [userId],
@@ -122,22 +123,32 @@ function ProAccount({ userId }: { userId: string }) {
     };
   }, [refresh, currentStatus]);
 
-  async function changeSubscription(action: "start" | "cancel") {
+  async function startCheckout(cadence: ProCadence) {
+    setPending(true);
+    setError("");
+    try {
+      const data = { expectedUserId: userId, cadence };
+      setSummary(await createProCheckout({ data }));
+    } catch {
+      await refresh(false);
+      setError(
+        "We couldn't open checkout. Refresh your billing status to resume an existing attempt.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function cancelSubscription() {
     setPending(true);
     setError("");
     try {
       const data = { expectedUserId: userId };
-      setSummary(
-        await (action === "start" ? createProCheckout({ data }) : stopProRenewal({ data })),
-      );
+      setSummary(await stopProRenewal({ data }));
       setConfirmCancel(false);
     } catch {
       await refresh(false);
-      setError(
-        action === "start"
-          ? "We couldn’t open checkout. Refresh your billing status to resume an existing attempt."
-          : "We couldn’t confirm cancellation. Refresh your billing status before trying again.",
-      );
+      setError("We couldn't confirm cancellation. Refresh your billing status before trying again.");
     } finally {
       setPending(false);
     }
@@ -150,7 +161,7 @@ function ProAccount({ userId }: { userId: string }) {
       setReport(await getProWeeklyReport({ data: { expectedUserId: userId } }));
     } catch {
       await refresh(false);
-      setError("We couldn’t load your weekly report. Check your Pro status and try again.");
+      setError("We couldn't load your weekly report. Check your Pro status and try again.");
     } finally {
       setPending(false);
     }
@@ -206,16 +217,6 @@ function ProAccount({ userId }: { userId: string }) {
           )}
 
           <div className="mt-5 flex flex-wrap gap-2">
-            {summary.canStart && (
-              <Button
-                type="button"
-                disabled={pending}
-                onClick={() => void changeSubscription("start")}
-              >
-                {pending ? "Preparing checkout…" : "Start Pro checkout"}
-                <ArrowRight aria-hidden="true" />
-              </Button>
-            )}
             {summary.checkoutUrl && (
               <Button asChild>
                 <a href={summary.checkoutUrl} target="_blank" rel="noopener noreferrer">
@@ -257,7 +258,7 @@ function ProAccount({ userId }: { userId: string }) {
           {confirmCancel && summary.canCancel && (
             <div className="mt-4 space-y-3 rounded-lg border border-border p-4 text-sm">
               <p>
-                Cancel future renewals? You can use Pro through the period you’ve already paid for.
+                Cancel future renewals? You can use Pro through the period you've already paid for.
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -265,7 +266,7 @@ function ProAccount({ userId }: { userId: string }) {
                   size="sm"
                   variant="destructive"
                   disabled={pending}
-                  onClick={() => void changeSubscription("cancel")}
+                  onClick={() => void cancelSubscription()}
                 >
                   Confirm cancellation
                 </Button>
@@ -277,6 +278,32 @@ function ProAccount({ userId }: { userId: string }) {
                   onClick={() => setConfirmCancel(false)}
                 >
                   Keep renewal
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Checkout buttons shown when user can start a new subscription */}
+          {summary.canStart && (
+            <div className="mt-5 space-y-3">
+              <p className="text-sm font-medium">Choose a plan to start:</p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => void startCheckout("monthly")}
+                >
+                  {pending ? "Preparing checkout…" : "Get Pro Monthly — ₹49"}
+                  <ArrowRight aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => void startCheckout("yearly")}
+                >
+                  {pending ? "Preparing checkout…" : "Get Pro Yearly — ₹399"}
+                  <ArrowRight aria-hidden="true" />
                 </Button>
               </div>
             </div>
@@ -318,15 +345,16 @@ function Pricing() {
 
   return (
     <AppShell title="Pricing">
-      <div className="mx-auto w-full max-w-4xl space-y-5 px-1 pb-8">
+      <div className="mx-auto w-full max-w-5xl space-y-5 px-1 pb-8">
         <header className="py-3 sm:py-5">
           <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Plans and pricing</h2>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">
-            Practice for free. Upgrade to Pro to see your progress in a weekly report.
+            Practice for free. Upgrade to Pro to unlock your weekly progress report.
           </p>
         </header>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-3">
+          {/* Free */}
           <section
             aria-labelledby="free-plan"
             className="flex flex-col gap-5 rounded-2xl border border-border bg-card p-6"
@@ -340,7 +368,7 @@ function Pricing() {
             </div>
             <PlanFeatures
               features={[
-                "Problem Library and guided visualizations",
+                "Problem library and guided visualizations",
                 "Study sessions, notes, and progress tracking",
               ]}
             />
@@ -351,32 +379,86 @@ function Pricing() {
             </Button>
           </section>
 
+          {/* Pro Monthly */}
           <section
-            aria-labelledby="pro-plan"
+            aria-labelledby="pro-monthly-plan"
             className="flex flex-col gap-5 rounded-2xl border border-primary/60 bg-card p-6"
           >
             <div>
-              <h3 id="pro-plan" className="font-semibold text-primary">
+              <h3 id="pro-monthly-plan" className="font-semibold text-primary">
                 Pro
               </h3>
               <p className="mt-3 text-4xl font-bold tracking-tight">
-                {rupees.format(offer.amountPaise / 100)}{" "}
+                {rupees.format(offer.monthly.amountPaise / 100)}{" "}
                 <span className="text-sm font-normal text-muted-foreground">/ month</span>
               </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                ≈ ${offer.monthly.usdApprox.toFixed(2)}/month
+              </p>
+              <p className="mt-2 text-sm text-muted-foreground">Billed monthly. Cancel anytime.</p>
+            </div>
+            <PlanFeatures
+              features={[
+                "Everything in Free",
+                "Weekly practice report with daily breakdown",
+              ]}
+            />
+            {offer.mode === "test" && (
+              <p className="text-sm font-medium text-primary">
+                Razorpay test mode. No real payment collected.
+              </p>
+            )}
+            {!offer.mode && (
+              <p className="text-sm text-muted-foreground">
+                Pro checkout is currently unavailable.
+              </p>
+            )}
+            {offer.mode && !signedIn && status !== "loading" && (
+              <Button className="mt-auto self-start" asChild>
+                <Link to="/login" search={{ next: "/pricing" }}>
+                  Sign in to get Pro <ArrowRight aria-hidden="true" />
+                </Link>
+              </Button>
+            )}
+          </section>
+
+          {/* Pro Yearly */}
+          <section
+            aria-labelledby="pro-yearly-plan"
+            className="relative flex flex-col gap-5 rounded-2xl border border-primary bg-card p-6"
+          >
+            <span className="absolute -top-3 right-4 inline-flex items-center gap-1 rounded-full bg-primary px-3 py-0.5 text-xs font-semibold text-primary-foreground">
+              <Star aria-hidden="true" className="size-3" />
+              Best value
+            </span>
+            <div>
+              <h3 id="pro-yearly-plan" className="font-semibold text-primary">
+                Pro <span className="text-xs font-normal text-muted-foreground">Yearly</span>
+              </h3>
+              <p className="mt-3 text-4xl font-bold tracking-tight">
+                {rupees.format(offer.yearly.amountPaise / 100)}{" "}
+                <span className="text-sm font-normal text-muted-foreground">/ year</span>
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                ≈ ${offer.yearly.usdApprox.toFixed(2)}/year
+              </p>
               <p className="mt-2 text-sm text-muted-foreground">
-                Billed in INR. Renews monthly for up to {offer.cycles} payments. Cancel future
-                renewals anytime.
+                Billed annually.{" "}
+                <span className="font-medium text-primary">
+                  {rupees.format(Math.round(offer.yearly.amountPaise / 100 / 12))}/month equivalent
+                </span>{" "}
+                — save ~32% vs monthly.
               </p>
             </div>
             <PlanFeatures
               features={[
                 "Everything in Free",
-                "Weekly practice report with a daily breakdown of completed problems",
+                "Weekly practice report with daily breakdown",
               ]}
             />
             {offer.mode === "test" && (
               <p className="text-sm font-medium text-primary">
-                Razorpay test mode. No real payment is collected.
+                Razorpay test mode. No real payment collected.
               </p>
             )}
             {!offer.mode && (

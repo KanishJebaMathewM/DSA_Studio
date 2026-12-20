@@ -1,8 +1,14 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
-export const PRO_AMOUNT_PAISE = 39_900;
-export const PRO_BILLING_CYCLES = 12;
+export const PRO_MONTHLY_PAISE = 4_900; // ₹49
+export const PRO_MONTHLY_CYCLES = 0; // unlimited recurring
+export const PRO_YEARLY_PAISE = 39_900; // ₹399
+export const PRO_YEARLY_CYCLES = 0; // unlimited recurring
+export const PRO_MONTHLY_USD_APPROX = 0.57;
+export const PRO_YEARLY_USD_APPROX = 4.75;
+
+export type ProCadence = "monthly" | "yearly";
 
 export const providerStatus = z.enum([
   "created",
@@ -38,7 +44,8 @@ export type RazorpayConfig = {
   keySecret: string;
   webhookSecret: string;
   accountId: string;
-  planId: string;
+  monthlyPlanId: string;
+  yearlyPlanId: string;
 };
 
 export function getRazorpayConfig(env = process.env): RazorpayConfig | null {
@@ -48,20 +55,30 @@ export function getRazorpayConfig(env = process.env): RazorpayConfig | null {
   const keySecret = env.RAZORPAY_KEY_SECRET;
   const webhookSecret = env.RAZORPAY_WEBHOOK_SECRET;
   const accountId = providerId("acc").safeParse(env.RAZORPAY_ACCOUNT_ID);
-  const planId = providerId("plan").safeParse(env.RAZORPAY_PRO_PLAN_ID);
+  const monthlyPlanId = providerId("plan").safeParse(env.RAZORPAY_PRO_MONTHLY_PLAN_ID);
+  const yearlyPlanId = providerId("plan").safeParse(env.RAZORPAY_PRO_YEARLY_PLAN_ID);
 
   if (
     !keyId?.startsWith("rzp_" + mode + "_") ||
     !keySecret ||
     !webhookSecret ||
     !accountId.success ||
-    !planId.success ||
+    !monthlyPlanId.success ||
+    !yearlyPlanId.success ||
     !env.SUPABASE_SERVICE_ROLE_KEY
   ) {
     return null;
   }
 
-  return { mode, keyId, keySecret, webhookSecret, accountId: accountId.data, planId: planId.data };
+  return {
+    mode,
+    keyId,
+    keySecret,
+    webhookSecret,
+    accountId: accountId.data,
+    monthlyPlanId: monthlyPlanId.data,
+    yearlyPlanId: yearlyPlanId.data,
+  };
 }
 
 export function isoTimestamp(value: number | null | undefined) {
@@ -100,33 +117,40 @@ export function razorpayClient(config: RazorpayConfig, request = fetch) {
     return schema.parse(await response.json());
   }
 
-  return {
-    async verifyPlan() {
-      const plan = await call(
-        z.object({
-          id: providerId("plan"),
-          period: z.string(),
-          interval: z.number(),
-          item: z.object({ amount: z.number(), currency: z.string() }),
-        }),
-        "plans/" + config.planId,
-      );
+  const planSchema = z.object({
+    id: providerId("plan"),
+    period: z.string(),
+    interval: z.number(),
+    item: z.object({ amount: z.number(), currency: z.string() }),
+  });
 
-      if (
-        plan.id !== config.planId ||
-        plan.period !== "monthly" ||
-        plan.interval !== 1 ||
-        plan.item.amount !== PRO_AMOUNT_PAISE ||
-        plan.item.currency !== "INR"
-      ) {
-        throw new Error("The Razorpay plan does not match the displayed Pro price.");
-      }
+  async function verifyPlan(planId: string, expectedAmountPaise: number, expectedPeriod: string) {
+    const plan = await call(planSchema, "plans/" + planId);
+
+    if (
+      plan.id !== planId ||
+      plan.period !== expectedPeriod ||
+      plan.interval !== 1 ||
+      plan.item.amount !== expectedAmountPaise ||
+      plan.item.currency !== "INR"
+    ) {
+      throw new Error("The Razorpay plan does not match the displayed Pro price.");
+    }
+  }
+
+  return {
+    verifyMonthlyPlan() {
+      return verifyPlan(config.monthlyPlanId, PRO_MONTHLY_PAISE, "monthly");
     },
-    createSubscription(attemptId: string, expiresAt: number) {
+    verifyYearlyPlan() {
+      return verifyPlan(config.yearlyPlanId, PRO_YEARLY_PAISE, "yearly");
+    },
+    createSubscription(attemptId: string, expiresAt: number, cadence: ProCadence) {
+      const isYearly = cadence === "yearly";
       return call(subscription, "subscriptions", {
-        plan_id: config.planId,
+        plan_id: isYearly ? config.yearlyPlanId : config.monthlyPlanId,
         quantity: 1,
-        total_count: PRO_BILLING_CYCLES,
+        total_count: isYearly ? 10 : 120,
         expire_by: expiresAt,
         customer_notify: true,
         notes: { studio_checkout: attemptId },
