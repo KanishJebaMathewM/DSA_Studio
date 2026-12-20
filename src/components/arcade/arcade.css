@@ -229,6 +229,23 @@
 .rush-practice-hud {
   gap: 10px;
   border-color: #52fbff66;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.rush-practice-hud[data-aligned="true"] {
+  border-color: #4ade80cc;
+  box-shadow: 0 0 18px rgba(74, 222, 128, 0.28);
+}
+.rush-aligned-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: #052e16;
+  background: #4ade80;
 }
 .rush-mode-badge {
   font-size: 12.5px;
@@ -243,12 +260,6 @@
   gap: 5px;
   font-size: 14px;
   font-weight: 700;
-}
-.rush-hud-cues {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
 }
 .rush-legend {
   display: flex;
@@ -286,47 +297,91 @@
   border-style: dashed;
   background: #312004eb;
 }
-.rush-cue-pill {
+.rush-guide-arrow {
+  position: absolute;
+  top: 52%;
+  transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  padding: 8px 4px;
   border-radius: 999px;
-  padding: 7px 16px;
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
-  color: #071024;
-  background: #52fbff;
-  border: 2px solid #c2fdff;
-  box-shadow: 0 6px 20px rgba(82, 251, 255, 0.35);
-  text-align: center;
+  color: #52fbff;
+  background: rgba(9, 13, 39, 0.38);
+  border: 1px solid rgba(82, 251, 255, 0.45);
+  opacity: 0.72;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
 }
-.rush-cue-pill[data-tone="good"] {
+.rush-guide-arrow[data-side="left"] {
+  left: clamp(8px, 4vw, 36px);
+}
+.rush-guide-arrow[data-side="right"] {
+  right: clamp(8px, 4vw, 36px);
+}
+.rush-guide-arrow svg + svg {
+  margin-left: -24px;
+}
+.rush-feedback-badge {
+  position: absolute;
+  top: clamp(56px, 14%, 88px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
   color: #052e16;
-  background: #4ade80;
-  border-color: #bbf7d0;
-  box-shadow: 0 6px 20px rgba(74, 222, 128, 0.4);
+  background: rgba(74, 222, 128, 0.78);
+  border: 2px solid rgba(187, 247, 208, 0.85);
+  box-shadow: 0 6px 24px rgba(34, 197, 94, 0.35);
+  backdrop-filter: blur(4px);
 }
-.rush-feedback-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  padding: 6px 16px;
-  font-size: 14.5px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
-  color: #052e16;
-  background: #4ade80;
-  border: 2px solid #bbf7d0;
-  box-shadow: 0 6px 20px rgba(34, 197, 94, 0.4);
-  text-align: center;
-}
-.rush-feedback-pill[data-kind="warn"] {
+.rush-feedback-badge[data-kind="warn"] {
   color: #2b0614;
-  background: #ff87b7;
-  border-color: #ffd4e5;
-  box-shadow: 0 6px 20px rgba(255, 77, 148, 0.35);
+  background: rgba(255, 135, 183, 0.8);
+  border-color: rgba(255, 212, 229, 0.85);
+  box-shadow: 0 6px 24px rgba(255, 77, 148, 0.32);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rush-guide-arrow[data-side="left"] {
+    animation: rush-nudge-left 1.1s ease-in-out infinite;
+  }
+  .rush-guide-arrow[data-side="right"] {
+    animation: rush-nudge-right 1.1s ease-in-out infinite;
+  }
+  .rush-feedback-badge {
+    animation: rush-pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  }
+}
+@keyframes rush-nudge-left {
+  0%,
+  100% {
+    transform: translateY(-50%) translateX(0);
+    opacity: 0.58;
+  }
+  50% {
+    transform: translateY(-50%) translateX(-6px);
+    opacity: 0.9;
+  }
+}
+@keyframes rush-nudge-right {
+  0%,
+  100% {
+    transform: translateY(-50%) translateX(0);
+    opacity: 0.58;
+  }
+  50% {
+    transform: translateY(-50%) translateX(6px);
+    opacity: 0.9;
+  }
+}
+@keyframes rush-pop {
+  from {
+    transform: translateX(-50%) scale(0.7);
+    opacity: 0;
+  }
 }
 .arcade-overlay {
   position: absolute;
@@ -497,10 +552,19 @@
     gap: 4px;
     white-space: nowrap;
   }
-  .rush-cue-pill,
-  .rush-feedback-pill {
-    font-size: 13px;
-    padding: 5px 12px;
+  .rush-guide-arrow {
+    padding: 6px 2px;
+  }
+  .rush-guide-arrow svg {
+    width: 34px;
+    height: 34px;
+  }
+  .rush-guide-arrow svg + svg {
+    margin-left: -18px;
+  }
+  .rush-feedback-badge {
+    width: 44px;
+    height: 44px;
   }
   .rush-hint-pill {
     font-size: 12.5px;

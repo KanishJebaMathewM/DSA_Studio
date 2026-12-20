@@ -23,12 +23,6 @@ export const PRACTICE_SEQUENCE: readonly PracticeStep[] = [
   { gateLane: -1, crystalLane: 0 },
 ];
 
-const CRYSTAL_PRAISE = [
-  "Great! Crystal collected!",
-  "Correct! You're doing it right!",
-  "Awesome! Keep it up!",
-] as const;
-
 const LANE_WIDTH = 2.08;
 const ROW_SPACING = 16;
 
@@ -59,23 +53,22 @@ function createLabelMaterial(
   disposables: Array<{ dispose: () => void }>,
 ): T.SpriteMaterial | null {
   const texture = createCanvasTexture(
-    288,
-    84,
+    128,
+    128,
     (ctx, w, h) => {
-      const r = 20;
       ctx.clearRect(0, 0, w, h);
       ctx.fillStyle = bg;
       ctx.strokeStyle = border;
-      ctx.lineWidth = 7;
+      ctx.lineWidth = 8;
       ctx.beginPath();
-      ctx.roundRect(6, 6, w - 12, h - 12, r);
+      ctx.roundRect(10, 10, w - 20, h - 20, 32);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = fg;
-      ctx.font = "900 38px system-ui, -apple-system, sans-serif";
+      ctx.font = "900 72px system-ui, -apple-system, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(label, w / 2, h / 2 + 1);
+      ctx.fillText(label, w / 2, h / 2 + 2);
     },
     disposables,
   );
@@ -204,6 +197,28 @@ export function rush(
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.021;
   scene.add(shadow);
+  const shipRingMat = new T.MeshBasicMaterial({
+    color: 0x4ade80,
+    transparent: true,
+    opacity: 0.82,
+    side: T.DoubleSide,
+  });
+  const shipRing = new T.Mesh(new T.RingGeometry(0.88, 1.06, 32), shipRingMat);
+  shipRing.rotation.x = -Math.PI / 2;
+  shipRing.position.y = 0.032;
+  shipRing.visible = false;
+  scene.add(shipRing);
+  const targetStripMat = new T.MeshBasicMaterial({
+    color: 0x52fbff,
+    transparent: true,
+    opacity: 0.14,
+    depthWrite: false,
+  });
+  const targetStrip = new T.Mesh(new T.PlaneGeometry(1.76, 110), targetStripMat);
+  targetStrip.rotation.x = -Math.PI / 2;
+  targetStrip.position.set(0, 0.018, -40);
+  targetStrip.visible = isPractice;
+  scene.add(targetStrip);
   const fx = sparks(scene);
   const gemGeometry = new T.OctahedronGeometry(0.49);
   const haloGeometry = new T.TorusGeometry(0.68, 0.05, 8, 28);
@@ -246,14 +261,14 @@ export function rush(
   });
   const pylonTopMaterial = new T.MeshBasicMaterial({ color: 0xfff1f7 });
   const gateBadgeMaterial = createLabelMaterial(
-    "✕ DODGE",
+    "✕",
     "rgba(66, 8, 36, 0.92)",
     "#ff6ba8",
     "#fff1f7",
     disposables,
   );
   const crystalBadgeMaterial = createLabelMaterial(
-    isPractice ? "◆ COLLECT" : "◆ +5",
+    "◆",
     "rgba(49, 32, 4, 0.92)",
     "#ffd528",
     "#fff8cc",
@@ -282,7 +297,7 @@ export function rush(
     }
     if (gateBadgeMaterial) {
       const gateBadge = new T.Sprite(gateBadgeMaterial);
-      gateBadge.scale.set(2.05, 0.6, 1);
+      gateBadge.scale.set(0.68, 0.68, 1);
       gateBadge.renderOrder = 10;
       gateBadge.position.set(0, 2.08, 0.15);
       gate.add(gateBadge);
@@ -302,7 +317,7 @@ export function rush(
     let crystalBadge: T.Sprite | null = null;
     if (crystalBadgeMaterial) {
       crystalBadge = new T.Sprite(crystalBadgeMaterial);
-      crystalBadge.scale.set(2.05, 0.6, 1);
+      crystalBadge.scale.set(0.68, 0.68, 1);
       crystalBadge.renderOrder = 10;
       crystal.add(crystalBadge);
     }
@@ -329,12 +344,18 @@ export function rush(
     practiceCrystals = 0,
     practiceHits = 0,
     passedCount = 0,
-    feedbackTimer = 0;
+    feedbackTimer = 0,
+    jetFlashTimer = 0;
   let practiceFeedback: { kind: "good" | "warn"; message: string } | undefined;
 
   function setFeedback(kind: "good" | "warn", message: string) {
     practiceFeedback = { kind, message };
-    feedbackTimer = 2.4;
+    feedbackTimer = 1.6;
+  }
+
+  function flashJets(color: string, duration = 0.55) {
+    jetFlashTimer = duration;
+    jets.forEach((jet) => (jet.material as T.MeshBasicMaterial).color.set(color));
   }
 
   function emitPractice(complete = false) {
@@ -367,9 +388,15 @@ export function rush(
     if (isPractice) {
       const currentStep = PRACTICE_SEQUENCE[Math.min(passedCount, PRACTICE_SEQUENCE.length - 1)];
       if (lane === currentStep.crystalLane) {
-        setFeedback("good", "Correct! You're doing it right!");
+        setFeedback("good", "Aligned with safe lane");
       } else if (lane === currentStep.gateLane) {
-        setFeedback("warn", "Watch out — avoid the barrier!");
+        setFeedback("warn", "Barrier ahead");
+      } else if (
+        practiceFeedback?.kind === "good" &&
+        practiceFeedback.message === "Aligned with safe lane"
+      ) {
+        practiceFeedback = undefined;
+        feedbackTimer = 0;
       }
       emitPractice(false);
     }
@@ -394,7 +421,27 @@ export function rush(
       ship.position.y = 0.63 + 0.055 * Math.sin(time * 5);
       ship.rotation.z = reduced ? 0 : -offset * 0.19;
       shadow.position.x = ship.position.x;
+      if (isPractice) {
+        const currentStep = PRACTICE_SEQUENCE[Math.min(passedCount, PRACTICE_SEQUENCE.length - 1)];
+        const aligned = lane === currentStep.crystalLane;
+        shipRing.visible = !ended && aligned;
+        shipRing.position.x = ship.position.x;
+        const pulse = reduced ? 1 : 1 + 0.06 * Math.sin(time * 7);
+        shipRing.scale.set(pulse, pulse, 1);
+        targetStrip.visible = !ended;
+        targetStrip.position.x +=
+          (currentStep.crystalLane * LANE_WIDTH - targetStrip.position.x) *
+          (1 - Math.exp(-dt * 12));
+        targetStripMat.color.set(aligned ? 0x4ade80 : 0x52fbff);
+        targetStripMat.opacity = aligned ? 0.2 : 0.12;
+      }
       blink = Math.max(0, blink - dt);
+      if (jetFlashTimer > 0) {
+        jetFlashTimer = Math.max(0, jetFlashTimer - dt);
+        if (jetFlashTimer === 0) {
+          jets.forEach((jet) => (jet.material as T.MeshBasicMaterial).color.set(cyan));
+        }
+      }
       if (isPractice && feedbackTimer > 0) {
         feedbackTimer = Math.max(0, feedbackTimer - dt);
         if (feedbackTimer === 0 && practiceFeedback) {
@@ -421,27 +468,28 @@ export function rush(
               blink = 0.75;
               tone(190, 0.44, 52);
               fx.burst(ship.position, pink, reduced ? 5 : 22);
+              flashJets("#ff6ba8");
               gate.visible = false;
-              setFeedback("warn", "Avoid the barrier — shift lanes!");
+              setFeedback("warn", "Barrier hit");
             } else if (Math.abs(ship.position.x - crystal.position.x) < 0.95) {
               practiceCrystals++;
               crystal.visible = false;
               tone(660, 0.4, 990);
-              fx.burst(ship.position, "#ffdf48", reduced ? 6 : 24);
-              setFeedback("good", CRYSTAL_PRAISE[(practiceCrystals - 1) % CRYSTAL_PRAISE.length]);
+              fx.burst(ship.position, "#4ade80", reduced ? 6 : 26);
+              flashJets("#4ade80");
+              setFeedback("good", "Crystal collected");
             } else {
-              setFeedback("good", "Great dodge! Barrier avoided!");
+              fx.burst(ship.position, "#4ade80", reduced ? 4 : 14);
+              flashJets("#4ade80");
+              setFeedback("good", "Barrier avoided");
             }
             passedCount++;
             const complete = passedCount >= PRACTICE_SEQUENCE.length;
             ended = complete;
             if (complete) {
-              setFeedback(
-                "good",
-                practiceHits === 0
-                  ? "Great! You nailed the whole sequence!"
-                  : "Great effort! Ready for a scored run!",
-              );
+              shipRing.visible = false;
+              targetStrip.visible = false;
+              setFeedback("good", practiceHits === 0 ? "Sequence complete" : "Practice finished");
             }
             emitPractice(complete);
           } else {

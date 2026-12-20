@@ -11,6 +11,9 @@ import {
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
   Gamepad2,
   Gem,
   Heart,
@@ -22,15 +25,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import {
-  gameOrder,
-  games,
-  type Game3DId,
-  type GameId,
-  type Player,
-  type PracticeView,
-  type Stats,
-} from "./catalog";
+import { gameOrder, games, type Game3DId, type GameId, type Player, type Stats } from "./catalog";
 import type { RushMode } from "./rush";
 import { FarmPanel } from "./farm/FarmPanel";
 import "./arcade.css";
@@ -232,36 +227,6 @@ interface GameProps {
   onStartScored?: () => void;
 }
 
-function getPracticeCue(practice: PracticeView): {
-  text: string;
-  tone: "guide" | "good";
-} {
-  if (practice.complete) {
-    return { text: "Great job! Sequence complete!", tone: "good" };
-  }
-  if (practice.lane < practice.targetLane) {
-    const steps = practice.targetLane - practice.lane;
-    return {
-      text:
-        steps === 2
-          ? "Shift right →→ · Avoid the barrier"
-          : "Move slightly right → · Avoid the barrier",
-      tone: "guide",
-    };
-  }
-  if (practice.lane > practice.targetLane) {
-    const steps = practice.lane - practice.targetLane;
-    return {
-      text:
-        steps === 2
-          ? "←← Shift left · Avoid the barrier"
-          : "← Move slightly left · Avoid the barrier",
-      tone: "guide",
-    };
-  }
-  return { text: "✓ Correct! You're in the right lane", tone: "good" };
-}
-
 function RushLegend() {
   return (
     <div className="rush-legend" aria-label="Object guide">
@@ -396,74 +361,114 @@ function Game({
           />
         )}
         {ready && !paused && !isRushMenu && !stats.farm && (
-          <div className="arcade-hud">
-            {isRushPractice && stats.practice ? (
-              <div className="arcade-score rush-practice-hud" aria-label="Practice progress">
-                <span className="rush-mode-badge">Practice · Untimed</span>
-                <span>
-                  Step{" "}
-                  <b>
-                    {stats.practice.step}/{stats.practice.total}
-                  </b>
-                </span>
-                <span className="rush-hud-stat" title="Crystals collected in practice">
-                  <Gem size={13} aria-hidden="true" />
-                  <span>{stats.practice.crystals}</span>
-                </span>
-                <span className="rush-hud-stat" title="Barriers bumped in practice">
-                  <OctagonX size={13} aria-hidden="true" />
-                  <span>{stats.practice.hits}</span>
-                </span>
-              </div>
-            ) : (
-              <div className="arcade-score">
-                {config.unit} <b>{stats.score}</b>
-                {stats.lives !== undefined && (
-                  <span aria-label={stats.lives + " lives"} className="flex gap-1 text-pink-300">
-                    {[1, 2, 3].map((n) => (
-                      <Heart key={n} size={15} fill={stats.lives! >= n ? "currentColor" : "none"} />
-                    ))}
+          <>
+            <div className="arcade-hud">
+              {isRushPractice && stats.practice ? (
+                <div
+                  className="arcade-score rush-practice-hud"
+                  data-aligned={
+                    !stats.practice.complete && stats.practice.lane === stats.practice.targetLane
+                  }
+                  aria-label="Practice progress"
+                >
+                  <span className="rush-mode-badge">Practice</span>
+                  <span>
+                    <b>
+                      {stats.practice.step}/{stats.practice.total}
+                    </b>
                   </span>
-                )}
-                {stats.perfect && (
-                  <span className="text-amber-200" key={stats.score}>
-                    Perfect!
+                  <span className="rush-hud-stat" title="Crystals collected in practice">
+                    <Gem size={13} aria-hidden="true" />
+                    <span>{stats.practice.crystals}</span>
                   </span>
-                )}
-              </div>
-            )}
-            {isRushPractice && stats.practice && (
-              <div className="rush-hud-cues">
-                <RushLegend />
-                {(() => {
-                  const cue = getPracticeCue(stats.practice);
-                  return (
-                    <>
-                      <span
-                        className="rush-cue-pill"
-                        data-tone={cue.tone}
-                        role="status"
-                        aria-live="polite"
-                      >
-                        {cue.text}
+                  <span className="rush-hud-stat" title="Barriers bumped in practice">
+                    <OctagonX size={13} aria-hidden="true" />
+                    <span>{stats.practice.hits}</span>
+                  </span>
+                  {!stats.practice.complete &&
+                    stats.practice.lane === stats.practice.targetLane && (
+                      <span className="rush-aligned-dot" aria-label="In safe lane" role="status">
+                        <Check size={14} strokeWidth={3} aria-hidden="true" />
                       </span>
-                      {stats.practice.feedback && (
-                        <span
-                          className="rush-feedback-pill"
-                          data-kind={stats.practice.feedback.kind}
-                          role="status"
-                          aria-live="polite"
-                        >
-                          {stats.practice.feedback.kind === "good" ? "✓ " : "! "}
-                          {stats.practice.feedback.message}
-                        </span>
+                    )}
+                </div>
+              ) : (
+                <div className="arcade-score">
+                  {config.unit} <b>{stats.score}</b>
+                  {stats.lives !== undefined && (
+                    <span aria-label={stats.lives + " lives"} className="flex gap-1 text-pink-300">
+                      {[1, 2, 3].map((n) => (
+                        <Heart
+                          key={n}
+                          size={15}
+                          fill={stats.lives! >= n ? "currentColor" : "none"}
+                        />
+                      ))}
+                    </span>
+                  )}
+                  {stats.perfect && (
+                    <span className="text-amber-200" key={stats.score}>
+                      Perfect!
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+            {isRushPractice && stats.practice && !stats.practice.complete && (
+              <>
+                {stats.practice.lane !== stats.practice.targetLane && (
+                  <div
+                    className="rush-guide-arrow"
+                    data-side={stats.practice.lane < stats.practice.targetLane ? "right" : "left"}
+                    role="status"
+                    aria-live="polite"
+                    aria-label={
+                      stats.practice.lane < stats.practice.targetLane
+                        ? Math.abs(stats.practice.targetLane - stats.practice.lane) === 2
+                          ? "Move two lanes right"
+                          : "Move right"
+                        : Math.abs(stats.practice.targetLane - stats.practice.lane) === 2
+                          ? "Move two lanes left"
+                          : "Move left"
+                    }
+                  >
+                    {stats.practice.lane < stats.practice.targetLane ? (
+                      <>
+                        <ChevronRight size={44} strokeWidth={2.5} aria-hidden="true" />
+                        {stats.practice.targetLane - stats.practice.lane === 2 && (
+                          <ChevronRight size={44} strokeWidth={2.5} aria-hidden="true" />
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {stats.practice.lane - stats.practice.targetLane === 2 && (
+                          <ChevronLeft size={44} strokeWidth={2.5} aria-hidden="true" />
+                        )}
+                        <ChevronLeft size={44} strokeWidth={2.5} aria-hidden="true" />
+                      </>
+                    )}
+                  </div>
+                )}
+                {stats.practice.feedback &&
+                  stats.practice.feedback.message !== "Aligned with safe lane" && (
+                    <div
+                      key={`${stats.practice.step}-${stats.practice.feedback.kind}-${stats.practice.feedback.message}`}
+                      className="rush-feedback-badge"
+                      data-kind={stats.practice.feedback.kind}
+                      role="status"
+                      aria-live="polite"
+                      aria-label={stats.practice.feedback.message}
+                    >
+                      {stats.practice.feedback.kind === "good" ? (
+                        <Check size={28} strokeWidth={3} aria-hidden="true" />
+                      ) : (
+                        <OctagonX size={28} strokeWidth={2.5} aria-hidden="true" />
                       )}
-                    </>
-                  );
-                })()}
-              </div>
+                    </div>
+                  )}
+              </>
             )}
-          </div>
+          </>
         )}
         {showOverlay && (
           <div className="arcade-overlay" role="status">
@@ -495,12 +500,6 @@ function Game({
               isRushPractice && stats.practice ? (
                 <>
                   <strong>Practice complete</strong>
-                  {stats.practice.feedback && (
-                    <span className="rush-feedback-pill" data-kind={stats.practice.feedback.kind}>
-                      {stats.practice.feedback.kind === "good" ? "✓ " : "! "}
-                      {stats.practice.feedback.message}
-                    </span>
-                  )}
                   <span>
                     Crystals {stats.practice.crystals}/{stats.practice.total} · Bumps{" "}
                     {stats.practice.hits}

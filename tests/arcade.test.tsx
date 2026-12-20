@@ -187,7 +187,7 @@ describe("Neon Rush practice mode", () => {
           lane,
           feedback: {
             kind: "good",
-            message: "Great! You nailed the whole sequence!",
+            message: "Sequence complete",
           },
         },
       });
@@ -225,7 +225,7 @@ describe("Neon Rush practice mode", () => {
         complete: false,
         feedback: {
           kind: "warn",
-          message: "Avoid the barrier — shift lanes!",
+          message: "Barrier hit",
         },
       }),
     });
@@ -281,15 +281,34 @@ describe("Neon Rush practice mode", () => {
             lane: 0,
             feedback: {
               kind: "good",
-              message: "Great! Crystal collected!",
+              message: "Crystal collected",
             },
           },
         });
       });
       expect(mockRushModes.at(-1)).toBe("practice");
-      expect(screen.getByText("Practice · Untimed")).toBeTruthy();
-      expect(screen.getByText("Move slightly right → · Avoid the barrier")).toBeTruthy();
-      expect(screen.getByText("✓ Great! Crystal collected!")).toBeTruthy();
+      expect(screen.getByText("Practice")).toBeTruthy();
+      expect(screen.getByRole("status", { name: "Move right" })).toBeTruthy();
+      expect(screen.getByRole("status", { name: "Crystal collected" })).toBeTruthy();
+      expect(screen.queryByText("Barrier · Dodge")).toBeNull();
+
+      // Aligned lane replaces directional arrow with compact check indicator.
+      act(() => {
+        lastUpdate?.({
+          score: 0,
+          practice: {
+            step: 1,
+            total: PRACTICE_SEQUENCE.length,
+            crystals: 2,
+            hits: 1,
+            complete: false,
+            targetLane: 1,
+            lane: 1,
+          },
+        });
+      });
+      expect(screen.queryByRole("status", { name: "Move right" })).toBeNull();
+      expect(screen.getByRole("status", { name: "In safe lane" })).toBeTruthy();
 
       // Visibility loss pauses cleanly and stays paused on return.
       hidden.mockReturnValue(true);
@@ -316,7 +335,7 @@ describe("Neon Rush practice mode", () => {
       expect(mockDispose).toHaveBeenCalled();
       expect(mockRushModes.at(-1)).toBe("scored");
       expect(screen.getByText("Score")).toBeTruthy();
-      expect(screen.queryByText("Practice · Untimed")).toBeNull();
+      expect(screen.queryByText("Practice")).toBeNull();
       expect(screen.queryByText("Barrier · Dodge")).toBeNull();
       expect(screen.queryByText("Crystal · Collect")).toBeNull();
       expect(screen.queryByText("Crystal · +5")).toBeNull();
