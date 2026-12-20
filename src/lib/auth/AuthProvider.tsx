@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { AuthContext } from "./auth-context";
 import { isAuthConfigured } from "./config";
@@ -8,11 +8,10 @@ import { mapAuthUser } from "./user";
 import type { AuthStatus, AuthUser } from "./types";
 
 import { getSupabaseBrowserClient } from "../supabase/client";
-import { useRef } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { resolveSessionState } from "./session-state";
 import { redirectAfterSignOut } from "./navigation";
-import { hasDirtyDrafts, hasVolatileProgress } from "../progress-store";
+import { hasDirtyDrafts, hasVolatileProgress, setProgressScope } from "../progress-store";
 
 interface AuthProviderProps {
   children: ReactNode;
@@ -30,6 +29,16 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
   const router = useRouter();
 
   const previousUserId = useRef<string | null>(initialUser?.id ?? null);
+  const initializedScope = useRef(false);
+  if (!initializedScope.current) {
+    initializedScope.current = true;
+    setProgressScope(initialUser?.id ?? null);
+  }
+
+  useEffect(() => {
+    setProgressScope(user?.id ?? null);
+  }, [user?.id]);
+
   useEffect(() => {
     if (!isAuthConfigured) {
       return;
@@ -51,6 +60,10 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
       previousUserId.current = currentUserId;
 
       const state = resolveSessionState(currentUser);
+
+      if (identityChanged) {
+        setProgressScope(currentUserId);
+      }
 
       setUser(state.user);
       setStatus(state.status);
@@ -142,6 +155,8 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
         throw authError;
       }
 
+      previousUserId.current = null;
+      setProgressScope(null);
       setUser(null);
 
       setStatus("unauthenticated");
