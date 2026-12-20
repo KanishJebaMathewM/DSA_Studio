@@ -1,3 +1,4 @@
+import type { ProgressEntry as ExpectedProgressEntry } from "../progress-store";
 import { z } from "zod";
 
 import { progressSessionSchema, saveProgressSchema } from "./progress.schemas";
@@ -125,11 +126,16 @@ export function createOfflineQueue(
     return operation;
   }
 
-  function enqueuePatch(problemId: string, patch: ProgressPatch): ProgressOperation {
+  function enqueuePatch(
+    problemId: string,
+    patch: ProgressPatch,
+    expectedCloud?: ExpectedProgressEntry | null,
+  ): ProgressOperation {
     const input = saveProgressSchema.parse({
       expectedUserId: userId,
       problemId,
       patch,
+      ...(expectedCloud !== undefined ? { expectedCloud } : {}),
     });
 
     return persist({
