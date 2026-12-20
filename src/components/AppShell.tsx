@@ -1,5 +1,7 @@
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -7,12 +9,18 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useRouterState } from "@tanstack/react-router";
+import { ClientOnly, useRouterState } from "@tanstack/react-router";
 import { AppSidebar } from "./AppSidebar";
 import { AppHeader } from "./AppHeader";
 import { AppFooter } from "./AppFooter";
 import { ThemeBackground } from "./ThemeBackground";
 import { getTopic } from "@/data/problems";
+import { PetActivityProvider } from "@/lib/pet/pet-context";
+import { CompanionProvider } from "@/lib/pet/companion-context";
+
+const LazyDSAPet = lazy(() =>
+  import("@/components/pet/DSAPet").then((module) => ({ default: module.DSAPet })),
+);
 
 interface ShellContextValue {
   setTitle: (title: string) => void;
@@ -33,6 +41,8 @@ function deriveRouteTitle(pathname: string): string {
   if (pathname === "/revision") return "Revision";
   if (pathname === "/bookmarks") return "Bookmarks";
   if (pathname === "/progress") return "Progress";
+  if (pathname === "/settings") return "Settings";
+  if (pathname === "/pet-studio") return "Pet Studio";
   if (pathname === "/profile" || pathname.startsWith("/profile/")) return "Profile";
   if (pathname.startsWith("/topics/")) {
     const slug = pathname.slice("/topics/".length).replace(/\/$/, "");
@@ -75,31 +85,40 @@ export function PersistentWorkspaceLayout({ children }: { children: ReactNode })
 
   return (
     <ShellContext.Provider value={value}>
-      <div className="relative flex min-h-dvh w-full overflow-x-clip">
-        <a
-          href="#workspace-main"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-background focus:p-3 focus:ring-2 focus:ring-ring"
-        >
-          Skip to main content
-        </a>
-        <ThemeBackground />
-        {/* Full-width proportional responsive workspace */}
-        <div className="relative z-10 flex min-h-dvh w-full px-2.5 sm:px-4 md:px-5 lg:px-6 pt-[var(--workspace-top-inset)] pb-2 md:pb-3 gap-2.5 sm:gap-3 md:gap-4 lg:gap-5 items-stretch">
-          <AppSidebar />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <AppHeader title={headerTitle} />
-            <main
-              key={pathname}
-              id="workspace-main"
-              tabIndex={-1}
-              className="flex flex-1 flex-col w-full pt-[clamp(0.5rem,1.5vh,1rem)] animate-fade-in-up"
+      <CompanionProvider>
+        <PetActivityProvider>
+          <div className="relative flex min-h-dvh w-full overflow-x-clip">
+            <a
+              href="#workspace-main"
+              className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-background focus:p-3 focus:ring-2 focus:ring-ring"
             >
-              {children}
-            </main>
-            <AppFooter />
+              Skip to main content
+            </a>
+            <ThemeBackground />
+            {/* Full-width proportional responsive workspace */}
+            <div className="relative z-10 flex min-h-dvh w-full px-2.5 sm:px-4 md:px-5 lg:px-6 pt-[var(--workspace-top-inset)] pb-2 md:pb-3 gap-2.5 sm:gap-3 md:gap-4 lg:gap-5 items-stretch">
+              <AppSidebar />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <AppHeader title={headerTitle} />
+                <main
+                  key={pathname}
+                  id="workspace-main"
+                  tabIndex={-1}
+                  className="flex flex-1 flex-col w-full pt-[clamp(0.5rem,1.5vh,1rem)] animate-fade-in-up"
+                >
+                  {children}
+                </main>
+                <AppFooter />
+              </div>
+            </div>
+            <ClientOnly fallback={null}>
+              <Suspense fallback={null}>
+                <LazyDSAPet />
+              </Suspense>
+            </ClientOnly>
           </div>
-        </div>
-      </div>
+        </PetActivityProvider>
+      </CompanionProvider>
     </ShellContext.Provider>
   );
 }

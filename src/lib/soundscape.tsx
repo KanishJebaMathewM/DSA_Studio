@@ -1,32 +1,73 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 const TRACK_URL =
   "https://archive.org/download/gs_lo-fi-hip-hop-late-night-lofi-hiphop-focus-music-for-streaming-gaming-working/01%20Background%20Lofi%20Music.mp3";
-const STORAGE_KEY = "dsa-studio-soundscape-enabled";
+export const SOUNDSCAPE_STORAGE_KEY = "dsa-studio-soundscape-enabled";
+export const SOUNDSCAPE_VOLUME_STORAGE_KEY = "dsa-studio-soundscape-volume";
+export const DEFAULT_SOUNDSCAPE_VOLUME = 0.35;
+
+export function clampSoundscapeVolume(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_SOUNDSCAPE_VOLUME;
+  return Math.max(0, Math.min(1, Math.round(value * 100) / 100));
+}
+
+function readStoredVolume(): number {
+  if (typeof window === "undefined") return DEFAULT_SOUNDSCAPE_VOLUME;
+  try {
+    const raw = window.localStorage.getItem(SOUNDSCAPE_VOLUME_STORAGE_KEY);
+    if (raw === null) return DEFAULT_SOUNDSCAPE_VOLUME;
+    const parsed = Number.parseFloat(raw);
+    return Number.isFinite(parsed) ? clampSoundscapeVolume(parsed) : DEFAULT_SOUNDSCAPE_VOLUME;
+  } catch {
+    return DEFAULT_SOUNDSCAPE_VOLUME;
+  }
+}
 
 interface SoundscapeContextValue {
   isOn: boolean;
+  volume: number;
+  error: string | null;
   toggle: () => void;
+  setEnabled: (enabled: boolean) => void;
+  setVolume: (volume: number) => void;
 }
 
 const SoundscapeContext = createContext<SoundscapeContextValue | null>(null);
 
 export function SoundscapeProvider({ children }: { children: ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const userDisabledRef = useRef<boolean>(false);
+  const userDisabledRef = useRef<boolean>(true);
   const cleanupGestureRef = useRef<(() => void) | null>(null);
   const [isOn, setIsOn] = useState(false);
+  const [volume, setVolumeState] = useState<number>(DEFAULT_SOUNDSCAPE_VOLUME);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    // Default to off unless explicitly enabled by user
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(SOUNDSCAPE_STORAGE_KEY);
+    } catch {
+      saved = null;
+    }
+    const savedVolume = readStoredVolume();
+    // Default to off unless explicitly enabled by user.
     const shouldPlay = saved === "true";
 
     const audio = new Audio(TRACK_URL);
     audio.loop = true;
-    audio.volume = 0.35;
+    audio.volume = savedVolume;
     audio.preload = shouldPlay ? "auto" : "none";
     audioRef.current = audio;
+    setVolumeState(savedVolume);
 
     if (!shouldPlay) {
       userDisabledRef.current = true;
@@ -39,7 +80,7 @@ export function SoundscapeProvider({ children }: { children: ReactNode }) {
       if (playPromise !== undefined) {
         playPromise.catch(() => {
           // If browser autoplay policy prevents unmuted playback without interaction,
-          // attach a one-time gesture listener so it starts on the user's first click or keystroke.
+          // attach a one-time gesture listener so it starts on the user's first interaction.
           if (userDisabledRef.current) return;
 
           const startOnGesture = () => {
@@ -63,12 +104,13 @@ export function SoundscapeProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    // Sync state across multiple tabs
+    // Sync enabled state and volume across multiple tabs.
     const handleStorageChange = (e: StorageEvent) => {
-      if ((e.key === STORAGE_KEY || e.key === null) && audioRef.current) {
+      if ((e.key === SOUNDSCAPE_STORAGE_KEY || e.key === null) && audioRef.current) {
         if (e.newValue === "true") {
           userDisabledRef.current = false;
           setIsOn(true);
+          setError(null);
           audioRef.current.play().catch(() => {});
         } else {
           userDisabledRef.current = true;
@@ -76,6 +118,11 @@ export function SoundscapeProvider({ children }: { children: ReactNode }) {
           audioRef.current.pause();
           setIsOn(false);
         }
+      }
+      if ((e.key === SOUNDSCAPE_VOLUME_STORAGE_KEY || e.key === null) && audioRef.current) {
+        const nextVol = readStoredVolume();
+        audioRef.current.volume = nextVol;
+        setVolumeState(nextVol);
       }
     };
     window.addEventListener("storage", handleStorageChange);
@@ -89,38 +136,82 @@ export function SoundscapeProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const toggle = () => {
+  const setEnabled = useCallback((nextEnabled: boolean) => {
     const audio = audioRef.current;
-    if (!audio) return;
-
-    if (isOn) {
+    if (!nextEnabled) {
       userDisabledRef.current = true;
       cleanupGestureRef.current?.();
-      audio.pause();
+      audio?.pause();
       setIsOn(false);
-      localStorage.setItem(STORAGE_KEY, "false");
-    } else {
-      userDisabledRef.current = false;
-      audio
-        .play()
-        .then(() => {
-          setIsOn(true);
-          localStorage.setItem(STORAGE_KEY, "true");
-        })
-        .catch((err) => {
-          console.warn("Failed to play soundscape:", err);
-          setIsOn(false);
-          userDisabledRef.current = true;
-          localStorage.setItem(STORAGE_KEY, "false");
-        });
+      setError(null);
+      try {
+        localStorage.setItem(SOUNDSCAPE_STORAGE_KEY, "false");
+      } catch {
+        // Ignore storage errors.
+      }
+      return;
     }
-  };
 
-  return (
-    <SoundscapeContext.Provider value={{ isOn, toggle }}>
-      {children}
-    </SoundscapeContext.Provider>
+    userDisabledRef.current = false;
+    cleanupGestureRef.current?.();
+    setError(null);
+    if (!audio) {
+      setIsOn(true);
+      try {
+        localStorage.setItem(SOUNDSCAPE_STORAGE_KEY, "true");
+      } catch {
+        // Ignore storage errors.
+      }
+      return;
+    }
+
+    audio.preload = "auto";
+    audio
+      .play()
+      .then(() => {
+        setIsOn(true);
+        try {
+          localStorage.setItem(SOUNDSCAPE_STORAGE_KEY, "true");
+        } catch {
+          // Ignore storage errors.
+        }
+      })
+      .catch((err) => {
+        console.warn("Failed to play soundscape:", err);
+        setIsOn(false);
+        userDisabledRef.current = true;
+        setError("Playback couldn't start. Check your browser audio permissions or connection.");
+        try {
+          localStorage.setItem(SOUNDSCAPE_STORAGE_KEY, "false");
+        } catch {
+          // Ignore storage errors.
+        }
+      });
+  }, []);
+
+  const toggle = useCallback(() => {
+    setEnabled(!isOn);
+  }, [isOn, setEnabled]);
+
+  const setVolume = useCallback((nextVolume: number) => {
+    const clamped = clampSoundscapeVolume(nextVolume);
+    setVolumeState(clamped);
+    if (audioRef.current) {
+      audioRef.current.volume = clamped;
+    }
+    try {
+      localStorage.setItem(SOUNDSCAPE_VOLUME_STORAGE_KEY, String(clamped));
+    } catch {
+      // Ignore storage errors.
+    }
+  }, []);
+
+  const value = useMemo<SoundscapeContextValue>(
+    () => ({ isOn, volume, error, toggle, setEnabled, setVolume }),
+    [isOn, volume, error, toggle, setEnabled, setVolume],
   );
+
+  return <SoundscapeContext.Provider value={value}>{children}</SoundscapeContext.Provider>;
 }
 
 export function useSoundscape(): SoundscapeContextValue {

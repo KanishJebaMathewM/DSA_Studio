@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { getProblem, getTopic, TOPICS } from "@/data/problems";
 import { useStudySession } from "@/hooks/use-study-session";
+import { useReportPetPracticing } from "@/lib/pet/pet-context";
 import { useProgress, useProgressAccess, useProgressActions } from "@/lib/progress-store";
 import {
   buildStudyPlan,
@@ -112,6 +113,7 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
   const position = session && current ? session.items.indexOf(current) + 1 : 0;
   const problem = current ? getProblem(current.problemId) : undefined;
   const visualizer = current ? getVisualizationForProblem(current.problemId) : undefined;
+  useReportPetPracticing("study-session", Boolean(current && problem));
 
   function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

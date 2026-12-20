@@ -14,11 +14,13 @@ import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as BookmarksRouteImport } from './routes/bookmarks'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as NotesRouteImport } from './routes/notes'
+import { Route as PetStudioRouteImport } from './routes/pet-studio'
 import { Route as PracticeRouteImport } from './routes/practice'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as ProblemsRouteImport } from './routes/problems'
 import { Route as ProgressRouteImport } from './routes/progress'
 import { Route as RevisionRouteImport } from './routes/revision'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as StudyRouteImport } from './routes/study'
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated.profile'
 import { Route as AuthenticatedSheetsRouteImport } from './routes/_authenticated.sheets'
@@ -61,6 +63,11 @@ const NotesRoute = NotesRouteImport.update({
   path: '/notes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PetStudioRoute = PetStudioRouteImport.update({
+  id: '/pet-studio',
+  path: '/pet-studio',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PracticeRoute = PracticeRouteImport.update({
   id: '/practice',
   path: '/practice',
@@ -84,6 +91,11 @@ const ProgressRoute = ProgressRouteImport.update({
 const RevisionRoute = RevisionRouteImport.update({
   id: '/revision',
   path: '/revision',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StudyRoute = StudyRouteImport.update({
@@ -178,11 +190,13 @@ export interface FileRoutesByFullPath {
   '/bookmarks': typeof BookmarksRoute
   '/login': typeof LoginRoute
   '/notes': typeof NotesRoute
+  '/pet-studio': typeof PetStudioRoute
   '/practice': typeof PracticeRoute
   '/pricing': typeof PricingRoute
   '/problems': typeof ProblemsRoute
   '/progress': typeof ProgressRoute
   '/revision': typeof RevisionRoute
+  '/settings': typeof SettingsRoute
   '/study': typeof StudyRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/sheets': typeof AuthenticatedSheetsRoute
@@ -206,11 +220,13 @@ export interface FileRoutesByTo {
   '/bookmarks': typeof BookmarksRoute
   '/login': typeof LoginRoute
   '/notes': typeof NotesRoute
+  '/pet-studio': typeof PetStudioRoute
   '/practice': typeof PracticeRoute
   '/pricing': typeof PricingRoute
   '/problems': typeof ProblemsRoute
   '/progress': typeof ProgressRoute
   '/revision': typeof RevisionRoute
+  '/settings': typeof SettingsRoute
   '/study': typeof StudyRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/sheets': typeof AuthenticatedSheetsRoute
@@ -236,11 +252,13 @@ export interface FileRoutesById {
   '/bookmarks': typeof BookmarksRoute
   '/login': typeof LoginRoute
   '/notes': typeof NotesRoute
+  '/pet-studio': typeof PetStudioRoute
   '/practice': typeof PracticeRoute
   '/pricing': typeof PricingRoute
   '/problems': typeof ProblemsRoute
   '/progress': typeof ProgressRoute
   '/revision': typeof RevisionRoute
+  '/settings': typeof SettingsRoute
   '/study': typeof StudyRoute
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
   '/_authenticated/sheets': typeof AuthenticatedSheetsRoute
@@ -266,11 +284,13 @@ export interface FileRouteTypes {
     | '/bookmarks'
     | '/login'
     | '/notes'
+    | '/pet-studio'
     | '/practice'
     | '/pricing'
     | '/problems'
     | '/progress'
     | '/revision'
+    | '/settings'
     | '/study'
     | '/profile'
     | '/sheets'
@@ -294,11 +314,13 @@ export interface FileRouteTypes {
     | '/bookmarks'
     | '/login'
     | '/notes'
+    | '/pet-studio'
     | '/practice'
     | '/pricing'
     | '/problems'
     | '/progress'
     | '/revision'
+    | '/settings'
     | '/study'
     | '/profile'
     | '/sheets'
@@ -323,11 +345,13 @@ export interface FileRouteTypes {
     | '/bookmarks'
     | '/login'
     | '/notes'
+    | '/pet-studio'
     | '/practice'
     | '/pricing'
     | '/problems'
     | '/progress'
     | '/revision'
+    | '/settings'
     | '/study'
     | '/_authenticated/profile'
     | '/_authenticated/sheets'
@@ -353,11 +377,13 @@ export interface RootRouteChildren {
   BookmarksRoute: typeof BookmarksRoute
   LoginRoute: typeof LoginRoute
   NotesRoute: typeof NotesRoute
+  PetStudioRoute: typeof PetStudioRoute
   PracticeRoute: typeof PracticeRoute
   PricingRoute: typeof PricingRoute
   ProblemsRoute: typeof ProblemsRoute
   ProgressRoute: typeof ProgressRoute
   RevisionRoute: typeof RevisionRoute
+  SettingsRoute: typeof SettingsRoute
   StudyRoute: typeof StudyRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   ProfileSlugRoute: typeof ProfileSlugRoute
@@ -411,6 +437,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NotesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/pet-studio': {
+      id: '/pet-studio'
+      path: '/pet-studio'
+      fullPath: '/pet-studio'
+      preLoaderRoute: typeof PetStudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/practice': {
       id: '/practice'
       path: '/practice'
@@ -444,6 +477,13 @@ declare module '@tanstack/react-router' {
       path: '/revision'
       fullPath: '/revision'
       preLoaderRoute: typeof RevisionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/study': {
@@ -590,11 +630,13 @@ const rootRouteChildren: RootRouteChildren = {
   BookmarksRoute: BookmarksRoute,
   LoginRoute: LoginRoute,
   NotesRoute: NotesRoute,
+  PetStudioRoute: PetStudioRoute,
   PracticeRoute: PracticeRoute,
   PricingRoute: PricingRoute,
   ProblemsRoute: ProblemsRoute,
   ProgressRoute: ProgressRoute,
   RevisionRoute: RevisionRoute,
+  SettingsRoute: SettingsRoute,
   StudyRoute: StudyRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   ProfileSlugRoute: ProfileSlugRoute,

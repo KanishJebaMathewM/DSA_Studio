@@ -17,7 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { LayoutDashboard } from "lucide-react";
+import { LayoutDashboard, Settings } from "lucide-react";
 
 export function UserMenu() {
   const { user, isLoading, isAuthenticated, signOut } = useAuth();
@@ -107,6 +107,12 @@ export function UserMenu() {
           <Link to="/workspace" className="cursor-pointer">
             <LayoutDashboard className="mr-2 size-4" />
             My Workspace
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link to="/settings" className="cursor-pointer">
+            <Settings className="mr-2 size-4" />
+            Settings
           </Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
