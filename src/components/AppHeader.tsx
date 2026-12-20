@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   BarChart3,
   Folders,
+  Heart,
   Tags,
   Bookmark,
   Boxes,
@@ -54,6 +55,7 @@ const quickLinks = [
   { to: "/sheets", label: "My sheets", icon: Folders },
   { to: "/progress", label: "Progress", icon: BarChart3 },
   { to: "/pricing", label: "Pricing", icon: Tags },
+  { to: "/support", label: "Support", icon: Heart },
 ] as const;
 
 const filterablePaths = new Set(["/", "/practice", "/revision", "/bookmarks", "/progress"]);
@@ -290,6 +292,12 @@ export function AppHeader({ title }: { title: string }) {
             <GitHubStarsButton />
           </div>
           <GoProLink />
+          <Button asChild variant="outline" size="sm" className="shrink-0 gap-1 px-2 sm:px-3">
+            <Link to="/support">
+              <Heart aria-hidden="true" className="size-3.5" />
+              Support
+            </Link>
+          </Button>
         </div>
         <UserMenu />
       </header>

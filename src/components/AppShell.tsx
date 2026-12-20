@@ -28,6 +28,7 @@ function deriveRouteTitle(pathname: string): string {
   if (pathname === "/notes") return "Notes Library";
   if (pathname === "/sheets") return "My Sheets";
   if (pathname === "/pricing") return "Pricing";
+  if (pathname === "/support") return "Support";
   if (pathname === "/visualizations" || pathname.startsWith("/visualizations/"))
     return "Visualizations";
   if (pathname === "/revision") return "Revision";

@@ -20,6 +20,7 @@ import { Route as ProblemsRouteImport } from './routes/problems'
 import { Route as ProgressRouteImport } from './routes/progress'
 import { Route as RevisionRouteImport } from './routes/revision'
 import { Route as StudyRouteImport } from './routes/study'
+import { Route as SupportRouteImport } from './routes/support'
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated.profile'
 import { Route as AuthenticatedSheetsRouteImport } from './routes/_authenticated.sheets'
 import { Route as AuthenticatedWorkspaceRouteImport } from './routes/_authenticated.workspace'
@@ -89,6 +90,11 @@ const RevisionRoute = RevisionRouteImport.update({
 const StudyRoute = StudyRouteImport.update({
   id: '/study',
   path: '/study',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportRoute = SupportRouteImport.update({
+  id: '/support',
+  path: '/support',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedProfileRoute = AuthenticatedProfileRouteImport.update({
@@ -184,6 +190,7 @@ export interface FileRoutesByFullPath {
   '/progress': typeof ProgressRoute
   '/revision': typeof RevisionRoute
   '/study': typeof StudyRoute
+  '/support': typeof SupportRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/sheets': typeof AuthenticatedSheetsRoute
   '/workspace': typeof AuthenticatedWorkspaceRoute
@@ -212,6 +219,7 @@ export interface FileRoutesByTo {
   '/progress': typeof ProgressRoute
   '/revision': typeof RevisionRoute
   '/study': typeof StudyRoute
+  '/support': typeof SupportRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/sheets': typeof AuthenticatedSheetsRoute
   '/workspace': typeof AuthenticatedWorkspaceRoute
@@ -242,6 +250,7 @@ export interface FileRoutesById {
   '/progress': typeof ProgressRoute
   '/revision': typeof RevisionRoute
   '/study': typeof StudyRoute
+  '/support': typeof SupportRoute
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
   '/_authenticated/sheets': typeof AuthenticatedSheetsRoute
   '/_authenticated/workspace': typeof AuthenticatedWorkspaceRoute
@@ -272,6 +281,7 @@ export interface FileRouteTypes {
     | '/progress'
     | '/revision'
     | '/study'
+    | '/support'
     | '/profile'
     | '/sheets'
     | '/workspace'
@@ -300,6 +310,7 @@ export interface FileRouteTypes {
     | '/progress'
     | '/revision'
     | '/study'
+    | '/support'
     | '/profile'
     | '/sheets'
     | '/workspace'
@@ -329,6 +340,7 @@ export interface FileRouteTypes {
     | '/progress'
     | '/revision'
     | '/study'
+    | '/support'
     | '/_authenticated/profile'
     | '/_authenticated/sheets'
     | '/_authenticated/workspace'
@@ -359,6 +371,7 @@ export interface RootRouteChildren {
   ProgressRoute: typeof ProgressRoute
   RevisionRoute: typeof RevisionRoute
   StudyRoute: typeof StudyRoute
+  SupportRoute: typeof SupportRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   ProfileSlugRoute: typeof ProfileSlugRoute
   RCodeRoute: typeof RCodeRoute
@@ -451,6 +464,13 @@ declare module '@tanstack/react-router' {
       path: '/study'
       fullPath: '/study'
       preLoaderRoute: typeof StudyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support': {
+      id: '/support'
+      path: '/support'
+      fullPath: '/support'
+      preLoaderRoute: typeof SupportRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/profile': {
@@ -596,6 +616,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProgressRoute: ProgressRoute,
   RevisionRoute: RevisionRoute,
   StudyRoute: StudyRoute,
+  SupportRoute: SupportRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   ProfileSlugRoute: ProfileSlugRoute,
   RCodeRoute: RCodeRoute,

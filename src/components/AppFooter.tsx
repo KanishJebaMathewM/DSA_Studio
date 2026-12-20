@@ -1,4 +1,5 @@
-import { Bug, GitPullRequest, Scale } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Bug, GitPullRequest, Heart, Scale } from "lucide-react";
 import { StudioLogo } from "@/components/StudioLogo";
 
 const REPO_URL = "https://github.com/KanishJebaMathewM/DSA_Studio";
@@ -39,6 +40,13 @@ export function AppFooter() {
           aria-label="Footer links"
           className="order-3 flex w-full flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-border/40 pt-2.5 text-fluid-xs text-muted-foreground sm:justify-start sm:gap-x-5 lg:order-2 lg:w-auto lg:justify-center lg:border-t-0 lg:pt-0"
         >
+          <Link
+            to="/support"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap transition-colors hover:text-foreground"
+          >
+            <Heart aria-hidden="true" className="h-[var(--icon-xs)] w-[var(--icon-xs)] shrink-0" />
+            <span>Support DSA Studio</span>
+          </Link>
           <a
             href={ISSUES_URL}
             target="_blank"
