@@ -232,11 +232,34 @@ interface GameProps {
   onStartScored?: () => void;
 }
 
-function getPracticeCue(practice: PracticeView): string {
-  if (practice.complete) return "Sequence complete";
-  if (practice.lane < practice.targetLane) return "Steer right →";
-  if (practice.lane > practice.targetLane) return "← Steer left";
-  return "Hold lane ✓";
+function getPracticeCue(practice: PracticeView): {
+  text: string;
+  tone: "guide" | "good";
+} {
+  if (practice.complete) {
+    return { text: "Great job! Sequence complete!", tone: "good" };
+  }
+  if (practice.lane < practice.targetLane) {
+    const steps = practice.targetLane - practice.lane;
+    return {
+      text:
+        steps === 2
+          ? "Shift right →→ · Avoid the barrier"
+          : "Move slightly right → · Avoid the barrier",
+      tone: "guide",
+    };
+  }
+  if (practice.lane > practice.targetLane) {
+    const steps = practice.lane - practice.targetLane;
+    return {
+      text:
+        steps === 2
+          ? "←← Shift left · Avoid the barrier"
+          : "← Move slightly left · Avoid the barrier",
+      tone: "guide",
+    };
+  }
+  return { text: "✓ Correct! You're in the right lane", tone: "good" };
 }
 
 function RushLegend({ isPractice }: { isPractice: boolean }) {
@@ -412,11 +435,34 @@ function Game({
             {isRush && (
               <div className="rush-hud-cues">
                 <RushLegend isPractice={isRushPractice} />
-                {isRushPractice && stats.practice && (
-                  <span className="rush-cue-pill" role="status" aria-live="polite">
-                    {getPracticeCue(stats.practice)}
-                  </span>
-                )}
+                {isRushPractice &&
+                  stats.practice &&
+                  (() => {
+                    const cue = getPracticeCue(stats.practice);
+                    return (
+                      <>
+                        <span
+                          className="rush-cue-pill"
+                          data-tone={cue.tone}
+                          role="status"
+                          aria-live="polite"
+                        >
+                          {cue.text}
+                        </span>
+                        {stats.practice.feedback && (
+                          <span
+                            className="rush-feedback-pill"
+                            data-kind={stats.practice.feedback.kind}
+                            role="status"
+                            aria-live="polite"
+                          >
+                            {stats.practice.feedback.kind === "good" ? "✓ " : "! "}
+                            {stats.practice.feedback.message}
+                          </span>
+                        )}
+                      </>
+                    );
+                  })()}
               </div>
             )}
           </div>
@@ -451,6 +497,12 @@ function Game({
               isRushPractice && stats.practice ? (
                 <>
                   <strong>Practice complete</strong>
+                  {stats.practice.feedback && (
+                    <span className="rush-feedback-pill" data-kind={stats.practice.feedback.kind}>
+                      {stats.practice.feedback.kind === "good" ? "✓ " : "! "}
+                      {stats.practice.feedback.message}
+                    </span>
+                  )}
                   <span>
                     Crystals {stats.practice.crystals}/{stats.practice.total} · Bumps{" "}
                     {stats.practice.hits}

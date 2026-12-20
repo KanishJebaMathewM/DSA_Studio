@@ -23,6 +23,12 @@ export const PRACTICE_SEQUENCE: readonly PracticeStep[] = [
   { gateLane: -1, crystalLane: 0 },
 ];
 
+const CRYSTAL_PRAISE = [
+  "Great! Crystal collected!",
+  "Correct! You're doing it right!",
+  "Awesome! Keep it up!",
+] as const;
+
 const LANE_WIDTH = 2.08;
 const ROW_SPACING = 16;
 
@@ -53,20 +59,20 @@ function createLabelMaterial(
   disposables: Array<{ dispose: () => void }>,
 ): T.SpriteMaterial | null {
   const texture = createCanvasTexture(
-    256,
-    72,
+    288,
+    84,
     (ctx, w, h) => {
-      const r = 18;
+      const r = 20;
       ctx.clearRect(0, 0, w, h);
       ctx.fillStyle = bg;
       ctx.strokeStyle = border;
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 7;
       ctx.beginPath();
       ctx.roundRect(6, 6, w - 12, h - 12, r);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = fg;
-      ctx.font = "800 32px system-ui, -apple-system, sans-serif";
+      ctx.font = "900 38px system-ui, -apple-system, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(label, w / 2, h / 2 + 1);
@@ -276,9 +282,9 @@ export function rush(
     }
     if (gateBadgeMaterial) {
       const gateBadge = new T.Sprite(gateBadgeMaterial);
-      gateBadge.scale.set(1.65, 0.46, 1);
+      gateBadge.scale.set(2.05, 0.6, 1);
       gateBadge.renderOrder = 10;
-      gateBadge.position.set(0, 1.98, 0.15);
+      gateBadge.position.set(0, 2.08, 0.15);
       gate.add(gateBadge);
     }
     // Tall floating diamond crystal with orbiting ring and ground lane marker.
@@ -296,7 +302,7 @@ export function rush(
     let crystalBadge: T.Sprite | null = null;
     if (crystalBadgeMaterial) {
       crystalBadge = new T.Sprite(crystalBadgeMaterial);
-      crystalBadge.scale.set(1.65, 0.46, 1);
+      crystalBadge.scale.set(2.05, 0.6, 1);
       crystalBadge.renderOrder = 10;
       crystal.add(crystalBadge);
     }
@@ -322,7 +328,14 @@ export function rush(
     ended = false,
     practiceCrystals = 0,
     practiceHits = 0,
-    passedCount = 0;
+    passedCount = 0,
+    feedbackTimer = 0;
+  let practiceFeedback: { kind: "good" | "warn"; message: string } | undefined;
+
+  function setFeedback(kind: "good" | "warn", message: string) {
+    practiceFeedback = { kind, message };
+    feedbackTimer = 2.4;
+  }
 
   function emitPractice(complete = false) {
     const total = PRACTICE_SEQUENCE.length;
@@ -338,6 +351,7 @@ export function rush(
         complete,
         targetLane: complete ? lane : nextStep.crystalLane,
         lane,
+        ...(practiceFeedback ? { feedback: practiceFeedback } : {}),
       },
     });
   }
@@ -350,7 +364,15 @@ export function rush(
     const next = T.MathUtils.clamp(lane + direction, -1, 1) as -1 | 0 | 1;
     if (next === lane) return;
     lane = next;
-    if (isPractice) emitPractice(false);
+    if (isPractice) {
+      const currentStep = PRACTICE_SEQUENCE[Math.min(passedCount, PRACTICE_SEQUENCE.length - 1)];
+      if (lane === currentStep.crystalLane) {
+        setFeedback("good", "Correct! You're doing it right!");
+      } else if (lane === currentStep.gateLane) {
+        setFeedback("warn", "Watch out — avoid the barrier!");
+      }
+      emitPractice(false);
+    }
   }
   return {
     camera,
@@ -373,6 +395,13 @@ export function rush(
       ship.rotation.z = reduced ? 0 : -offset * 0.19;
       shadow.position.x = ship.position.x;
       blink = Math.max(0, blink - dt);
+      if (isPractice && feedbackTimer > 0) {
+        feedbackTimer = Math.max(0, feedbackTimer - dt);
+        if (feedbackTimer === 0 && practiceFeedback) {
+          practiceFeedback = undefined;
+          emitPractice(false);
+        }
+      }
       ship.visible = reduced || Math.cos(blink * 20) > -0.4;
       jets.forEach((jet) => (jet.scale.y = 0.96 + 0.09 * Math.sin(time * 27)));
       for (const row of rows) {
@@ -383,7 +412,7 @@ export function rush(
         gem.position.y = bob;
         halo.position.y = bob;
         halo.rotation.z = time * 1.8;
-        if (crystalBadge) crystalBadge.position.set(0, bob + 1.18, 0);
+        if (crystalBadge) crystalBadge.position.set(0, bob + 1.28, 0);
         if (!row.passed && group.position.z >= 0) {
           row.passed = true;
           if (isPractice) {
@@ -393,15 +422,27 @@ export function rush(
               tone(190, 0.44, 52);
               fx.burst(ship.position, pink, reduced ? 5 : 22);
               gate.visible = false;
+              setFeedback("warn", "Avoid the barrier — shift lanes!");
             } else if (Math.abs(ship.position.x - crystal.position.x) < 0.95) {
               practiceCrystals++;
               crystal.visible = false;
               tone(660, 0.4, 990);
               fx.burst(ship.position, "#ffdf48", reduced ? 6 : 24);
+              setFeedback("good", CRYSTAL_PRAISE[(practiceCrystals - 1) % CRYSTAL_PRAISE.length]);
+            } else {
+              setFeedback("good", "Great dodge! Barrier avoided!");
             }
             passedCount++;
             const complete = passedCount >= PRACTICE_SEQUENCE.length;
             ended = complete;
+            if (complete) {
+              setFeedback(
+                "good",
+                practiceHits === 0
+                  ? "Great! You nailed the whole sequence!"
+                  : "Great effort! Ready for a scored run!",
+              );
+            }
             emitPractice(complete);
           } else {
             if (Math.abs(ship.position.x - gate.position.x) < 1.14) {

@@ -231,70 +231,102 @@
   border-color: #52fbff66;
 }
 .rush-mode-badge {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: #52fbff;
 }
 .rush-hud-stat {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-weight: 600;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 700;
 }
 .rush-hud-cues {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
+  gap: 7px;
 }
 .rush-legend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
 }
 .rush-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 11px;
+  padding: 5px 13px;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  border: 1px solid #ffffff38;
+  border: 2px solid #ffffff45;
   backdrop-filter: blur(6px);
 }
 .rush-chip-barrier {
   color: #fff1f7;
-  border-color: #ff6ba8b8;
+  border-color: #ff6ba8d9;
   background: repeating-linear-gradient(
     -45deg,
-    #4c0b29d9,
-    #4c0b29d9 5px,
-    #781442d9 5px,
-    #781442d9 10px
+    #4c0b29eb,
+    #4c0b29eb 6px,
+    #781442eb 6px,
+    #781442eb 12px
   );
 }
 .rush-chip-crystal {
   color: #fff8cc;
-  border-color: #ffd528cc;
+  border-color: #ffd528e6;
   border-style: dashed;
-  background: #312004d9;
+  background: #312004eb;
 }
 .rush-cue-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #0b1024;
+  padding: 7px 16px;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: #071024;
   background: #52fbff;
+  border: 2px solid #c2fdff;
+  box-shadow: 0 6px 20px rgba(82, 251, 255, 0.35);
+  text-align: center;
+}
+.rush-cue-pill[data-tone="good"] {
+  color: #052e16;
+  background: #4ade80;
+  border-color: #bbf7d0;
+  box-shadow: 0 6px 20px rgba(74, 222, 128, 0.4);
+}
+.rush-feedback-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 6px 16px;
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: #052e16;
+  background: #4ade80;
+  border: 2px solid #bbf7d0;
+  box-shadow: 0 6px 20px rgba(34, 197, 94, 0.4);
+  text-align: center;
+}
+.rush-feedback-pill[data-kind="warn"] {
+  color: #2b0614;
+  background: #ff87b7;
+  border-color: #ffd4e5;
+  box-shadow: 0 6px 20px rgba(255, 77, 148, 0.35);
 }
 .arcade-overlay {
   position: absolute;
@@ -353,20 +385,21 @@
 .rush-hint-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: #e6e9ff;
+  gap: 5px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #eef0ff;
 }
 .rush-hint-pill kbd {
   display: inline-block;
-  min-width: 20px;
-  padding: 1px 5px;
+  min-width: 22px;
+  padding: 2px 6px;
   border-radius: 5px;
-  border: 1px solid #ffffff45;
+  border: 1px solid #ffffff59;
   background: #1e2240;
   font-family: inherit;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 800;
   line-height: 1.3;
   color: #fff;
 }
@@ -375,16 +408,16 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
 }
 .rush-quick-actions button {
   border-radius: 999px;
-  padding: 5px 12px;
-  font-size: 12px;
-  font-weight: 600;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 700;
   color: #fafbff;
   background: #1f2444;
-  border: 1px solid #ffffff40;
+  border: 1px solid #ffffff4d;
 }
 .rush-quick-actions button.rush-quick-primary {
   color: #15172b;
@@ -453,17 +486,21 @@
     padding: 4px 11px;
     font-size: 12px;
   }
-  .rush-chip,
-  .rush-cue-pill {
-    font-size: 10px;
-    padding: 3px 8px;
+  .rush-chip {
+    font-size: 11.5px;
+    padding: 4px 10px;
+  }
+  .rush-cue-pill,
+  .rush-feedback-pill {
+    font-size: 13px;
+    padding: 5px 12px;
   }
   .rush-hint-pill {
-    font-size: 11px;
+    font-size: 12.5px;
   }
   .rush-quick-actions button {
-    font-size: 11px;
-    padding: 4px 10px;
+    font-size: 12px;
+    padding: 5px 11px;
   }
 }
 @media (max-height: 490px) {

@@ -185,6 +185,10 @@ describe("Neon Rush practice mode", () => {
           complete: true,
           targetLane: PRACTICE_SEQUENCE[PRACTICE_SEQUENCE.length - 1].crystalLane,
           lane,
+          feedback: {
+            kind: "good",
+            message: "Great! You nailed the whole sequence!",
+          },
         },
       });
       // Practice never reports lives or non-zero score.
@@ -219,6 +223,10 @@ describe("Neon Rush practice mode", () => {
         hits: 1,
         crystals: 0,
         complete: false,
+        feedback: {
+          kind: "warn",
+          message: "Avoid the barrier — shift lanes!",
+        },
       }),
     });
     const finishTime = (14 + (PRACTICE_SEQUENCE.length - 1) * 16) / PRACTICE_SPEED + 0.15;
@@ -271,12 +279,17 @@ describe("Neon Rush practice mode", () => {
             complete: false,
             targetLane: 1,
             lane: 0,
+            feedback: {
+              kind: "good",
+              message: "Great! Crystal collected!",
+            },
           },
         });
       });
       expect(mockRushModes.at(-1)).toBe("practice");
       expect(screen.getByText("Practice · Untimed")).toBeTruthy();
-      expect(screen.getByText("Steer right →")).toBeTruthy();
+      expect(screen.getByText("Move slightly right → · Avoid the barrier")).toBeTruthy();
+      expect(screen.getByText("✓ Great! Crystal collected!")).toBeTruthy();
 
       // Visibility loss pauses cleanly and stays paused on return.
       hidden.mockReturnValue(true);
