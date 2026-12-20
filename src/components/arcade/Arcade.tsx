@@ -262,7 +262,7 @@ function getPracticeCue(practice: PracticeView): {
   return { text: "✓ Correct! You're in the right lane", tone: "good" };
 }
 
-function RushLegend({ isPractice }: { isPractice: boolean }) {
+function RushLegend() {
   return (
     <div className="rush-legend" aria-label="Object guide">
       <span className="rush-chip rush-chip-barrier">
@@ -271,7 +271,7 @@ function RushLegend({ isPractice }: { isPractice: boolean }) {
       </span>
       <span className="rush-chip rush-chip-crystal">
         <Gem size={13} aria-hidden="true" />
-        <span>{isPractice ? "Crystal · Collect" : "Crystal · +5"}</span>
+        <span>Crystal · Collect</span>
       </span>
     </div>
   );
@@ -432,37 +432,35 @@ function Game({
                 )}
               </div>
             )}
-            {isRush && (
+            {isRushPractice && stats.practice && (
               <div className="rush-hud-cues">
-                <RushLegend isPractice={isRushPractice} />
-                {isRushPractice &&
-                  stats.practice &&
-                  (() => {
-                    const cue = getPracticeCue(stats.practice);
-                    return (
-                      <>
+                <RushLegend />
+                {(() => {
+                  const cue = getPracticeCue(stats.practice);
+                  return (
+                    <>
+                      <span
+                        className="rush-cue-pill"
+                        data-tone={cue.tone}
+                        role="status"
+                        aria-live="polite"
+                      >
+                        {cue.text}
+                      </span>
+                      {stats.practice.feedback && (
                         <span
-                          className="rush-cue-pill"
-                          data-tone={cue.tone}
+                          className="rush-feedback-pill"
+                          data-kind={stats.practice.feedback.kind}
                           role="status"
                           aria-live="polite"
                         >
-                          {cue.text}
+                          {stats.practice.feedback.kind === "good" ? "✓ " : "! "}
+                          {stats.practice.feedback.message}
                         </span>
-                        {stats.practice.feedback && (
-                          <span
-                            className="rush-feedback-pill"
-                            data-kind={stats.practice.feedback.kind}
-                            role="status"
-                            aria-live="polite"
-                          >
-                            {stats.practice.feedback.kind === "good" ? "✓ " : "! "}
-                            {stats.practice.feedback.message}
-                          </span>
-                        )}
-                      </>
-                    );
-                  })()}
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             )}
           </div>
@@ -483,7 +481,7 @@ function Game({
               <>
                 <strong>Neon Rush</strong>
                 <span>Try a steady untimed lane drill before starting a live run.</span>
-                <RushLegend isPractice={true} />
+                <RushLegend />
                 <div className="arcade-actions">
                   <button type="button" onClick={onStartScored}>
                     Start scored run

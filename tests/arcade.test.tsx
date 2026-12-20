@@ -317,6 +317,9 @@ describe("Neon Rush practice mode", () => {
       expect(mockRushModes.at(-1)).toBe("scored");
       expect(screen.getByText("Score")).toBeTruthy();
       expect(screen.queryByText("Practice · Untimed")).toBeNull();
+      expect(screen.queryByText("Barrier · Dodge")).toBeNull();
+      expect(screen.queryByText("Crystal · Collect")).toBeNull();
+      expect(screen.queryByText("Crystal · +5")).toBeNull();
     } finally {
       cleanup();
       hidden.mockRestore();
