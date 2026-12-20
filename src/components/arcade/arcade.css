@@ -299,27 +299,31 @@
 }
 .rush-guide-arrow {
   position: absolute;
-  top: 52%;
-  transform: translateY(-50%);
-  display: inline-flex;
-  align-items: center;
-  padding: 8px 4px;
-  border-radius: 999px;
-  color: #52fbff;
-  background: rgba(9, 13, 39, 0.38);
-  border: 1px solid rgba(82, 251, 255, 0.45);
-  opacity: 0.72;
+  top: 63%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
   pointer-events: none;
-  backdrop-filter: blur(4px);
+  filter: drop-shadow(0 4px 12px rgba(9, 13, 39, 0.72))
+    drop-shadow(0 0 18px rgba(82, 251, 255, 0.65));
 }
-.rush-guide-arrow[data-side="left"] {
-  left: clamp(8px, 4vw, 36px);
+.rush-swipe-svg {
+  width: clamp(104px, 22vw, 152px);
+  height: auto;
+  overflow: visible;
 }
-.rush-guide-arrow[data-side="right"] {
-  right: clamp(8px, 4vw, 36px);
+.rush-swipe-svg path {
+  fill: rgba(255, 255, 255, 0.92);
+  stroke: rgba(82, 251, 255, 0.95);
+  stroke-width: 3;
+  stroke-linejoin: round;
 }
-.rush-guide-arrow svg + svg {
-  margin-left: -24px;
+.rush-swipe-svg .rush-chevron-back {
+  opacity: 0.72;
+}
+.rush-swipe-svg .rush-chevron-front {
+  opacity: 0.96;
 }
 .rush-feedback-badge {
   position: absolute;
@@ -345,36 +349,48 @@
   box-shadow: 0 6px 24px rgba(255, 77, 148, 0.32);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .rush-guide-arrow[data-side="left"] {
-    animation: rush-nudge-left 1.1s ease-in-out infinite;
+  .rush-guide-arrow[data-side="left"] .rush-swipe-svg {
+    animation: rush-swipe-left 1.05s cubic-bezier(0.25, 0.8, 0.3, 1) infinite;
   }
-  .rush-guide-arrow[data-side="right"] {
-    animation: rush-nudge-right 1.1s ease-in-out infinite;
+  .rush-guide-arrow[data-side="right"] .rush-swipe-svg {
+    animation: rush-swipe-right 1.05s cubic-bezier(0.25, 0.8, 0.3, 1) infinite;
   }
   .rush-feedback-badge {
     animation: rush-pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2);
   }
 }
-@keyframes rush-nudge-left {
-  0%,
-  100% {
-    transform: translateY(-50%) translateX(0);
-    opacity: 0.58;
+@keyframes rush-swipe-left {
+  0% {
+    transform: translateX(26px) scale(0.92);
+    opacity: 0;
   }
-  50% {
-    transform: translateY(-50%) translateX(-6px);
-    opacity: 0.9;
+  20% {
+    opacity: 0.95;
+  }
+  75% {
+    transform: translateX(-28px) scale(1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(-42px) scale(1.04);
+    opacity: 0;
   }
 }
-@keyframes rush-nudge-right {
-  0%,
-  100% {
-    transform: translateY(-50%) translateX(0);
-    opacity: 0.58;
+@keyframes rush-swipe-right {
+  0% {
+    transform: translateX(-26px) scale(0.92);
+    opacity: 0;
   }
-  50% {
-    transform: translateY(-50%) translateX(6px);
-    opacity: 0.9;
+  20% {
+    opacity: 0.95;
+  }
+  75% {
+    transform: translateX(28px) scale(1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(42px) scale(1.04);
+    opacity: 0;
   }
 }
 @keyframes rush-pop {
@@ -553,14 +569,10 @@
     white-space: nowrap;
   }
   .rush-guide-arrow {
-    padding: 6px 2px;
+    top: 66%;
   }
-  .rush-guide-arrow svg {
-    width: 34px;
-    height: 34px;
-  }
-  .rush-guide-arrow svg + svg {
-    margin-left: -18px;
+  .rush-swipe-svg {
+    width: 96px;
   }
   .rush-feedback-badge {
     width: 44px;

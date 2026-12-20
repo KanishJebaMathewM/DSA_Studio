@@ -12,8 +12,6 @@ import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowLeft,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Gamepad2,
   Gem,
   Heart,
@@ -420,6 +418,7 @@ function Game({
                   <div
                     className="rush-guide-arrow"
                     data-side={stats.practice.lane < stats.practice.targetLane ? "right" : "left"}
+                    data-steps={Math.abs(stats.practice.targetLane - stats.practice.lane)}
                     role="status"
                     aria-live="polite"
                     aria-label={
@@ -433,19 +432,46 @@ function Game({
                     }
                   >
                     {stats.practice.lane < stats.practice.targetLane ? (
-                      <>
-                        <ChevronRight size={44} strokeWidth={2.5} aria-hidden="true" />
-                        {stats.practice.targetLane - stats.practice.lane === 2 && (
-                          <ChevronRight size={44} strokeWidth={2.5} aria-hidden="true" />
+                      <svg viewBox="0 0 120 64" aria-hidden="true" className="rush-swipe-svg">
+                        {stats.practice.targetLane - stats.practice.lane === 2 ? (
+                          <>
+                            <path className="rush-chevron-back" d="M18 12 L48 32 L18 52 L32 32 Z" />
+                            <path
+                              className="rush-chevron-front"
+                              d="M46 12 L94 32 L46 52 L60 32 Z"
+                            />
+                          </>
+                        ) : (
+                          <>
+                            <path
+                              className="rush-chevron-back"
+                              d="M14 23 H62 V10 L106 32 L62 54 V41 H14 Z"
+                            />
+                          </>
                         )}
-                      </>
+                      </svg>
                     ) : (
-                      <>
-                        {stats.practice.lane - stats.practice.targetLane === 2 && (
-                          <ChevronLeft size={44} strokeWidth={2.5} aria-hidden="true" />
+                      <svg viewBox="0 0 120 64" aria-hidden="true" className="rush-swipe-svg">
+                        {stats.practice.lane - stats.practice.targetLane === 2 ? (
+                          <>
+                            <path
+                              className="rush-chevron-back"
+                              d="M102 12 L72 32 L102 52 L88 32 Z"
+                            />
+                            <path
+                              className="rush-chevron-front"
+                              d="M74 12 L26 32 L74 52 L60 32 Z"
+                            />
+                          </>
+                        ) : (
+                          <>
+                            <path
+                              className="rush-chevron-back"
+                              d="M106 23 H58 V10 L14 32 L58 54 V41 H106 Z"
+                            />
+                          </>
                         )}
-                        <ChevronLeft size={44} strokeWidth={2.5} aria-hidden="true" />
-                      </>
+                      </svg>
                     )}
                   </div>
                 )}

@@ -208,10 +208,37 @@ export function rush(
   shipRing.position.y = 0.032;
   shipRing.visible = false;
   scene.add(shipRing);
+  const chevronTexture = createCanvasTexture(
+    128,
+    256,
+    (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 18;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (const y of [84, 212]) {
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(22, y + 32);
+        ctx.lineTo(w / 2, y - 24);
+        ctx.lineTo(w - 22, y + 32);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    },
+    disposables,
+  );
+  if (chevronTexture) {
+    chevronTexture.wrapS = T.ClampToEdgeWrapping;
+    chevronTexture.wrapT = T.RepeatWrapping;
+    chevronTexture.repeat.set(1, 22);
+  }
   const targetStripMat = new T.MeshBasicMaterial({
     color: 0x52fbff,
+    ...(chevronTexture ? { map: chevronTexture } : {}),
     transparent: true,
-    opacity: 0.14,
+    opacity: chevronTexture ? 0.36 : 0.14,
     depthWrite: false,
   });
   const targetStrip = new T.Mesh(new T.PlaneGeometry(1.76, 110), targetStripMat);
@@ -433,7 +460,10 @@ export function rush(
           (currentStep.crystalLane * LANE_WIDTH - targetStrip.position.x) *
           (1 - Math.exp(-dt * 12));
         targetStripMat.color.set(aligned ? 0x4ade80 : 0x52fbff);
-        targetStripMat.opacity = aligned ? 0.2 : 0.12;
+        targetStripMat.opacity = chevronTexture ? (aligned ? 0.48 : 0.32) : aligned ? 0.2 : 0.12;
+        if (chevronTexture && !reduced) {
+          chevronTexture.offset.y = -(time * 2.1) % 1;
+        }
       }
       blink = Math.max(0, blink - dt);
       if (jetFlashTimer > 0) {
