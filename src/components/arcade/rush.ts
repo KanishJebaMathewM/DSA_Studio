@@ -1,7 +1,91 @@
 import * as T from "three";
 import { sky, sparks, type World, type GameScene } from "./scene";
 
-export function rush({ scene, update, tone, reduced }: World): GameScene {
+export type RushMode = "scored" | "practice";
+
+export interface RushOptions {
+  mode?: RushMode;
+}
+
+export interface PracticeStep {
+  readonly gateLane: -1 | 0 | 1;
+  readonly crystalLane: -1 | 0 | 1;
+}
+
+export const PRACTICE_SPEED = 6.2;
+
+export const PRACTICE_SEQUENCE: readonly PracticeStep[] = [
+  { gateLane: 0, crystalLane: 1 },
+  { gateLane: 1, crystalLane: 0 },
+  { gateLane: 0, crystalLane: -1 },
+  { gateLane: -1, crystalLane: 1 },
+  { gateLane: 1, crystalLane: -1 },
+  { gateLane: -1, crystalLane: 0 },
+];
+
+const LANE_WIDTH = 2.08;
+const ROW_SPACING = 16;
+
+function createCanvasTexture(
+  width: number,
+  height: number,
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+  disposables: Array<{ dispose: () => void }>,
+): T.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  draw(ctx, width, height);
+  const texture = new T.CanvasTexture(canvas);
+  texture.colorSpace = T.SRGBColorSpace;
+  disposables.push(texture);
+  return texture;
+}
+
+function createLabelMaterial(
+  label: string,
+  bg: string,
+  border: string,
+  fg: string,
+  disposables: Array<{ dispose: () => void }>,
+): T.SpriteMaterial | null {
+  const texture = createCanvasTexture(
+    256,
+    72,
+    (ctx, w, h) => {
+      const r = 18;
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.roundRect(6, 6, w - 12, h - 12, r);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = fg;
+      ctx.font = "800 32px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, w / 2, h / 2 + 1);
+    },
+    disposables,
+  );
+  if (!texture) return null;
+  const material = new T.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+  disposables.push(material);
+  return material;
+}
+
+export function rush(
+  { scene, update, tone, reduced }: World,
+  options: RushOptions = {},
+): GameScene {
+  const mode: RushMode = options.mode ?? "scored";
+  const isPractice = mode === "practice";
+  const disposables: Array<{ dispose: () => void }> = [];
   const camera = new T.PerspectiveCamera(56, 1, 0.1, 160);
   camera.rotation.x = -0.17;
   const background = sky(
@@ -116,39 +200,157 @@ export function rush({ scene, update, tone, reduced }: World): GameScene {
   scene.add(shadow);
   const fx = sparks(scene);
   const gemGeometry = new T.OctahedronGeometry(0.49);
+  const haloGeometry = new T.TorusGeometry(0.68, 0.05, 8, 28);
+  const laneRingGeometry = new T.RingGeometry(0.42, 0.6, 24);
+  const pylonTopGeometry = new T.ConeGeometry(0.16, 0.28, 3);
+  const hazardTexture = createCanvasTexture(
+    256,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = "#5c0b30";
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#ff4d94";
+      for (let x = -h; x < w + h; x += 44) {
+        ctx.beginPath();
+        ctx.moveTo(x, h);
+        ctx.lineTo(x + 22, h);
+        ctx.lineTo(x + 22 + h, 0);
+        ctx.lineTo(x + h, 0);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = "rgba(25, 6, 22, 0.72)";
+      ctx.fillRect(0, h * 0.26, w, h * 0.48);
+    },
+    disposables,
+  );
+  const gatePanelMaterial = hazardTexture ? new T.MeshBasicMaterial({ map: hazardTexture }) : null;
+  if (gatePanelMaterial) disposables.push(gatePanelMaterial);
   const gold = new T.MeshStandardMaterial({
     color: 0xffd528,
     emissive: 0xe5770b,
     flatShading: true,
   });
-  const rows = Array.from({ length: 6 }, (_, i) => {
+  const haloMaterial = new T.MeshBasicMaterial({ color: 0xfff3a3 });
+  const laneRingMaterial = new T.MeshBasicMaterial({
+    color: 0xffd528,
+    transparent: true,
+    opacity: 0.68,
+    side: T.DoubleSide,
+  });
+  const pylonTopMaterial = new T.MeshBasicMaterial({ color: 0xfff1f7 });
+  const gateBadgeMaterial = createLabelMaterial(
+    "✕ DODGE",
+    "rgba(66, 8, 36, 0.92)",
+    "#ff6ba8",
+    "#fff1f7",
+    disposables,
+  );
+  const crystalBadgeMaterial = createLabelMaterial(
+    isPractice ? "◆ COLLECT" : "◆ +5",
+    "rgba(49, 32, 4, 0.92)",
+    "#ffd528",
+    "#fff8cc",
+    disposables,
+  );
+  const rowCount = isPractice ? PRACTICE_SEQUENCE.length : 6;
+  const rows = Array.from({ length: rowCount }, (_, i) => {
     const group = new T.Group();
     const gate = new T.Group();
     group.add(gate);
+    // Wide grounded barricade with diagonal hazard stripes and X icon.
     box(gate, "#96154d", 0, 0.69, 0, 1.68, 1.38, 0.45);
+    if (gatePanelMaterial) {
+      const panel = new T.Mesh(new T.PlaneGeometry(1.56, 1.24), gatePanelMaterial);
+      panel.position.set(0, 0.69, 0.24);
+      gate.add(panel);
+    }
+    box(gate, "#ff87b7", 0, 0.08, 0.25, 1.78, 0.16, 0.14);
     for (const side of [-1, 1]) {
       box(gate, pink, 0.8 * side, 0.69, 0.25, 0.12, 1.42, 0.11);
       box(gate, pink, 0, 0.7 + side * 0.63, 0.25, 1.69, 0.13, 0.11);
       box(gate, "#fff1f7", 0, 0.67, 0.31, 0.91, 0.116, 0.04).rotation.z = side * 0.785;
+      const cap = new T.Mesh(pylonTopGeometry, pylonTopMaterial);
+      cap.position.set(0.8 * side, 1.54, 0.22);
+      gate.add(cap);
     }
-    const crystal = new T.Mesh(gemGeometry, gold);
-    crystal.scale.y = 1.38;
+    if (gateBadgeMaterial) {
+      const gateBadge = new T.Sprite(gateBadgeMaterial);
+      gateBadge.scale.set(1.65, 0.46, 1);
+      gateBadge.renderOrder = 10;
+      gateBadge.position.set(0, 1.98, 0.15);
+      gate.add(gateBadge);
+    }
+    // Tall floating diamond crystal with orbiting ring and ground lane marker.
+    const crystal = new T.Group();
+    const gem = new T.Mesh(gemGeometry, gold);
+    gem.scale.y = 1.38;
+    crystal.add(gem);
+    const halo = new T.Mesh(haloGeometry, haloMaterial);
+    halo.rotation.x = Math.PI / 3;
+    crystal.add(halo);
+    const laneRing = new T.Mesh(laneRingGeometry, laneRingMaterial);
+    laneRing.rotation.x = -Math.PI / 2;
+    laneRing.position.y = 0.035;
+    crystal.add(laneRing);
+    let crystalBadge: T.Sprite | null = null;
+    if (crystalBadgeMaterial) {
+      crystalBadge = new T.Sprite(crystalBadgeMaterial);
+      crystalBadge.scale.set(1.65, 0.46, 1);
+      crystalBadge.renderOrder = 10;
+      crystal.add(crystalBadge);
+    }
     group.add(crystal);
     scene.add(group);
-    group.position.z = -10 - i * 16;
-    gate.position.x = ((i % 3) - 1) * 2.08;
-    crystal.position.x = (((i + 1) % 3) - 1) * 2.08;
-    return { group, gate, crystal, passed: false };
+    if (isPractice) {
+      const step = PRACTICE_SEQUENCE[i];
+      group.position.z = -14 - i * ROW_SPACING;
+      gate.position.x = step.gateLane * LANE_WIDTH;
+      crystal.position.x = step.crystalLane * LANE_WIDTH;
+    } else {
+      group.position.z = -10 - i * ROW_SPACING;
+      gate.position.x = ((i % 3) - 1) * LANE_WIDTH;
+      crystal.position.x = (((i + 1) % 3) - 1) * LANE_WIDTH;
+    }
+    return { group, gate, crystal, gem, halo, crystalBadge, passed: false };
   });
-  let lane = 0,
+  let lane: -1 | 0 | 1 = 0,
     score = 0,
     lives = 3,
     distance = 0,
     blink = 0,
-    ended = false;
-  update({ score, lives });
+    ended = false,
+    practiceCrystals = 0,
+    practiceHits = 0,
+    passedCount = 0;
+
+  function emitPractice(complete = false) {
+    const total = PRACTICE_SEQUENCE.length;
+    const nextStep = PRACTICE_SEQUENCE[Math.min(passedCount, total - 1)];
+    update({
+      score: 0,
+      ...(complete ? { over: true } : {}),
+      practice: {
+        step: Math.min(passedCount + 1, total),
+        total,
+        crystals: practiceCrystals,
+        hits: practiceHits,
+        complete,
+        targetLane: complete ? lane : nextStep.crystalLane,
+        lane,
+      },
+    });
+  }
+
+  if (isPractice) emitPractice(false);
+  else update({ score, lives });
+
   function steer(direction: number) {
-    lane = T.MathUtils.clamp(lane + direction, -1, 1);
+    if (ended) return;
+    const next = T.MathUtils.clamp(lane + direction, -1, 1) as -1 | 0 | 1;
+    if (next === lane) return;
+    lane = next;
+    if (isPractice) emitPractice(false);
   }
   return {
     camera,
@@ -161,11 +363,11 @@ export function rush({ scene, update, tone, reduced }: World): GameScene {
     },
     tick(dt, time) {
       if (ended) return;
-      const speed = 9 + Math.min(15, time * 0.34);
+      const speed = isPractice ? PRACTICE_SPEED : 9 + Math.min(15, time * 0.34);
       distance += dt * speed;
       streets.position.z = -38 + (distance % 2);
       buildings.position.z = distance % skyline.length;
-      const offset = lane * 2.08 - ship.position.x;
+      const offset = lane * LANE_WIDTH - ship.position.x;
       ship.position.x += offset * (1 - Math.exp(-dt * 15));
       ship.position.y = 0.63 + 0.055 * Math.sin(time * 5);
       ship.rotation.z = reduced ? 0 : -offset * 0.19;
@@ -174,37 +376,61 @@ export function rush({ scene, update, tone, reduced }: World): GameScene {
       ship.visible = reduced || Math.cos(blink * 20) > -0.4;
       jets.forEach((jet) => (jet.scale.y = 0.96 + 0.09 * Math.sin(time * 27)));
       for (const row of rows) {
-        const { group, gate, crystal } = row;
+        const { group, gate, crystal, gem, halo, crystalBadge } = row;
         group.position.z += speed * dt;
-        crystal.rotation.y = time * 2.4;
-        crystal.position.y = 0.9 + 0.16 * Math.sin(time * 3);
+        const bob = 0.9 + 0.16 * Math.sin(time * 3);
+        gem.rotation.y = time * 2.4;
+        gem.position.y = bob;
+        halo.position.y = bob;
+        halo.rotation.z = time * 1.8;
+        if (crystalBadge) crystalBadge.position.set(0, bob + 1.18, 0);
         if (!row.passed && group.position.z >= 0) {
           row.passed = true;
-          if (Math.abs(ship.position.x - gate.position.x) < 1.14) {
-            lives--;
-            blink = 0.75;
-            tone(190, 0.44, 52);
-            fx.burst(ship.position, pink, reduced ? 5 : 30);
-            gate.visible = false;
-          } else {
-            score++;
-            if (Math.abs(ship.position.x - crystal.position.x) < 0.95) {
-              score += 5;
+          if (isPractice) {
+            if (Math.abs(ship.position.x - gate.position.x) < 1.14) {
+              practiceHits++;
+              blink = 0.75;
+              tone(190, 0.44, 52);
+              fx.burst(ship.position, pink, reduced ? 5 : 22);
+              gate.visible = false;
+            } else if (Math.abs(ship.position.x - crystal.position.x) < 0.95) {
+              practiceCrystals++;
               crystal.visible = false;
               tone(660, 0.4, 990);
-              fx.burst(ship.position, "#ffdf48", reduced ? 6 : 26);
+              fx.burst(ship.position, "#ffdf48", reduced ? 6 : 24);
             }
+            passedCount++;
+            const complete = passedCount >= PRACTICE_SEQUENCE.length;
+            ended = complete;
+            emitPractice(complete);
+          } else {
+            if (Math.abs(ship.position.x - gate.position.x) < 1.14) {
+              lives--;
+              blink = 0.75;
+              tone(190, 0.44, 52);
+              fx.burst(ship.position, pink, reduced ? 5 : 30);
+              gate.visible = false;
+            } else {
+              score++;
+              if (Math.abs(ship.position.x - crystal.position.x) < 0.95) {
+                score += 5;
+                crystal.visible = false;
+                tone(660, 0.4, 990);
+                fx.burst(ship.position, "#ffdf48", reduced ? 6 : 26);
+              }
+            }
+            ended = lives === 0;
+            update({ score, lives, over: ended });
           }
-          ended = lives === 0;
-          update({ score, lives, over: ended });
         }
-        if (group.position.z > 20) {
-          group.position.z -= rows.length * 16;
+        if (!isPractice && group.position.z > 20) {
+          group.position.z -= rows.length * ROW_SPACING;
           row.passed = false;
           gate.visible = crystal.visible = true;
           const laneIndex = Math.floor(Math.random() * 3);
-          gate.position.x = (laneIndex - 1) * 2.08;
-          crystal.position.x = (((laneIndex + 1 + Math.floor(Math.random() * 2)) % 3) - 1) * 2.08;
+          gate.position.x = (laneIndex - 1) * LANE_WIDTH;
+          crystal.position.x =
+            (((laneIndex + 1 + Math.floor(Math.random() * 2)) % 3) - 1) * LANE_WIDTH;
         }
       }
       fx.step(dt);
@@ -215,6 +441,9 @@ export function rush({ scene, update, tone, reduced }: World): GameScene {
     },
     tap(x, _y, drag) {
       if (!drag) steer(x > 0 ? 1 : -1);
+    },
+    dispose() {
+      for (const item of disposables) item.dispose();
     },
   };
 }

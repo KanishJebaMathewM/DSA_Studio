@@ -197,25 +197,104 @@
   color: #d8dbf6;
   padding: 13px 6px;
 }
-.arcade-score {
+.arcade-hud {
   position: absolute;
   top: 14px;
   left: 50%;
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 16px);
+  pointer-events: none;
+}
+.arcade-score {
   border-radius: 24px;
   background: #090d27ac;
   backdrop-filter: blur(8px);
   border: 1px solid #ffffff33;
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 6px 16px;
   font-size: 13px;
-  pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
 .arcade-score b {
   font-size: 17px;
+}
+.rush-practice-hud {
+  gap: 10px;
+  border-color: #52fbff66;
+}
+.rush-mode-badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #52fbff;
+}
+.rush-hud-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+.rush-hud-cues {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.rush-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.rush-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border: 1px solid #ffffff38;
+  backdrop-filter: blur(6px);
+}
+.rush-chip-barrier {
+  color: #fff1f7;
+  border-color: #ff6ba8b8;
+  background: repeating-linear-gradient(
+    -45deg,
+    #4c0b29d9,
+    #4c0b29d9 5px,
+    #781442d9 5px,
+    #781442d9 10px
+  );
+}
+.rush-chip-crystal {
+  color: #fff8cc;
+  border-color: #ffd528cc;
+  border-style: dashed;
+  background: #312004d9;
+}
+.rush-cue-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0b1024;
+  background: #52fbff;
 }
 .arcade-overlay {
   position: absolute;
@@ -240,6 +319,77 @@
   background: #fafbff;
   border-radius: 24px;
   padding: 10px 24px;
+}
+.arcade-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.arcade-overlay button.arcade-secondary {
+  color: #fafbff;
+  background: #1d2240d9;
+  border: 1px solid #ffffff52;
+}
+.arcade-note {
+  font-size: 12px;
+  color: #c7cbe0;
+}
+.rush-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 14px;
+  padding: 10px 10px;
+}
+.rush-hints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+}
+.rush-hint-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #e6e9ff;
+}
+.rush-hint-pill kbd {
+  display: inline-block;
+  min-width: 20px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid #ffffff45;
+  background: #1e2240;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #fff;
+}
+.rush-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.rush-quick-actions button {
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fafbff;
+  background: #1f2444;
+  border: 1px solid #ffffff40;
+}
+.rush-quick-actions button.rush-quick-primary {
+  color: #15172b;
+  background: #fafbff;
+  border-color: #fafbff;
 }
 @media (min-width: 741px) and (max-width: 1060px) {
   .arcade-cards {
@@ -294,6 +444,27 @@
   .arcade-controls {
     font-size: 12px;
   }
+  .arcade-hud {
+    top: 8px;
+    gap: 5px;
+  }
+  .arcade-score {
+    gap: 7px;
+    padding: 4px 11px;
+    font-size: 12px;
+  }
+  .rush-chip,
+  .rush-cue-pill {
+    font-size: 10px;
+    padding: 3px 8px;
+  }
+  .rush-hint-pill {
+    font-size: 11px;
+  }
+  .rush-quick-actions button {
+    font-size: 11px;
+    padding: 4px 10px;
+  }
 }
 @media (max-height: 490px) {
   .arcade[data-playing="true"] {
@@ -311,8 +482,11 @@
   .arcade-controls {
     padding: 4px;
   }
-  .arcade-score {
+  .arcade-hud {
     top: 4px;
+    gap: 4px;
+  }
+  .arcade-score {
     padding: 2px 10px;
   }
 }

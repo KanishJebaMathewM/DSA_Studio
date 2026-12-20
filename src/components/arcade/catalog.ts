@@ -50,12 +50,23 @@ export type Game3DId = Exclude<GameId, "2048">;
 // Explicit display order so integer-like keys such as "2048" do not jump to the front.
 export const gameOrder: readonly GameId[] = ["farm", "bloom", "rush", "stack", "2048"];
 
+export interface PracticeView {
+  step: number;
+  total: number;
+  crystals: number;
+  hits: number;
+  complete: boolean;
+  targetLane: -1 | 0 | 1;
+  lane: -1 | 0 | 1;
+}
+
 export interface Stats {
   farm?: FarmView;
   score: number;
   lives?: number;
   perfect?: boolean;
   over?: boolean;
+  practice?: PracticeView;
 }
 
 export interface Player {
