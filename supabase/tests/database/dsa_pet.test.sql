@@ -5,7 +5,7 @@ with schema extensions;
 
 set local search_path = public, extensions;
 
-select plan(36);
+select plan(37);
 
 insert into auth.users (id, email)
 values
@@ -171,7 +171,7 @@ select is(
     'Re-checking a previously rewarded problem does not award duplicate XP'
 );
 
--- Future-dated and non-finite completed_at timestamps are clamped safely to now().
+-- Future-dated completed_at is clamped safely to now().
 reset role;
 insert into public.user_progress (user_id, problem_id, completed, completed_at)
 values ('00000000-0000-4000-8000-000000000101', 'number-of-islands', true, '2099-01-01T00:00:00Z');
@@ -201,9 +201,19 @@ select ok(
     'Future-dated completed_at is clamped to finite <= now() in award and state'
 );
 
+-- Non-finite completed_at is rejected by user_progress_completed_at_finite;
+-- NULL completed_at awards XP once and falls back to finite now().
 reset role;
+select throws_ok(
+    $$insert into public.user_progress (user_id, problem_id, completed, completed_at)
+      values ('00000000-0000-4000-8000-000000000101', 'max-area-of-island', true, 'infinity')$$,
+    '23514',
+    null::text,
+    'user_progress rejects non-finite completed_at via user_progress_completed_at_finite'
+);
+
 insert into public.user_progress (user_id, problem_id, completed, completed_at)
-values ('00000000-0000-4000-8000-000000000101', 'max-area-of-island', true, 'infinity');
+values ('00000000-0000-4000-8000-000000000101', 'max-area-of-island', true, null);
 
 set local role authenticated;
 set local "request.jwt.claim.sub" = '00000000-0000-4000-8000-000000000101';
@@ -211,7 +221,7 @@ set local "request.jwt.claim.sub" = '00000000-0000-4000-8000-000000000101';
 select is(
     (public.sync_user_pet_state('00000000-0000-4000-8000-000000000101')->>'xp')::integer,
     30,
-    'Non-finite completed_at still awards XP once'
+    'NULL completed_at still awards XP once'
 );
 
 select ok(
@@ -227,7 +237,7 @@ select ok(
         where s.user_id = '00000000-0000-4000-8000-000000000101'
           and a.problem_id = 'max-area-of-island'
     ),
-    'Non-finite completed_at is clamped to finite <= now() in award and state'
+    'NULL completed_at falls back to finite <= now() in award and state'
 );
 
 -- Unlock milestones up to 520 XP and verify valid cosmetic equip & clear.
