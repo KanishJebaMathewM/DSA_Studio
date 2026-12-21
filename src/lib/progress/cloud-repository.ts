@@ -1,4 +1,4 @@
-import type { ProgressEntry, ProgressMap } from "../progress-store";
+import type { ProgressEntry, ProgressMap } from "./progress.types";
 import type { OfflineQueue, ProgressOperation } from "./offline-queue";
 import type { ProgressPatch, ProgressRecord } from "./progress.types";
 
@@ -143,6 +143,18 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
     return true;
   }
 
+  function importProgress(progress: ProgressMap): boolean {
+    if (disposed) return false;
+    try {
+      queue.enqueueImport(progress);
+    } catch {
+      reportError("Could not queue the full backup. Check your progress before retrying.");
+      return false;
+    }
+    refreshLocal();
+    return true;
+  }
+
   function reset(): boolean {
     if (disposed) return false;
     try {
@@ -278,6 +290,7 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
 
   return {
     patch,
+    importProgress,
     reset,
     sync,
     refreshLocal,

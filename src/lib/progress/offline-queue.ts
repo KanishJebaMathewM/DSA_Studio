@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { progressSessionSchema, saveProgressSchema } from "./progress.schemas";
 
-import type { ProgressPatch } from "./progress.types";
+import type { ProgressMap, ProgressPatch } from "./progress.types";
 
 const QUEUE_PREFIX = "dsa-studio:progress-queue:v1:";
 
@@ -140,6 +140,19 @@ export function createOfflineQueue(
     });
   }
 
+  function enqueueImport(progress: ProgressMap): void {
+    // Validate the entire backup before writing. Reserve the order once instead
+    // of scanning the growing queue for each problem.
+    const inputs = Object.entries(progress).map(([problemId, patch]) =>
+      saveProgressSchema.parse({ expectedUserId: userId, problemId, patch }),
+    );
+    const first = nextSequence();
+    for (const [index, input] of inputs.entries()) {
+      lastSequence = first + index;
+      persist({ ...input, kind: "patch", id: createId(), sequence: lastSequence });
+    }
+  }
+
   function enqueueReset(): ProgressOperation {
     return persist({
       kind: "reset",
@@ -167,6 +180,7 @@ export function createOfflineQueue(
     read,
     enqueuePatch,
     enqueueReset,
+    enqueueImport,
     acknowledge,
     hasPending,
   };

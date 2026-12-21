@@ -1,4 +1,13 @@
-import type { ProgressEntry } from "../progress-store";
+export interface ProgressEntry {
+  completed: boolean;
+  needsRevision: boolean;
+  bookmarked: boolean;
+  notes: string;
+  completedAt: string | null;
+  lastRevisedAt: string | null;
+}
+
+export type ProgressMap = Record<string, ProgressEntry>;
 
 export type ProgressPatch = Partial<ProgressEntry>;
 
