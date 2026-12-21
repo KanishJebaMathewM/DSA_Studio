@@ -49,3 +49,19 @@ test("the corner reminder opens the same picker and stays dismissed", async ({ p
   await expect(reminder).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem("dsa-studio:break-time"))).toBe("done");
 });
+
+test("reduced motion waits for keyboard start and announces the score", async ({ page }) => {
+  test.slow();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Mini games", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /Bubble Bloom/ }).click();
+  const start = dialog.getByRole("button", { name: "Start game" });
+  await expect(start).toBeFocused();
+  await start.press("Enter");
+  const canvas = dialog.locator("canvas");
+  await expect(canvas).toBeFocused();
+  await canvas.press("Space");
+  await expect(canvas).toHaveAccessibleDescription(/1 popped/);
+});
