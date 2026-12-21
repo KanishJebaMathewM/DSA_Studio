@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 
 import { AuthContext } from "../src/lib/auth/auth-context";
@@ -218,6 +218,39 @@ afterEach(() => {
 // ==========================================
 
 describe("authenticated progress integration", () => {
+  it("routes restores to the bound account and rejects stale actions after switching", async () => {
+    let restore!: ReturnType<typeof useProgressActions>["importProgress"];
+    function Capture() {
+      restore = useProgressActions().importProgress;
+      return <Probe />;
+    }
+    function tree(id: string) {
+      return (
+        <AuthContext.Provider value={auth(id)}>
+          <ProgressSyncProvider>
+            <Capture />
+          </ProgressSyncProvider>
+        </AuthContext.Provider>
+      );
+    }
+
+    const { rerender } = render(tree(USER_A));
+    await screen.findByText("private A");
+    const guestBefore = localStorage.getItem(GUEST_KEY);
+    const restoreA = restore;
+    const backup = { "two-sum": { ...defaultEntry(), notes: "restored" } };
+    expect(restoreA(backup, "replace")).toBe(false);
+    act(() => {
+      expect(restoreA(backup, "merge")).toBe(true);
+    });
+    expect(screen.getByTestId("note").textContent).toBe("restored");
+    rerender(tree(USER_B));
+    await screen.findByText("private B");
+    expect(restoreA(backup, "merge")).toBe(false);
+    expect(createOfflineQueue(USER_B, localStorage).read()).toEqual([]);
+    expect(localStorage.getItem(GUEST_KEY)).toBe(guestBefore);
+  });
+
   it("keeps guest progress local without calling the cloud", async () => {
     render(<Tree id={null} />);
 

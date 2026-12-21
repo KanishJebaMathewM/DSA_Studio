@@ -101,6 +101,40 @@ afterEach(() => {
 });
 
 describe("browser progress repository", () => {
+  it("merges imports through the account queue and shares them with another tab", async () => {
+    const { repository, server } = setup(USER_A, { existing: entry({ bookmarked: true }) });
+    const backup = { imported: entry({ notes: "from backup" }) };
+    localStorage.setItem(GUEST_KEY, "{}");
+    expect(repository.importProgress(backup)).toBe(false);
+    await repository.sync();
+    const other = setup().repository;
+    other.start();
+    expect(repository.importProgress(backup)).toBe(true);
+    const [operation] = createOfflineQueue(USER_A, localStorage).read();
+    window.dispatchEvent(new StorageEvent("storage", {
+      key: getQueuePrefix(USER_A) + operation.id,
+    }));
+    expect(other.getSnapshot().progress.imported).toEqual(backup.imported);
+    other.dispose();
+    expect(await repository.sync()).toBe(true);
+    expect(server.get("existing")?.bookmarked).toBe(true);
+    expect(server.get("imported")).toEqual(backup.imported);
+    expect(localStorage.getItem(GUEST_KEY)).toBe("{}");
+    expect(createOfflineQueue(USER_B, localStorage).read()).toEqual([]);
+  });
+
+  it("rejects invalid backups before queuing any entries and blocks disposed imports", async () => {
+    const { repository } = setup();
+    await repository.sync();
+    expect(repository.importProgress({
+      valid: entry(),
+      invalid: entry({ completedAt: "invalid" }),
+    })).toBe(false);
+    repository.dispose();
+    expect(repository.importProgress({ valid: entry() })).toBe(false);
+    expect(createOfflineQueue(USER_A, localStorage).read()).toEqual([]);
+  });
+
   it("loads and persists confirmed cloud progress", async () => {
     const { repository } = setup(USER_A, {
       "two-sum": entry({
