@@ -1,9 +1,12 @@
 import { z } from "zod";
 import { MAX_WHITEBOARD_LENGTH, whiteboardSchema as whiteboardDocumentSchema } from "../whiteboard";
+import { fitsProblemIdLimit } from "./progress.types";
 
-const problemIdSchema = z
+export const storedProblemIdSchema = z
   .string()
   .refine((value) => value.trim().length > 0 && isValidPostgresText(value), "Invalid problem ID.");
+const problemIdSchema = storedProblemIdSchema.refine(fitsProblemIdLimit, "Problem ID is too long.");
+
 const timestampSchema = z.iso
   .datetime({ offset: true })
   .refine((value) => {

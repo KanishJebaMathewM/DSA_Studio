@@ -1,3 +1,12 @@
+// Leave room for the account UUID and index overhead in the composite key.
+export const MAX_PROBLEM_ID_BYTES = 1024;
+
+const encoder = new TextEncoder();
+
+export function fitsProblemIdLimit(id: string): boolean {
+  return id.length <= MAX_PROBLEM_ID_BYTES && encoder.encode(id).length <= MAX_PROBLEM_ID_BYTES;
+}
+
 export interface ProgressEntry {
   completed: boolean;
   needsRevision: boolean;

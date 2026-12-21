@@ -75,6 +75,35 @@ async function test(name, fn) {
 
 console.log("\n🔀 Cross-tab, failed-save and notes draft tests\n");
 
+await test("failed guest imports retry when account ownership changes", async () => {
+  for (const recoverBeforeSignIn of [true, false]) {
+    const tab = await openTab();
+    const id = recoverBeforeSignIn ? "attach" : "detach";
+    quotaExceeded = true;
+    tab.progressRepo.importProgress({ [id]: validEntry("keep me") }, "merge");
+    grantAll();
+    assert.equal(saved()[id], undefined);
+    quotaExceeded = !recoverBeforeSignIn;
+    const detach = tab.attachCloudProgress({ subscribe: () => () => {} });
+    grantAll();
+    assert.equal(Boolean(saved()[id]), recoverBeforeSignIn);
+    quotaExceeded = false;
+    detach();
+    grantAll();
+    assert.equal(saved()[id].notes, "keep me");
+  }
+});
+
+await test("backup keys respect the UTF-8 byte limit", async () => {
+  const { progressExportSchema } = await openTab();
+  const accepts = (id) => progressExportSchema.safeParse({
+    version: 1, progress: { [id]: validEntry() },
+  }).success;
+  assert.equal(accepts("a".repeat(1024)), true);
+  assert.equal(accepts("a".repeat(1025)), false);
+  assert.equal(accepts("\u20ac".repeat(342)), false);
+});
+
 await test("toggle flips the latest stored value, not a stale cached one", async () => {
   const a = await openTab();
   a.getAllProgress(); // prime the cache

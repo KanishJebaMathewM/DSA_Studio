@@ -3,6 +3,7 @@ import { createContext, useContext, useMemo, useSyncExternalStore } from "react"
 
 import type { BrowserProgressRepository } from "./progress/browser-repository";
 
+import { fitsProblemIdLimit } from "./progress/progress.types.ts";
 import type { ProgressEntry, ProgressMap } from "./progress/progress.types";
 export type { ProgressEntry, ProgressMap } from "./progress/progress.types";
 
@@ -18,6 +19,7 @@ const exportEntrySchema = z.object({
 
 const exportProblemIdSchema = z
   .string()
+  .refine(fitsProblemIdLimit, "Problem ID is too long.")
   .refine((id) => id.trim() !== "" && !id.includes("\0") && !Object.hasOwn(Object.prototype, id));
 
 export const progressExportSchema = z.object({
@@ -78,6 +80,8 @@ export function attachCloudProgress(repository: BrowserProgressRepository): () =
 
   window.removeEventListener("storage", onStorage);
   activeCloud = repository;
+  // A failed guest write still belongs to this tab after the listener changes.
+  if (hasPending()) scheduleCommit();
 
   unsubscribeCloud = repository.subscribe(notify);
 
@@ -95,8 +99,9 @@ export function attachCloudProgress(repository: BrowserProgressRepository): () =
     activeCloud = null;
     if (listeners.size) window.addEventListener("storage", onStorage);
 
-    // Reload guest progress when returning to guest mode.
+    // Retry even when no guest tab sends another storage event.
     cache = null;
+    if (hasPending()) scheduleCommit();
 
     notify();
   };

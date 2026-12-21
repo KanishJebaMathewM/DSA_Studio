@@ -102,6 +102,77 @@ afterEach(() => {
 });
 
 describe("browser progress repository", () => {
+  it("orders a concurrent edit after the whole visible import", async () => {
+    const { repository } = setup();
+    await repository.sync();
+    const secondTab = createOfflineQueue(USER_A, localStorage);
+    const original = Storage.prototype.setItem;
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      original.call(this, key, value);
+      secondTab.enqueuePatch("last", { notes: "newer" });
+    });
+    expect(repository.importProgress({
+      first: entry(),
+      middle: entry(),
+      last: entry({ notes: "backup" }),
+    })).toBe(true);
+    write.mockRestore();
+    expect(repository.getSnapshot().progress.last.notes).toBe("newer");
+    const operations = secondTab.read();
+    expect(operations[3].sequence).toBeGreaterThan(operations[2].sequence);
+  });
+
+  it("coalesces a burst of account storage events and reads the last write", async () => {
+    vi.useFakeTimers();
+    const { repository } = setup();
+    await repository.sync();
+    repository.start();
+    const notify = vi.fn();
+    repository.subscribe(notify);
+    const queue = createOfflineQueue(USER_A, localStorage);
+    for (let i = 0; i < 10; i++) {
+      const op = queue.enqueuePatch("item", { notes: String(i) });
+      const key = getQueuePrefix(USER_A) + op.id;
+      window.dispatchEvent(new StorageEvent("storage", { key, storageArea: localStorage }));
+    }
+    expect(notify).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(40);
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(repository.getSnapshot().progress.item.notes).toBe("9");
+  });
+
+  it("rejects oversized imports atomically and clears the error on a valid retry", async () => {
+    const { repository } = setup();
+    await repository.sync();
+    const invalid = { good: entry(), ["\u20ac".repeat(342)]: entry() };
+    expect(repository.importProgress(invalid)).toBe(false);
+    expect(repository.getSnapshot().pending).toBe(0);
+    expect(repository.importProgress({ good: entry() })).toBe(true);
+    expect(repository.getSnapshot().error).toBeNull();
+  });
+
+  it("preserves old oversized operations for recovery without blocking sync", async () => {
+    const queue = createOfflineQueue(USER_A, localStorage);
+    const op = queue.enqueuePatch("old", { notes: "keep this" });
+    const key = getQueuePrefix(USER_A) + op.id;
+    const legacy = { ...op, problemId: "x".repeat(4000) };
+    localStorage.setItem(key, JSON.stringify(legacy));
+    queue.enqueuePatch("valid", { completed: true });
+    const { repository, save, server } = setup();
+    expect(await repository.sync()).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(server.get("valid")?.completed).toBe(true);
+    expect(repository.getSnapshot().skippedCount).toBe(1);
+    expect(repository.getSkipped()).toEqual([legacy]);
+    expect(localStorage.getItem(key)).toBe(JSON.stringify(legacy));
+    expect(setup(USER_B).repository.getSkipped()).toEqual([]);
+    expect(setup().repository.getSkipped()).toEqual([legacy]);
+  });
+
   it("merges imports through the account queue and shares them with another tab", async () => {
     const { repository, server } = setup(USER_A, { existing: entry({ bookmarked: true }) });
     const backup = { imported: entry({ notes: "from backup" }) };

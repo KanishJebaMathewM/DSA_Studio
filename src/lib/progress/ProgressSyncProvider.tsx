@@ -80,7 +80,7 @@ function SyncStatus({ repository, state }: SyncStatusProps) {
             ? "Synchronizing progress..."
             : null));
 
-  if (!message && !state?.storageWarning && !signOutError) {
+  if (!message && !state?.storageWarning && !state?.skippedCount && !signOutError) {
     return null;
   }
 
@@ -99,6 +99,26 @@ function SyncStatus({ repository, state }: SyncStatusProps) {
       )}
 
       {state?.storageWarning && <p role="alert">{state.storageWarning}</p>}
+      {repository && state && state.skippedCount > 0 && (
+        <div role="alert">
+          {state.skippedCount} local change(s) have oversized problem IDs and cannot sync.
+          Other changes can still sync.{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => {
+              const data = JSON.stringify(repository.getSkipped(), null, 2);
+              const link = document.createElement("a");
+              link.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+              link.download = "unsynced-progress-changes.json";
+              link.click();
+              window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+            }}
+          >
+            Download skipped changes
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {(!state?.ready || state.error || state.pending > 0 || state.storageWarning) && (

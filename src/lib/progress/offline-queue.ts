@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-import { progressSessionSchema, saveProgressSchema } from "./progress.schemas";
+import { progressSessionSchema, saveProgressSchema, storedProblemIdSchema } from "./progress.schemas";
 
-import type { ProgressMap, ProgressPatch } from "./progress.types";
+import { fitsProblemIdLimit, type ProgressMap, type ProgressPatch } from "./progress.types";
 
 const QUEUE_PREFIX = "dsa-studio:progress-queue:v1:";
 
@@ -23,7 +23,12 @@ const resetOperationSchema = z.strictObject({
   kind: z.literal("reset"),
 });
 
-const operationSchema = z.discriminatedUnion("kind", [patchOperationSchema, resetOperationSchema]);
+// Read older v1 entries before applying the stricter admission limit. Ownership
+// and patch validation must still run before an entry can be set aside.
+const operationSchema = z.discriminatedUnion("kind", [
+  patchOperationSchema.extend({ problemId: storedProblemIdSchema }),
+  resetOperationSchema,
+]);
 
 export type ProgressOperation = z.infer<typeof operationSchema>;
 
@@ -57,6 +62,7 @@ export function createOfflineQueue(
   const prefix = getQueuePrefix(userId);
 
   let lastSequence = 0;
+  let skipped: ProgressOperation[] = [];
   function readStorageKeys(): string[] {
     if (storage.getKeysSnapshot) {
       return storage.getKeysSnapshot();
@@ -80,6 +86,7 @@ export function createOfflineQueue(
     const keys = readStorageKeys().filter((key) => key.startsWith(prefix));
 
     const operations: ProgressOperation[] = [];
+    const oversized: ProgressOperation[] = [];
 
     for (const key of keys) {
       const raw = storage.getItem(key);
@@ -97,9 +104,14 @@ export function createOfflineQueue(
         throw new Error("Invalid progress queue ownership.");
       }
 
+      if (operation.kind === "patch" && !fitsProblemIdLimit(operation.problemId)) {
+        oversized.push(operation);
+        continue;
+      }
       operations.push(operation);
     }
 
+    skipped = oversized;
     return operations.sort((a, b) => a.sequence - b.sequence || a.id.localeCompare(b.id));
   }
 
@@ -116,7 +128,9 @@ export function createOfflineQueue(
   }
 
   function persist(input: ProgressOperation): ProgressOperation {
-    const operation = operationSchema.parse(input);
+    const operation = input.kind === "patch"
+      ? patchOperationSchema.parse(input)
+      : resetOperationSchema.parse(input);
 
     // If persistence fails, propagate the error.
     // The caller must retain the edit and notify the UI.
@@ -141,15 +155,14 @@ export function createOfflineQueue(
   }
 
   function enqueueImport(progress: ProgressMap): void {
-    // Validate the entire backup before writing. Reserve the order once instead
-    // of scanning the growing queue for each problem.
+    // Validate all entries before writing. Each problem occurs once, so the
+    // batch can share a sequence. Tabs that see its first entry sort edits after it.
     const inputs = Object.entries(progress).map(([problemId, patch]) =>
       saveProgressSchema.parse({ expectedUserId: userId, problemId, patch }),
     );
-    const first = nextSequence();
-    for (const [index, input] of inputs.entries()) {
-      lastSequence = first + index;
-      persist({ ...input, kind: "patch", id: createId(), sequence: lastSequence });
+    const sequence = nextSequence();
+    for (const input of inputs) {
+      persist({ ...input, kind: "patch", id: createId(), sequence });
     }
   }
 
@@ -178,6 +191,7 @@ export function createOfflineQueue(
 
   return {
     read,
+    getSkipped: (): readonly ProgressOperation[] => skipped,
     enqueuePatch,
     enqueueReset,
     enqueueImport,
