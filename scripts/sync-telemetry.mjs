@@ -3,10 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { serializeCsv } from "../src/lib/telemetry/csv.ts";
-import {
-  redactSecrets,
-  TELEMETRY_DATASETS,
-} from "../src/lib/telemetry/datasets.ts";
+import { redactSecrets, TELEMETRY_DATASETS } from "../src/lib/telemetry/datasets.ts";
 import {
   collectCatalogDatasets,
   collectGithubDatasets,
@@ -113,14 +110,21 @@ async function main() {
     } catch (err) {
       console.error(
         "[telemetry]",
-        redactSecrets(err instanceof Error ? err.message : "Supabase telemetry database write failed.", secrets),
+        redactSecrets(
+          err instanceof Error ? err.message : "Supabase telemetry database write failed.",
+          secrets,
+        ),
       );
       process.exitCode = 1;
     }
-    if (vercelSets.some((item) =>
-      (item.dataset === "vercel_analytics_countries" || item.dataset === "vercel_analytics_traffic") &&
-      item.status !== "ok"
-    )) {
+    if (
+      vercelSets.some(
+        (item) =>
+          (item.dataset === "vercel_analytics_countries" ||
+            item.dataset === "vercel_analytics_traffic") &&
+          item.status !== "ok",
+      )
+    ) {
       process.exitCode = 1;
     }
   }
@@ -130,13 +134,19 @@ async function main() {
       const updated = await syncGithubSnapshots(github, generatedAt);
       console.log(`[telemetry] Updated ${updated} GitHub datasets in Supabase Postgres.`);
     } catch (err) {
-      console.error("[telemetry]", redactSecrets(err instanceof Error ? err.message : "GitHub database sync failed.", secrets));
+      console.error(
+        "[telemetry]",
+        redactSecrets(err instanceof Error ? err.message : "GitHub database sync failed.", secrets),
+      );
       process.exitCode = 1;
     }
-    if (githubAnalytics.some((item) =>
-      (item.dataset.startsWith("github_traffic_") && item.status !== "ok") ||
-      (item.status === "error" && ["github_stargazers", "github_forks"].includes(item.dataset))
-    )) {
+    if (
+      githubAnalytics.some(
+        (item) =>
+          (item.dataset.startsWith("github_traffic_") && item.status !== "ok") ||
+          (item.status === "error" && ["github_stargazers", "github_forks"].includes(item.dataset)),
+      )
+    ) {
       process.exitCode = 1;
     }
   }
@@ -230,7 +240,9 @@ async function main() {
   );
   for (const entry of manifestDatasets) {
     const suffix = entry.note ? ` — ${entry.note}` : "";
-    console.log(`  - ${entry.dataset}: ${entry.status} (${entry.rowCount} rows, ${entry.bytes} bytes)${suffix}`);
+    console.log(
+      `  - ${entry.dataset}: ${entry.status} (${entry.rowCount} rows, ${entry.bytes} bytes)${suffix}`,
+    );
   }
 
   if (!dryRun && errorCount > 0 && okCount === 0) {

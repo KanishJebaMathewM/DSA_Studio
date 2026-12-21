@@ -462,7 +462,9 @@ const SidebarRail = React.forwardRef<HTMLDivElement, React.ComponentProps<"div">
               ? step
               : -step;
         const baseWidth =
-          width > 0 ? width : currentElement?.getBoundingClientRect().width || SIDEBAR_WIDTH_DEFAULT;
+          width > 0
+            ? width
+            : currentElement?.getBoundingClientRect().width || SIDEBAR_WIDTH_DEFAULT;
         const nextWidth = Math.round(clampSidebarWidth(baseWidth + delta));
         setWidth(nextWidth);
         try {

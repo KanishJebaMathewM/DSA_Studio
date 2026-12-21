@@ -37,13 +37,15 @@ export const Route = createFileRoute("/api/telemetry/")({
           return jsonResponse(
             {
               access: "public",
-              datasets: TELEMETRY_DATASET_NAMES.filter((name) => publicSet.has(name)).map((name) => ({
-                dataset: name,
-                source: TELEMETRY_DATASETS[name].source,
-                description: TELEMETRY_DATASETS[name].description,
-                columns: TELEMETRY_DATASETS[name].columns,
-                endpoint: `/api/telemetry/${name}`,
-              })),
+              datasets: TELEMETRY_DATASET_NAMES.filter((name) => publicSet.has(name)).map(
+                (name) => ({
+                  dataset: name,
+                  source: TELEMETRY_DATASETS[name].source,
+                  description: TELEMETRY_DATASETS[name].description,
+                  columns: TELEMETRY_DATASETS[name].columns,
+                  endpoint: `/api/telemetry/${name}`,
+                }),
+              ),
             },
             200,
             "public, max-age=300",

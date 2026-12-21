@@ -10,11 +10,7 @@ import {
 
 import { AuthContext } from "../auth/auth-context";
 
-import {
-  attachCloudProgress,
-  ProgressAccessContext,
-  STORAGE_KEY,
-} from "../progress-store";
+import { attachCloudProgress, ProgressAccessContext, STORAGE_KEY } from "../progress-store";
 
 import type { ProgressEntry, ProgressMap, ProgressPatch } from "./progress.types";
 
