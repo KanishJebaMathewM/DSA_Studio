@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { getProblem, getTopic, TOPICS } from "@/data/problems";
 import { useStudySession } from "@/hooks/use-study-session";
+import { useReportPetEvent, useReportPetPracticing } from "@/lib/pet/pet-context";
 import { useProgress, useProgressAccess, useProgressActions } from "@/lib/progress-store";
 import {
   buildStudyPlan,
@@ -97,6 +98,7 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
   const { ready } = useProgressAccess();
   const progress = useProgress();
   const { flagForRevision, markCompleted, markReviewed } = useProgressActions();
+  const reportPetEvent = useReportPetEvent();
   const [options, setOptions] = useState({
     ...defaultOptions,
     mode: initialMode ?? defaultOptions.mode,
@@ -112,6 +114,7 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
   const position = session && current ? session.items.indexOf(current) + 1 : 0;
   const problem = current ? getProblem(current.problemId) : undefined;
   const visualizer = current ? getVisualizationForProblem(current.problemId) : undefined;
+  useReportPetPracticing("study-session", Boolean(current && problem));
 
   function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -124,7 +127,12 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
       if (current.kind === "revision") markReviewed(current.problemId);
       else markCompleted(current.problemId);
     }
-    if (action === "flag") flagForRevision(current.problemId);
+    if (action === "flag") {
+      flagForRevision(current.problemId);
+      reportPetEvent("encourage");
+    } else if (action === "skipped") {
+      reportPetEvent("encourage");
+    }
     const status = action === "done" ? "done" : "skipped";
     save({
       ...session,

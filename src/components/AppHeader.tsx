@@ -12,7 +12,9 @@ import {
   LayoutDashboard,
   LibraryBig,
   RotateCcw,
+  Palette,
   Search,
+  Settings,
   StickyNote,
   X,
 } from "lucide-react";
@@ -33,7 +35,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { ThemeSelector } from "./ThemeSelector";
-import { SoundscapeControl } from "./SoundscapeControl";
+import { PetControl } from "./pet/PetControl";
 import { MiniGames } from "./arcade/MiniGames";
 import { GitHubStarsButton } from "./GitHubStarsButton";
 import { useGlobalSearch } from "@/lib/search-context";
@@ -53,6 +55,8 @@ const quickLinks = [
   { to: "/notes", label: "Notes library", icon: StickyNote },
   { to: "/sheets", label: "My sheets", icon: Folders },
   { to: "/progress", label: "Progress", icon: BarChart3 },
+  { to: "/settings", label: "Settings", icon: Settings },
+  { to: "/pet-studio", label: "Pet Studio", icon: Palette },
   { to: "/pricing", label: "Pricing", icon: Tags },
 ] as const;
 
@@ -284,7 +288,7 @@ export function AppHeader({ title }: { title: string }) {
         <div className="col-span-full row-start-2 flex min-w-0 flex-wrap items-center gap-1 max-sm:border-t max-sm:pt-1.5 sm:justify-end">
           <WorkspaceSearch title={title} />
           <MiniGames />
-          <SoundscapeControl />
+          <PetControl />
           <ThemeSelector />
           <div className="hidden xl:block">
             <GitHubStarsButton />

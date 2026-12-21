@@ -30,6 +30,7 @@ import {
   Hash,
   AppWindow,
   RotateCcw,
+  Settings,
   StickyNote,
   X,
   type LucideIcon,
@@ -228,7 +229,7 @@ export function AppSidebar() {
       </SidebarContent>
 
       <SidebarFooter className="border-t border-sidebar-border/40 p-2 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:p-2">
-        <nav aria-label="Visualization Lab">
+        <nav aria-label="Visualization Lab and settings">
           <SidebarGroup className="p-0">
             <SidebarGroupContent>
               <SidebarMenu>
@@ -241,6 +242,18 @@ export function AppSidebar() {
                     <Link to="/visualizations" onClick={closeMobileSidebar}>
                       <Boxes />
                       <span className="truncate">Visualization Lab</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    asChild
+                    isActive={isRouteActive("/settings")}
+                    tooltip="Settings"
+                  >
+                    <Link to="/settings" onClick={closeMobileSidebar}>
+                      <Settings />
+                      <span className="truncate">Settings</span>
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
