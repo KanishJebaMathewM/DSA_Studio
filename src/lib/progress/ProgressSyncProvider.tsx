@@ -14,11 +14,9 @@ import {
   attachCloudProgress,
   ProgressAccessContext,
   STORAGE_KEY,
-  type ProgressEntry,
-  type ProgressMap,
 } from "../progress-store";
 
-import type { ProgressPatch } from "./progress.types";
+import type { ProgressEntry, ProgressMap, ProgressPatch } from "./progress.types";
 
 import {
   createBrowserProgressRepository,

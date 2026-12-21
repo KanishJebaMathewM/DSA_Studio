@@ -3,17 +3,9 @@ import { createContext, useContext, useMemo, useSyncExternalStore } from "react"
 
 import type { BrowserProgressRepository } from "./progress/browser-repository";
 
-export interface ProgressEntry {
-  completed: boolean;
-  needsRevision: boolean;
-  bookmarked: boolean;
-  notes: string;
-  whiteboard: string;
-  completedAt: string | null;
-  lastRevisedAt: string | null;
-}
+import type { ProgressEntry, ProgressMap } from "./progress/progress.types";
 
-export type ProgressMap = Record<string, ProgressEntry>;
+export type { ProgressEntry, ProgressMap } from "./progress/progress.types";
 
 const exportEntrySchema = z.object({
   completed: z.boolean(),

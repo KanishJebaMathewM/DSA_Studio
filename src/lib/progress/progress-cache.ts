@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { ProgressMap } from "../progress-store";
+import type { ProgressMap } from "./progress.types";
 
 const CACHE_PREFIX = "dsa-studio:progress-cache:v1:";
 

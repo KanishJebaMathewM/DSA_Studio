@@ -1,3 +1,4 @@
+import { dayKey } from "../dates.ts";
 import type { CollectedDataset, CollectorOptions } from "./collectors.ts";
 import type { TelemetryDatasetName } from "./datasets.ts";
 
@@ -162,7 +163,7 @@ export async function collectGithubAnalytics(options: CollectorOptions = {}): Pr
         if (!Array.isArray(row.days) || row.days.length !== 7) throw new Error("Invalid GitHub commit activity week.");
         const [sun, mon, tue, wed, thu, fri, sat] = row.days.map(number);
         return {
-          week: new Date(number(row.week) * 1000).toISOString().slice(0, 10), total: number(row.total),
+          week: dayKey(new Date(number(row.week) * 1000), "utc"), total: number(row.total),
           sun, mon, tue, wed, thu, fri, sat,
         };
       })),
