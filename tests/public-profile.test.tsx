@@ -32,7 +32,7 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a href="#link">{children}</a>,
 }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: vi.fn() }));
-vi.mock("@/lib/card-preview.functions", () => ({ getCardPreview: vi.fn() }));
+vi.mock("@/lib/card-preview.server", () => ({ getCardPreview: vi.fn() }));
 vi.mock("@/lib/studio-card.functions", () => ({ fetchPublishedCardStats: vi.fn() }));
 vi.mock("@/lib/auth/profile.functions", () => ({ getProfile: vi.fn(), updateProfile: vi.fn() }));
 vi.mock("@/lib/supabase/client", () => ({ getSupabaseBrowserClient: vi.fn() }));
@@ -46,7 +46,28 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-function openProfile(owner: boolean) {
+it("advertises square dimensions when a profile uses the Studio favicon", () => {
+  const head = Route.options.head!;
+  const loaderData = {
+    profileId,
+    urlSegment: "ada",
+    publicHandle: "ada",
+    title: "Ada | DSA Studio",
+    description: "Coding profile",
+    image: "https://studio.example/favicon.png",
+  };
+  const metadata = head({ loaderData } as Parameters<typeof head>[0]);
+
+  expect(metadata?.meta).toEqual(
+    expect.arrayContaining([
+      { property: "og:image", content: loaderData.image },
+      { property: "og:image:width", content: "512" },
+      { property: "og:image:height", content: "512" },
+    ]),
+  );
+});
+
+function openProfile(owner: boolean, queryClient = new QueryClient()) {
   vi.mocked(useAuth).mockReturnValue({
     user: owner ? { id: profileId } : null,
     status: owner ? "authenticated" : "guest",
@@ -89,12 +110,24 @@ function openProfile(owner: boolean) {
     },
   ]);
   const View = Route.options.component!;
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+  return render(
+    <QueryClientProvider client={queryClient}>
       <View />
     </QueryClientProvider>,
   );
 }
+
+it("reuses the profile on a quick revisit without making another profile request", async () => {
+  const queryClient = new QueryClient();
+  const firstView = openProfile(false, queryClient);
+  await screen.findByRole("heading", { name: "Ada", level: 1 }, { timeout: 5000 });
+  firstView.unmount();
+  vi.mocked(getSupabaseBrowserClient).mockClear();
+
+  openProfile(false, queryClient);
+  expect(screen.getByRole("heading", { name: "Ada", level: 1 })).toBeTruthy();
+  expect(getSupabaseBrowserClient).not.toHaveBeenCalled();
+}, 15_000);
 
 it("shows activity and refreshed card stats to a visitor without owner controls", async () => {
   openProfile(false);
@@ -125,7 +158,9 @@ it("lets the owner open both editors and save profile details without leaving th
   openProfile(true);
   fireEvent.click(await screen.findByRole("button", { name: "Edit card", exact: true }));
   expect(
-    within(screen.getByRole("dialog", { name: "Edit profile card" })).getByText("Card settings"),
+    await within(screen.getByRole("dialog", { name: "Edit profile card" })).findByText(
+      "Card settings",
+    ),
   ).toBeTruthy();
   fireEvent.keyDown(document, { key: "Escape" });
   fireEvent.click(screen.getByRole("button", { name: "Edit profile", exact: true }));

@@ -3,10 +3,11 @@ import type { FarmAction, FarmView } from "./farm/garden";
 export const games = {
   farm: {
     name: "Pocket Earth",
-    mood: "Idle farming",
-    color: "#a5f7a5",
-    summary: "Plant crops around the globe. Rain doubles growth, even while you’re away.",
-    controls: "Drag to spin Earth · Tap a field to zoom · ← → switch fields",
+    mood: "World builder",
+    color: "#87deff",
+    summary:
+      "Fly down from orbit. Build six waterfront cities, run ferries and grow food in the rain.",
+    controls: "Drag to look around · Space to land or return · ← → switch regions",
     unit: "Coins",
   },
   bloom: {
@@ -33,9 +34,21 @@ export const games = {
     controls: "Tap or press Space to place a tile",
     unit: "Floors",
   },
+  "2048": {
+    name: "2048",
+    mood: "Challenge",
+    color: "#fbbf24",
+    summary: "Merge numbered tiles, build bigger numbers, and reach 2048.",
+    controls: "Arrow keys, WASD, or swipe to merge tiles",
+    unit: "Score",
+  },
 } as const;
 
 export type GameId = keyof typeof games;
+export type Game3DId = Exclude<GameId, "2048">;
+
+// Explicit display order so integer-like keys such as "2048" do not jump to the front.
+export const gameOrder: readonly GameId[] = ["farm", "bloom", "rush", "stack", "2048"];
 
 export interface Stats {
   farm?: FarmView;
