@@ -103,16 +103,24 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
   }, []);
 
   // ~60 second round countdown, paused automatically when the browser tab is hidden.
+  const timerActive = state.phase === "playing" || state.phase === "suboptimal";
+
   useEffect(() => {
-    if (state.phase !== "playing" && state.phase !== "suboptimal") return;
+    if (!timerActive) return;
+
     const timer = window.setInterval(() => {
       if (document.hidden) return;
+
       const current = stateRef.current;
       const next = tickTimer(current);
-      if (next !== current) apply(next, current);
+
+      if (next !== current) {
+        apply(next, current);
+      }
     }, 1000);
+
     return () => window.clearInterval(timer);
-  }, [state.phase, state.boardIndex, apply]);
+  }, [timerActive, state.boardIndex, apply]);
 
   const shortest = useMemo(() => dijkstraShortestPaths(board), [board]);
   const canonicalOptimalPath = useMemo(
@@ -208,11 +216,23 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
 
       if (dirs[key]) {
         event.preventDefault();
+
         const nodeBtn = target?.closest<HTMLElement>(".circuit-routes-node");
+
         const focusOrigin = nodeBtn?.dataset.nodeId
           ? { ...current, focusNodeId: nodeBtn.dataset.nodeId }
           : current;
-        apply(moveFocusSpatial(focusOrigin, dirs[key]), current);
+
+        const next = moveFocusSpatial(focusOrigin, dirs[key]);
+
+        apply(next, current);
+
+        const nextNode = Array.from(
+          circuitRoot.querySelectorAll<HTMLElement>(".circuit-routes-node"),
+        ).find((node) => node.dataset.nodeId === next.focusNodeId);
+
+        nextNode?.focus({ preventScroll: true });
+
         return;
       }
 

@@ -28,3 +28,53 @@ test("play Circuit Routes without WebGL and return to the picker", async ({ page
   await expect(workspaceHeading).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
 });
+
+test("arrow navigation moves browser focus and Enter selects the focused node", async ({
+  page,
+}) => {
+  await page.goto("/", { waitUntil: "networkidle" });
+
+  await page.getByRole("button", { name: "Mini games", exact: true }).click();
+
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /Circuit Routes/ }).click();
+
+  const game = dialog.getByTestId("circuit-routes");
+  await expect(game).toBeVisible();
+
+  const nodeB = dialog.getByRole("button", { name: /^Node B,/ });
+  const nodeC = dialog.getByRole("button", { name: /^Node C,/ });
+
+  await nodeB.click();
+
+  const direction = await page.evaluate(() => {
+    const b = document.querySelector('[data-node-id="B"]');
+    const c = document.querySelector('[data-node-id="C"]');
+
+    if (!b || !c) throw new Error("Expected nodes B and C");
+
+    const bRect = b.getBoundingClientRect();
+    const cRect = c.getBoundingClientRect();
+
+    const dx = cRect.x - bRect.x;
+    const dy = cRect.y - bRect.y;
+
+    return Math.abs(dx) >= Math.abs(dy)
+      ? dx >= 0
+        ? "ArrowRight"
+        : "ArrowLeft"
+      : dy >= 0
+        ? "ArrowDown"
+        : "ArrowUp";
+  });
+
+  await page.keyboard.press(direction);
+
+  // Verify that browser focus actually moves to node C.
+  await expect(nodeC).toBeFocused();
+
+  // Enter must select C, not the previously focused node.
+  await page.keyboard.press("Enter");
+
+  await expect(game).toHaveAttribute("data-route", /C$/);
+});
