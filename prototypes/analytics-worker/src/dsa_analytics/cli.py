@@ -47,6 +47,7 @@ def ingest(db, path):
         rows.append((d,r['metric'],r['value']))
     digest = hashlib.sha256(raw).hexdigest()
     with db:
+        db.execute('BEGIN IMMEDIATE')
         if db.execute('SELECT 1 FROM checkpoints WHERE digest=?',(digest,)).fetchone():
             return {'status':'already_ingested','rows':0}
         # Reject conflicting overlaps until a revision policy is approved.
