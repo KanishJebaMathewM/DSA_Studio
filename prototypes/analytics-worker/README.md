@@ -9,7 +9,7 @@ This subdirectory is a standalone Python CLI prototype. It has **no network adap
 From this directory, on Python 3.10+:
 
 ```sh
-python -m pip install -e .
+python -m pip install -e '.[test,ml]'
 dsa-analytics --db analytics.sqlite ingest fixtures/traffic.json
 dsa-analytics --db analytics.sqlite ingest-learning fixtures/learning.json
 dsa-analytics --db analytics.sqlite catalog
