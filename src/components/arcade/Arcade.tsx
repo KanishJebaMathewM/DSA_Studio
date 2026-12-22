@@ -353,11 +353,11 @@ function Game({
   const isRushMenu = isRush && rushMode === "menu";
   const isRushPractice = isRush && rushMode === "practice";
   const isRushMenuRef = useRef(isRushMenu);
-  const isActiveRef = useRef(false);
+  const isOverRef = useRef(false);
   useEffect(() => {
     isRushMenuRef.current = isRushMenu;
-    isActiveRef.current = status === "ready" && !stats.over && !isRushMenu;
-  }, [isRushMenu, status, stats.over]);
+    isOverRef.current = !!stats.over;
+  }, [isRushMenu, stats.over]);
   const [expiredPop, setExpiredPop] = useState(0);
 
   // The score overlay unmounts on pause, but the last pop should still expire.
@@ -369,12 +369,14 @@ function Game({
 
   useEffect(() => {
     let cancelled = false;
+    let shouldLatchPause = document.hidden && !isRushMenuRef.current;
     function fail() {
       if (!cancelled) setStatus("error");
     }
     Promise.all([import("./engine"), id === "farm" ? import("./farm/farm") : null])
       .then(([{ start, scenes }, planet]) => {
         if (cancelled || !canvas.current) return;
+        const shouldPauseOnReady = !isRushMenuRef.current && (shouldLatchPause || document.hidden);
         player.current = start(
           canvas.current,
           id === "farm"
@@ -385,13 +387,17 @@ function Game({
           update,
           fail,
         );
-        if (isRushMenuRef.current) player.current.pause(true);
+        if (isRushMenuRef.current || shouldPauseOnReady) player.current.pause(true);
+        if (shouldPauseOnReady) setPaused(true);
         setStatus("ready");
-        if (!isRushMenuRef.current) canvas.current.focus({ preventScroll: true });
+        if (!isRushMenuRef.current && !shouldPauseOnReady)
+          canvas.current.focus({ preventScroll: true });
       })
       .catch(fail);
     function autoPause() {
-      if (document.hidden && isActiveRef.current) setPaused(true);
+      if (!document.hidden || isRushMenuRef.current || isOverRef.current) return;
+      shouldLatchPause = true;
+      setPaused(true);
     }
     document.addEventListener("visibilitychange", autoPause);
     return () => {

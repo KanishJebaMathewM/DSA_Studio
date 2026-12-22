@@ -352,6 +352,56 @@ describe("Neon Rush practice mode", () => {
       hidden.mockRestore();
     }
   });
+
+  it("latches pause when hidden during load and waits for Resume", async () => {
+    mockRushModes.length = 0;
+    mockPause.mockClear();
+    mockDispose.mockClear();
+    lastUpdate = null;
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    try {
+      render(<MiniGames />);
+      fireEvent.click(screen.getByRole("button", { name: "Mini games" }));
+      fireEvent.click(screen.getByRole("button", { name: /Neon Rush/ }));
+
+      expect(await screen.findByRole("button", { name: "Practice mode" })).toBeTruthy();
+
+      // Hide the tab right after launching practice, while the scene is still loading.
+      mockPause.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "Practice mode" }));
+      expect(screen.getByText("Loading game…")).toBeTruthy();
+      hidden.mockReturnValue(true);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      // Still shows loading overlay until scene finishes resolving.
+      expect(screen.getByText("Loading game…")).toBeTruthy();
+
+      // Let the scene finish loading while hidden.
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByText("Paused")).toBeTruthy();
+      expect(mockPause).toHaveBeenCalledWith(true);
+      expect(mockPause).not.toHaveBeenCalledWith(false);
+
+      // Returning to the tab keeps the run paused until the user clicks Resume.
+      hidden.mockReturnValue(false);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(screen.getByText("Paused")).toBeTruthy();
+      expect(mockPause).not.toHaveBeenCalledWith(false);
+
+      // Clicking Resume unpauses the run.
+      fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+      expect(screen.queryByText("Paused")).toBeNull();
+      expect(mockPause).toHaveBeenLastCalledWith(false);
+    } finally {
+      cleanup();
+      hidden.mockRestore();
+    }
+  });
 });
 
 it("clears existing ripples and keeps popping in calm mode", () => {
