@@ -1,0 +1,490 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  GUEST_IDB_STALE_KEY,
+  GUEST_PROGRESS_DB_NAME,
+  parseLegacyGuestProgress,
+} from "../src/lib/progress/guest-progress-indexeddb";
+import type { ProgressEntry } from "../src/lib/progress-store";
+
+const LEGACY_KEY = "dsa-sheet-progress-v1";
+
+// ---------------------------------------------------------------------------
+// Minimal in-memory IndexedDB fake (jsdom has no IndexedDB implementation).
+// Supports the subset used by the guest progress adapter: open/upgrade,
+// readonly and readwrite transactions, get/getAll/getAllKeys/put/delete, and
+// commit/abort events delivered asynchronously.
+// ---------------------------------------------------------------------------
+
+type Row = Record<string, unknown>;
+
+interface FakeOptions {
+  failOpen?: boolean;
+  failWrites?: boolean;
+}
+
+function createFakeIndexedDb(options: FakeOptions = {}) {
+  const stores = new Map<string, Map<string, Row>>();
+  let created = false;
+  const control = { failWrites: options.failWrites ?? false, writes: 0 };
+
+  const db = {
+    objectStoreNames: { contains: (name: string) => stores.has(name) },
+    createObjectStore(name: string) {
+      stores.set(name, new Map());
+      return {};
+    },
+    close() {},
+    onversionchange: null,
+    onclose: null,
+    transaction(names: string | string[], mode: IDBTransactionMode = "readonly") {
+      const list = Array.isArray(names) ? names : [names];
+      const backup = new Map(list.map((n) => [n, new Map(stores.get(n) ?? [])]));
+      const pending: Array<() => void> = [];
+      let aborted = false;
+      let finished = false;
+
+      const tx: {
+        error: unknown;
+        oncomplete: null | (() => void);
+        onabort: null | (() => void);
+        abort(): void;
+        objectStore(name: string): unknown;
+      } = {
+        error: null,
+        oncomplete: null,
+        onabort: null,
+        abort() {
+          aborted = true;
+        },
+        objectStore(name: string) {
+          const data = () => stores.get(name)!;
+          function req<T>(fn: () => T) {
+            const request: Record<string, unknown> = { result: undefined, error: null };
+            pending.push(() => {
+              if (aborted) return;
+              request.result = fn();
+              (request.onsuccess as undefined | (() => void))?.();
+            });
+            return request;
+          }
+          return {
+            get: (key: string) =>
+              req(() => {
+                const v = data().get(key);
+                return v === undefined ? undefined : structuredClone(v);
+              }),
+            getAll: () => req(() => [...data().values()].map((v) => structuredClone(v))),
+            getAllKeys: () => req(() => [...data().keys()]),
+            put: (value: Row, key?: string) =>
+              req(() => {
+                if (mode === "readwrite") control.writes++;
+                if (control.failWrites && mode === "readwrite") {
+                  aborted = true;
+                  tx.error = new Error("QuotaExceededError");
+                  return undefined;
+                }
+                const k = key ?? String(value.problemId);
+                data().set(k, structuredClone(value));
+                return k;
+              }),
+            delete: (key: string) =>
+              req(() => {
+                data().delete(key);
+                return undefined;
+              }),
+          };
+        },
+      };
+
+      const step = () => {
+        if (finished) return;
+        if (aborted) {
+          finished = true;
+          for (const [n, m] of backup) stores.set(n, m);
+          tx.onabort?.();
+          return;
+        }
+        const next = pending.shift();
+        if (next) {
+          next();
+          setTimeout(step, 0);
+          return;
+        }
+        finished = true;
+        tx.oncomplete?.();
+      };
+      setTimeout(step, 0);
+      return tx;
+    },
+  };
+
+  const factory = {
+    open() {
+      const request: Record<string, unknown> = { result: db, error: null };
+      setTimeout(() => {
+        if (options.failOpen) {
+          request.error = new Error("SecurityError");
+          (request.onerror as undefined | (() => void))?.();
+          return;
+        }
+        if (!created) {
+          created = true;
+          (request.onupgradeneeded as undefined | (() => void))?.();
+        }
+        (request.onsuccess as undefined | (() => void))?.();
+      }, 0);
+      return request;
+    },
+  };
+
+  function dump() {
+    const meta = stores.get("meta")?.get("guest") as { ids: string[] } | undefined;
+    const progress: Record<string, ProgressEntry> = {};
+    for (const id of meta?.ids ?? []) {
+      const row = stores.get("progress")?.get(id) as { entry: ProgressEntry } | undefined;
+      if (row) progress[id] = row.entry;
+    }
+    return { marker: meta ?? null, progress };
+  }
+
+  function seed(progress: Record<string, Partial<ProgressEntry>>) {
+    created = true;
+    const p = new Map<string, Row>();
+    for (const [id, e] of Object.entries(progress)) {
+      p.set(id, { problemId: id, entry: { ...e } });
+    }
+    stores.set("progress", p);
+    stores.set(
+      "meta",
+      new Map([
+        [
+          "guest",
+          { version: 1, migratedAt: "2026-01-01T00:00:00.000Z", ids: Object.keys(progress) },
+        ],
+      ]),
+    );
+  }
+
+  return { factory, control, dump, seed, stores };
+}
+
+type Fake = ReturnType<typeof createFakeIndexedDb>;
+
+let fake: Fake;
+
+function installIndexedDb(options: FakeOptions = {}) {
+  fake = createFakeIndexedDb(options);
+  Object.defineProperty(globalThis, "indexedDB", {
+    value: fake.factory,
+    configurable: true,
+    writable: true,
+  });
+}
+
+function removeIndexedDb() {
+  Object.defineProperty(globalThis, "indexedDB", {
+    value: undefined,
+    configurable: true,
+    writable: true,
+  });
+}
+
+let tabs = 0;
+async function openTab() {
+  return import("../src/lib/progress-store.ts?guest-idb=" + ++tabs);
+}
+
+async function settle(store: { whenGuestProgressReady(): Promise<void> }) {
+  await store.whenGuestProgressReady();
+  for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+}
+
+function entry(patch: Partial<ProgressEntry> = {}): ProgressEntry {
+  return {
+    completed: false,
+    bookmarked: false,
+    needsRevision: false,
+    notes: "",
+    whiteboard: "",
+    completedAt: null,
+    lastRevisedAt: null,
+    ...patch,
+  };
+}
+
+const legacy = () => JSON.parse(localStorage.getItem(LEGACY_KEY) ?? "null");
+
+beforeEach(() => {
+  vi.resetModules();
+  localStorage.clear();
+  installIndexedDb();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  removeIndexedDb();
+});
+
+describe("legacy parsing", () => {
+  it("normalizes partially valid entries and drops unusable ones", () => {
+    const result = parseLegacyGuestProgress(
+      JSON.stringify({
+        a: { completed: true },
+        b: "broken",
+        c: { notes: 42, bookmarked: true },
+        "": { completed: true },
+      }),
+    );
+    expect(result.valid).toBe(true);
+    expect(Object.keys(result.progress).sort()).toEqual(["a", "c"]);
+    expect(result.progress.a).toEqual(entry({ completed: true }));
+    expect(result.progress.c).toEqual(entry({ bookmarked: true }));
+  });
+
+  it("reports malformed JSON and non-object values as invalid", () => {
+    expect(parseLegacyGuestProgress("{nope").valid).toBe(false);
+    expect(parseLegacyGuestProgress("[1,2]").valid).toBe(false);
+    expect(parseLegacyGuestProgress(null).present).toBe(false);
+  });
+});
+
+describe("guest progress migration to IndexedDB", () => {
+  it("migrates existing localStorage progress and preserves every field", async () => {
+    const full = entry({
+      completed: true,
+      bookmarked: true,
+      needsRevision: true,
+      notes: "remember the invariant",
+      whiteboard: '{"strokes":[]}',
+      completedAt: "2026-05-01T10:00:00.000Z",
+      lastRevisedAt: "2026-06-01T10:00:00.000Z",
+    });
+    const raw = JSON.stringify({ "two-sum": full, "binary-search": { bookmarked: true } });
+    localStorage.setItem(LEGACY_KEY, raw);
+
+    const store = await openTab();
+    expect(store.getEntry("two-sum").notes).toBe("remember the invariant");
+    await settle(store);
+
+    const stored = fake.dump();
+    expect(stored.marker).not.toBeNull();
+    expect(stored.progress["two-sum"]).toEqual(full);
+    expect(stored.progress["binary-search"]).toEqual(entry({ bookmarked: true }));
+    expect(localStorage.getItem(LEGACY_KEY)).toBe(raw);
+    expect(store.getAllProgress()["two-sum"]).toEqual(full);
+  });
+
+  it("shows legacy progress synchronously before IndexedDB finishes loading", async () => {
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { completed: true } }));
+    const store = await openTab();
+    expect(store.getAllProgress().x.completed).toBe(true);
+    await settle(store);
+    expect(store.getAllProgress().x.completed).toBe(true);
+  });
+
+  it("handles a first-time visitor with no stored progress", async () => {
+    const store = await openTab();
+    await settle(store);
+    expect(store.getAllProgress()).toEqual({});
+    expect(fake.dump().marker).not.toBeNull();
+
+    store.progressRepo.toggleCompleted("x");
+    await settle(store);
+    expect(fake.dump().progress.x.completed).toBe(true);
+    expect(legacy().x.completed).toBe(true);
+  });
+
+  it("prefers existing IndexedDB data over a stale legacy copy", async () => {
+    fake.seed({ x: entry({ notes: "from indexeddb", completed: true }) });
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { notes: "stale legacy" }, y: {} }));
+
+    const store = await openTab();
+    await settle(store);
+    expect(store.getEntry("x").notes).toBe("from indexeddb");
+    expect(store.getAllProgress().y).toBeUndefined();
+    expect(fake.dump().progress.x.notes).toBe("from indexeddb");
+  });
+
+  it("is idempotent across repeated initializations and reloads", async () => {
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { completed: true } }));
+    const first = await openTab();
+    await settle(first);
+    await first.initializeGuestProgress();
+    await first.initializeGuestProgress();
+    first.progressRepo.toggleBookmarked("x");
+    await settle(first);
+
+    const second = await openTab();
+    await settle(second);
+    expect(second.getEntry("x")).toEqual(entry({ completed: true, bookmarked: true }));
+    expect(Object.keys(fake.dump().progress)).toEqual(["x"]);
+  });
+
+  it("does not migrate or overwrite corrupted legacy data", async () => {
+    localStorage.setItem(LEGACY_KEY, "{not json");
+    const store = await openTab();
+    await settle(store);
+    expect(store.getAllProgress()).toEqual({});
+    expect(fake.dump().marker).toBeNull();
+    expect(localStorage.getItem(LEGACY_KEY)).toBe("{not json");
+  });
+
+  it("falls back to localStorage when IndexedDB cannot be opened", async () => {
+    installIndexedDb({ failOpen: true });
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { completed: true } }));
+    const store = await openTab();
+    await settle(store);
+    store.progressRepo.toggleBookmarked("x");
+    await settle(store);
+    expect(legacy().x).toMatchObject({ completed: true, bookmarked: true });
+    expect(store.getEntry("x").bookmarked).toBe(true);
+  });
+
+  it("falls back to localStorage when IndexedDB is unavailable", async () => {
+    removeIndexedDb();
+    const store = await openTab();
+    store.progressRepo.toggleCompleted("x");
+    await settle(store);
+    expect(legacy().x.completed).toBe(true);
+  });
+});
+
+describe("guest progress operations after migration", () => {
+  it("persists toggles, notes and whiteboards to IndexedDB", async () => {
+    const store = await openTab();
+    await settle(store);
+    store.progressRepo.toggleCompleted("x");
+    store.progressRepo.toggleNeedsRevision("x");
+    store.progressRepo.setNotes("y", "note y");
+    await settle(store);
+    expect(await store.progressRepo.setWhiteboard("y", "board")).toBe(true);
+    await settle(store);
+
+    const stored = fake.dump().progress;
+    expect(stored.x.completed).toBe(true);
+    expect(stored.x.needsRevision).toBe(true);
+    expect(stored.x.completedAt).toBeTruthy();
+    expect(stored.y.notes).toBe("note y");
+    expect(stored.y.whiteboard).toBe("board");
+  });
+
+  it("keeps edits made before IndexedDB finished loading", async () => {
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { completed: true } }));
+    const store = await openTab();
+    store.progressRepo.setNotes("y", "early edit");
+    await new Promise((r) => setTimeout(r, 150));
+    await settle(store);
+    expect(store.getEntry("x").completed).toBe(true);
+    expect(store.getEntry("y").notes).toBe("early edit");
+    expect(fake.dump().progress.y.notes).toBe("early edit");
+  });
+
+  it("supports merge and replace imports", async () => {
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ keep: { notes: "old" } }));
+    const store = await openTab();
+    await settle(store);
+    store.progressRepo.importProgress({ added: entry({ notes: "new" }) }, "merge");
+    await settle(store);
+    expect(Object.keys(fake.dump().progress).sort()).toEqual(["added", "keep"]);
+
+    store.progressRepo.importProgress({ only: entry({ completed: true }) }, "replace");
+    await settle(store);
+    expect(Object.keys(fake.dump().progress)).toEqual(["only"]);
+    expect(Object.keys(store.getAllProgress())).toEqual(["only"]);
+  });
+
+  it("resetAll clears IndexedDB progress and later edits survive", async () => {
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { completed: true } }));
+    const store = await openTab();
+    await settle(store);
+    store.progressRepo.resetAll();
+    store.progressRepo.toggleBookmarked("y");
+    await settle(store);
+    expect(Object.keys(fake.dump().progress)).toEqual(["y"]);
+    const reloaded = await openTab();
+    await settle(reloaded);
+    expect(Object.keys(reloaded.getAllProgress())).toEqual(["y"]);
+  });
+
+  it("reads migrated progress after reload even if the legacy copy was removed", async () => {
+    const store = await openTab();
+    await settle(store);
+    store.progressRepo.toggleCompleted("x");
+    await settle(store);
+    localStorage.removeItem(LEGACY_KEY);
+
+    const reloaded = await openTab();
+    await settle(reloaded);
+    expect(reloaded.getEntry("x").completed).toBe(true);
+  });
+});
+
+describe("IndexedDB transaction failures", () => {
+  it("keeps legacy behaviour when the migration transaction fails", async () => {
+    installIndexedDb({ failWrites: true });
+    const raw = JSON.stringify({ x: { completed: true } });
+    localStorage.setItem(LEGACY_KEY, raw);
+    const store = await openTab();
+    await settle(store);
+    expect(store.getEntry("x").completed).toBe(true);
+    store.progressRepo.toggleBookmarked("x");
+    await settle(store);
+    expect(legacy().x.bookmarked).toBe(true);
+    expect(fake.dump().marker).toBeNull();
+  });
+
+  it("recovers a save whose IndexedDB write failed from the legacy copy", async () => {
+    const store = await openTab();
+    await settle(store);
+    fake.control.failWrites = true;
+    store.progressRepo.toggleCompleted("x");
+    await settle(store);
+    expect(legacy().x.completed).toBe(true);
+    expect(localStorage.getItem(GUEST_IDB_STALE_KEY)).toBe("1");
+
+    fake.control.failWrites = false;
+    const reloaded = await openTab();
+    await settle(reloaded);
+    expect(reloaded.getEntry("x").completed).toBe(true);
+    expect(fake.dump().progress.x.completed).toBe(true);
+    expect(localStorage.getItem(GUEST_IDB_STALE_KEY)).toBeNull();
+  });
+
+  it("still saves to IndexedDB when the legacy localStorage mirror is full", async () => {
+    const store = await openTab();
+    await settle(store);
+    const original = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      k: string,
+      v: string,
+    ) {
+      if (k === LEGACY_KEY) throw new Error("QuotaExceededError");
+      return original.call(this, k, v);
+    });
+    store.progressRepo.setNotes("x", "saved in idb");
+    await settle(store);
+    expect(fake.dump().progress.x.notes).toBe("saved in idb");
+    expect(store.getEntry("x").notes).toBe("saved in idb");
+  });
+});
+
+describe("guest import on sign-in", () => {
+  it("returns the latest guest edits from IndexedDB even if the legacy copy is older", async () => {
+    const store = await openTab();
+    await settle(store);
+    store.progressRepo.setNotes("x", "latest");
+    await settle(store);
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { notes: "older" } }));
+    const guest = await store.readGuestProgress();
+    expect(guest.x.notes).toBe("latest");
+  });
+});
+
+describe("database name", () => {
+  it("uses a database separate from the personal Notes Library", () => {
+    expect(GUEST_PROGRESS_DB_NAME).toBe("dsa-studio-guest-progress");
+    expect(GUEST_PROGRESS_DB_NAME).not.toBe("dsa-studio-personal-notes");
+  });
+});

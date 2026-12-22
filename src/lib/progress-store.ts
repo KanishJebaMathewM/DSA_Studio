@@ -2,6 +2,14 @@ import { z } from "zod";
 import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 
 import type { BrowserProgressRepository } from "./progress/browser-repository";
+import {
+  GUEST_IDB_STALE_KEY,
+  getGuestIndexedDb,
+  openGuestProgressDb,
+  parseLegacyGuestProgress,
+  readGuestIndexedDb,
+  writeGuestIndexedDb,
+} from "./progress/guest-progress-indexeddb.ts";
 
 export interface ProgressEntry {
   completed: boolean;
@@ -177,6 +185,211 @@ function isBrowser(): boolean {
   }
 }
 
+// ==========================================
+// GUEST INDEXEDDB SOURCE OF TRUTH (#38)
+// ==========================================
+
+/**
+ * Once guest progress has been migrated, IndexedDB is the source of truth and
+ * this holds the latest known IndexedDB snapshot. `null` means IndexedDB is
+ * not (yet) authoritative, so guest reads use the legacy localStorage value.
+ */
+let idbSnapshot: ProgressMap | null = null;
+
+let idbLoad: Promise<void> | null = null;
+
+let idbWriteChain: Promise<void> = Promise.resolve();
+
+let idbChannel: BroadcastChannel | null = null;
+
+const GUEST_CHANNEL = "dsa-studio-guest-progress";
+
+function legacyRaw(): string | null {
+  try {
+    return isBrowser() ? localStorage.getItem(STORAGE_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
+function staleFlagSet(): boolean {
+  try {
+    return isBrowser() && localStorage.getItem(GUEST_IDB_STALE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setStaleFlag(stale: boolean): void {
+  try {
+    if (!isBrowser()) return;
+    if (stale) localStorage.setItem(GUEST_IDB_STALE_KEY, "1");
+    else localStorage.removeItem(GUEST_IDB_STALE_KEY);
+  } catch {
+    // The flag is only an optimisation hint; ignore storage failures.
+  }
+}
+
+function announceGuestChange(): void {
+  try {
+    idbChannel?.postMessage("changed");
+  } catch {
+    // Other tabs will refresh on their next load.
+  }
+}
+
+function listenForGuestChanges(): void {
+  if (idbChannel || typeof BroadcastChannel === "undefined") return;
+  try {
+    idbChannel = new BroadcastChannel(GUEST_CHANNEL);
+    idbChannel.onmessage = () => {
+      void refreshGuestFromIndexedDb();
+    };
+  } catch {
+    idbChannel = null;
+  }
+}
+
+async function refreshGuestFromIndexedDb(): Promise<void> {
+  const factory = getGuestIndexedDb();
+  if (!factory || idbSnapshot === null || staleFlagSet()) return;
+  try {
+    const db = await openGuestProgressDb(factory);
+    const stored = await readGuestIndexedDb(db);
+    if (stored.marker && idbSnapshot !== null) {
+      idbSnapshot = stored.progress;
+      cache = null;
+      notify();
+    }
+  } catch {
+    // Keep the current snapshot if IndexedDB cannot be read.
+  }
+}
+
+/**
+ * Load guest progress from IndexedDB, migrating the legacy localStorage value
+ * on first run. Safe to call repeatedly; the work runs once per page load.
+ */
+export function initializeGuestProgress(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (idbLoad) return idbLoad;
+
+  idbLoad = (async () => {
+    const factory = getGuestIndexedDb();
+    if (!factory) return;
+
+    try {
+      const db = await openGuestProgressDb(factory);
+      const rawAtStart = legacyRaw();
+      const stored = await readGuestIndexedDb(db);
+      const legacy = parseLegacyGuestProgress(rawAtStart);
+
+      if (stored.marker && !staleFlagSet()) {
+        // Existing IndexedDB data wins over the retained legacy copy.
+        idbSnapshot = stored.progress;
+      } else if (!stored.marker && legacy.present && !legacy.valid) {
+        // Corrupted legacy data: keep it untouched for recovery and keep
+        // using the legacy path instead of migrating an empty snapshot.
+        return;
+      } else {
+        // First migration, or the legacy copy is newer because an earlier
+        // IndexedDB write failed after localStorage succeeded.
+        const legacyBase = legacy.valid ? legacy.progress : {};
+        const next = hasPending() ? applyPending(legacyBase) : legacyBase;
+        await writeGuestIndexedDb(db, {
+          next,
+          base: stored.progress,
+          replace: !stored.marker || pendingReset,
+        });
+        idbSnapshot = next;
+        setStaleFlag(false);
+      }
+
+      listenForGuestChanges();
+
+      // A guest save may have landed in localStorage while IndexedDB was
+      // loading. Replay it so the migration never hides a newer edit.
+      if (legacyRaw() !== rawAtStart) {
+        const latest = parseLegacyGuestProgress(legacyRaw());
+        if (latest.valid && idbSnapshot !== null) {
+          const before = idbSnapshot;
+          idbSnapshot = latest.progress;
+          persistGuestToIndexedDb(before, latest.progress, true, true);
+        }
+      }
+
+      cache = null;
+      view = null;
+      notify();
+    } catch {
+      // IndexedDB unavailable or migration failed: keep legacy behaviour.
+      idbSnapshot = null;
+    }
+  })();
+
+  return idbLoad;
+}
+
+/** Resolves once the guest IndexedDB migration/load has finished. */
+export function whenGuestProgressReady(): Promise<void> {
+  return initializeGuestProgress();
+}
+
+/**
+ * Latest guest progress, regardless of whether an account is signed in.
+ * Used by the sign-in guest import so it sees edits saved after migration,
+ * even when the retained legacy localStorage copy is older.
+ */
+export async function readGuestProgress(): Promise<ProgressMap> {
+  await initializeGuestProgress();
+  await idbWriteChain.catch(() => {});
+
+  if (idbSnapshot !== null) {
+    const factory = getGuestIndexedDb();
+    if (factory) {
+      try {
+        const stored = await readGuestIndexedDb(await openGuestProgressDb(factory));
+        if (stored.marker && !staleFlagSet()) {
+          return hasPending() ? applyPending(stored.progress) : stored.progress;
+        }
+      } catch {
+        // Fall through to the in-memory snapshot.
+      }
+    }
+    return hasPending() ? applyPending(idbSnapshot) : idbSnapshot;
+  }
+
+  return snapshot();
+}
+
+function persistGuestToIndexedDb(
+  base: ProgressMap,
+  next: ProgressMap,
+  replace: boolean,
+  legacySaved: boolean,
+): void {
+  if (idbSnapshot === null) return;
+  const factory = getGuestIndexedDb();
+  if (!factory) return;
+
+  idbSnapshot = next;
+
+  idbWriteChain = idbWriteChain
+    .catch(() => {})
+    .then(async () => {
+      try {
+        const db = await openGuestProgressDb(factory);
+        await writeGuestIndexedDb(db, { next, base, replace });
+        if (legacySaved) setStaleFlag(false);
+        announceGuestChange();
+      } catch {
+        // IndexedDB write failed. If the legacy mirror holds this save, mark
+        // it as newer so the next load restores it into IndexedDB.
+        if (legacySaved) setStaleFlag(true);
+      }
+    });
+}
+
 function read(): ProgressMap {
   if (typeof window === "undefined") {
     return EMPTY_MAP;
@@ -189,6 +402,12 @@ function read(): ProgressMap {
   if (!isBrowser()) {
     return EMPTY_MAP;
   }
+
+  if (idbSnapshot !== null && !staleFlagSet()) {
+    return (cache = idbSnapshot);
+  }
+
+  void initializeGuestProgress();
 
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -285,7 +504,8 @@ function commit(whiteboardChange?: { id: string; whiteboard: string }): boolean 
   if (!whiteboardChange && !hasPending()) return true;
 
   cache = null;
-  const updated = applyPending(read());
+  const base = read();
+  const updated = applyPending(base);
   const next = whiteboardChange
     ? {
         ...updated,
@@ -297,13 +517,31 @@ function commit(whiteboardChange?: { id: string; whiteboard: string }): boolean 
       }
     : updated;
 
+  const replace = pendingReset;
+  const usingIndexedDb = idbSnapshot !== null;
+
+  let legacySaved = true;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {
+    legacySaved = false;
+  }
+
+  if (!legacySaved) {
     // Preserve other pending guest edits. The whiteboard editor retains its own unsaved draft.
+    // When IndexedDB is authoritative, still mirror this snapshot there so the
+    // edit is not lost, but keep the edit pending so a later save retries the
+    // legacy recovery copy as well.
+    if (usingIndexedDb) {
+      persistGuestToIndexedDb(base, next, replace, false);
+    }
     notify();
     return false;
   }
+
+  // Mirror into IndexedDB, the guest source of truth after migration. The
+  // legacy localStorage value is kept up to date as a recovery copy.
+  persistGuestToIndexedDb(base, next, replace, legacySaved);
 
   cache = next;
   pending.clear();
@@ -524,6 +762,13 @@ export const progressRepo = {
 function onStorage(event: StorageEvent): void {
   if (event.key !== null && event.key !== STORAGE_KEY) {
     return;
+  }
+
+  if (idbSnapshot !== null && event.key === STORAGE_KEY) {
+    // Another tab saved guest progress. Prefer IndexedDB, unless that tab
+    // could only save to the legacy localStorage copy.
+    cache = null;
+    void refreshGuestFromIndexedDb();
   }
 
   cache = null;
