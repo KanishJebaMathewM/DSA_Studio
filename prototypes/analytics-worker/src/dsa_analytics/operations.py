@@ -22,6 +22,7 @@ def ingest_operations(db, path):
             raise ValueError('Invalid date or duplicate fact')
         rows[d,row['metric']] = row['value']
     with db:
+        db.execute('BEGIN IMMEDIATE')
         db.execute('CREATE TABLE IF NOT EXISTS operations (day TEXT, metric TEXT, value INTEGER, PRIMARY KEY(day,metric))')
         for (d,m),v in rows.items():
             old = db.execute('SELECT value FROM operations WHERE day=? AND metric=?',(d,m)).fetchone()
@@ -35,6 +36,7 @@ def operations_report(db,start,end):
     if b<a or (b-a).days>3660:
         raise ValueError('Invalid reporting window')
     db.execute('CREATE TABLE IF NOT EXISTS operations (day TEXT, metric TEXT, value INTEGER, PRIMARY KEY(day,metric))')
+    start,end = a.isoformat(),b.isoformat()
     days = [(a+timedelta(days=i)).isoformat() for i in range((b-a).days+1)]
     out=[]
     for metric in sorted(METRICS):
