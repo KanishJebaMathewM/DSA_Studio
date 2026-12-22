@@ -37,6 +37,7 @@ def ingest_learning(db, path):
         profiles.add(key)
     canonical=json.dumps(s,sort_keys=True)
     with db:
+        db.execute('BEGIN IMMEDIATE')
         db.execute('CREATE TABLE IF NOT EXISTS learning_snapshot (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
         old=db.execute('SELECT payload FROM learning_snapshot').fetchone()
         if old and old[0]!=canonical: raise ValueError('Conflicting snapshot; revision policy required')
@@ -79,7 +80,7 @@ def learning_report(db, name, as_of):
         groups={}
         for p in s['profiles']:
             if date.fromisoformat(p['day'])<=cutoff: groups.setdefault(p['id'],[]).append(p)
-        return {**meta,'rows':[{'profile':k,'followers':v[-1]['followers'],'net_change':v[-1]['followers']-v[0]['followers'] if len(v)>1 else None} for k,items in sorted(groups.items()) for v in [sorted(items,key=lambda x:x['day'])]]}
+        return {**meta,'rows':[{'profile':k,'followers':v[-1]['followers'],'net_change':v[-1]['followers']-v[0]['followers'] if len(v)>1 else None} for k,items in sorted(groups.items()) for v in [sorted(items,key=lambda x:date.fromisoformat(x['day']))]]}
     if name=='inactivity':
         eligible=[v for v in by.values() if v]; n=sum((cutoff-max(v)).days>=14 for v in eligible)
         return {**meta,'eligible':len(eligible),'at_risk':n if len(eligible)>=5 else None,'model':'unvalidated 14-day recency rule','reason':'Not a trained or evaluated churn model'}
