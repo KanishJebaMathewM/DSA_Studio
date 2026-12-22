@@ -353,9 +353,11 @@ function Game({
   const isRushMenu = isRush && rushMode === "menu";
   const isRushPractice = isRush && rushMode === "practice";
   const isRushMenuRef = useRef(isRushMenu);
-  isRushMenuRef.current = isRushMenu;
   const isActiveRef = useRef(false);
-  isActiveRef.current = status === "ready" && !stats.over && !isRushMenu;
+  useEffect(() => {
+    isRushMenuRef.current = isRushMenu;
+    isActiveRef.current = status === "ready" && !stats.over && !isRushMenu;
+  }, [isRushMenu, status, stats.over]);
   const [expiredPop, setExpiredPop] = useState(0);
 
   // The score overlay unmounts on pause, but the last pop should still expire.
@@ -466,34 +468,40 @@ function Game({
           <>
             <div className="arcade-hud">
               {isRushPractice && stats.practice ? (
-                <div
-                  className="arcade-score rush-practice-hud"
-                  data-aligned={
-                    !stats.practice.complete && stats.practice.lane === stats.practice.targetLane
-                  }
-                  aria-label="Practice progress"
-                >
-                  <span className="rush-mode-badge">Practice</span>
-                  <span>
-                    <b>
-                      {stats.practice.step}/{stats.practice.total}
-                    </b>
+                <>
+                  <div
+                    className="arcade-score rush-practice-hud"
+                    data-aligned={
+                      !stats.practice.complete && stats.practice.lane === stats.practice.targetLane
+                    }
+                    role="group"
+                    aria-label="Practice progress"
+                  >
+                    <span className="rush-mode-badge">Practice</span>
+                    <span>
+                      <b>
+                        {stats.practice.step}/{stats.practice.total}
+                      </b>
+                    </span>
+                    <span className="rush-hud-stat" title="Crystals collected in practice">
+                      <Gem size={13} aria-hidden="true" />
+                      <span>{stats.practice.crystals}</span>
+                    </span>
+                    <span className="rush-hud-stat" title="Barriers bumped in practice">
+                      <OctagonX size={13} aria-hidden="true" />
+                      <span>{stats.practice.hits}</span>
+                    </span>
+                    {!stats.practice.complete &&
+                      stats.practice.lane === stats.practice.targetLane && (
+                        <span className="rush-aligned-dot" aria-label="In safe lane" role="status">
+                          <Check size={14} strokeWidth={3} aria-hidden="true" />
+                        </span>
+                      )}
+                  </div>
+                  <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+                    {`Practice progress: step ${stats.practice.step} of ${stats.practice.total}, ${stats.practice.crystals} ${stats.practice.crystals === 1 ? "crystal" : "crystals"} collected, ${stats.practice.hits} ${stats.practice.hits === 1 ? "barrier" : "barriers"} bumped`}
                   </span>
-                  <span className="rush-hud-stat" title="Crystals collected in practice">
-                    <Gem size={13} aria-hidden="true" />
-                    <span>{stats.practice.crystals}</span>
-                  </span>
-                  <span className="rush-hud-stat" title="Barriers bumped in practice">
-                    <OctagonX size={13} aria-hidden="true" />
-                    <span>{stats.practice.hits}</span>
-                  </span>
-                  {!stats.practice.complete &&
-                    stats.practice.lane === stats.practice.targetLane && (
-                      <span className="rush-aligned-dot" aria-label="In safe lane" role="status">
-                        <Check size={14} strokeWidth={3} aria-hidden="true" />
-                      </span>
-                    )}
-                </div>
+                </>
               ) : (
                 <div
                   className="arcade-score"

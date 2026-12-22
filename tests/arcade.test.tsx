@@ -290,6 +290,11 @@ describe("Neon Rush practice mode", () => {
       });
       expect(mockRushModes.at(-1)).toBe("practice");
       expect(screen.getByText("Practice")).toBeTruthy();
+      expect(
+        screen.getByText(
+          `Practice progress: step 1 of ${PRACTICE_SEQUENCE.length}, 2 crystals collected, 1 barrier bumped`,
+        ),
+      ).toBeTruthy();
       expect(screen.getByRole("status", { name: "Move right" })).toBeTruthy();
       expect(screen.getByRole("status", { name: "Crystal collected" })).toBeTruthy();
       expect(screen.queryByText("Barrier · Dodge")).toBeNull();
@@ -327,6 +332,7 @@ describe("Neon Rush practice mode", () => {
       expect(screen.queryByText("Paused")).toBeNull();
 
       // Switch directly to a scored run inside the arcade.
+      mockDispose.mockClear();
       fireEvent.click(screen.getByRole("button", { name: "Start scored run" }));
       await act(async () => {
         await Promise.resolve();
@@ -334,7 +340,7 @@ describe("Neon Rush practice mode", () => {
       act(() => {
         lastUpdate?.({ score: 0, lives: 3 });
       });
-      expect(mockDispose).toHaveBeenCalled();
+      expect(mockDispose).toHaveBeenCalledTimes(1);
       expect(mockRushModes.at(-1)).toBe("scored");
       expect(screen.getByText("Score")).toBeTruthy();
       expect(screen.queryByText("Practice")).toBeNull();
