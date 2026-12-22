@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "dsa-analytics"
+version = "0.5.0"
+requires-python = ">=3.10"
+[project.optional-dependencies]
+parquet = ["pyarrow>=15"]
+ml = ["scikit-learn>=1.4,<2"]
+[project.scripts]
+dsa-analytics = "dsa_analytics.cli:main"
+[tool.setuptools.packages.find]
+where = ["src"]
+[tool.pytest.ini_options]
+pythonpath = ["src"]
