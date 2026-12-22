@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Scene } from "three";
+import { Mesh, RingGeometry, Scene } from "three";
 import { useBreakReminder } from "@/components/arcade/useBreakReminder";
+import { bloom } from "@/components/arcade/bloom";
 import { PRACTICE_SEQUENCE, PRACTICE_SPEED, rush } from "@/components/arcade/rush";
 import { stack } from "@/components/arcade/stack";
 import { MiniGames } from "@/components/arcade/MiniGames";
@@ -37,6 +38,7 @@ vi.mock("@/components/arcade/engine", () => ({
     return {
       action: vi.fn(),
       pause: mockPause,
+      setVolume: vi.fn(),
       sound: mockSound,
       dispose: mockDispose,
     };
@@ -344,4 +346,21 @@ describe("Neon Rush practice mode", () => {
       hidden.mockRestore();
     }
   });
+});
+
+it("clears existing ripples and keeps popping in calm mode", () => {
+  const context = world();
+  const game = bloom(context);
+  const hasRipple = () =>
+    context.scene.children.some(
+      (mesh) => mesh instanceof Mesh && mesh.geometry instanceof RingGeometry && mesh.visible,
+    );
+  game.tick(0, 0);
+  game.key("Space");
+  expect(hasRipple()).toBe(true);
+  game.setCalm?.(true);
+  expect(hasRipple()).toBe(false);
+  game.key("Space");
+  expect(hasRipple()).toBe(false);
+  expect(context.update).toHaveBeenLastCalledWith({ score: 2 });
 });
