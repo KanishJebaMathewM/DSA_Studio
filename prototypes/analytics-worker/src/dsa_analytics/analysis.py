@@ -28,6 +28,8 @@ def coverage(db, as_of):
     result = []
     for metric in ('pageviews','visitors'):
         first,last,count = db.execute('SELECT MIN(day),MAX(day),COUNT(*) FROM facts WHERE metric=?',(metric,)).fetchone()
+        if last and today < date.fromisoformat(last):
+            raise ValueError('Coverage as_of precedes last stored day')
         missing = (date.fromisoformat(last)-date.fromisoformat(first)).days+1-count if count else None
         result.append({'source':'synthetic_traffic','metric':metric,'first_day':first,'last_day':last,
             'rows':count,'missing_days_within_bounds':missing,'last_collection':collected,
