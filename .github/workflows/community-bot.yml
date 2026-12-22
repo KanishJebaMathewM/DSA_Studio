@@ -1,8 +1,6 @@
 name: Community Automation
 
 on:
-  issues:
-    types: [opened]
   # pull_request_target is required so the bot can comment on PRs opened from
   # forks (a plain `pull_request` run gets a read-only token there).
   #
@@ -13,6 +11,8 @@ on:
   #
   # Keep the pr-handler job safe for this trigger: no checkout, no PR code, no
   # shell steps, only event metadata and comment-only permissions.
+  issues:
+    types: [opened]
   pull_request_target:
     types: [opened, closed]
 
