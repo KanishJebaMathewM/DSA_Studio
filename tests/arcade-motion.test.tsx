@@ -7,6 +7,8 @@ import type { Stats } from "@/components/arcade/catalog";
 const player = vi.hoisted(() => ({
   pause: vi.fn(),
   sound: vi.fn(),
+  setVolume: vi.fn(),
+  setCalm: vi.fn(),
   dispose: vi.fn(),
   update: vi.fn<(stats: Stats) => void>(),
 }));
