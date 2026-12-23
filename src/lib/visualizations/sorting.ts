@@ -1,4 +1,10 @@
-import type { ParseResult, SortingInput, SortingStep, SortingStepMetrics } from "./types";
+import type {
+  MergeSortFrame,
+  ParseResult,
+  SortingInput,
+  SortingStep,
+  SortingStepMetrics,
+} from "./types";
 
 export const DEFAULT_SORTING_INPUT: SortingInput = {
   values: [42, 17, 68, 5, 33, 91, 24],
@@ -19,10 +25,10 @@ export function parseSortingInput(raw: string): ParseResult<SortingInput> {
 
   const values: number[] = [];
   for (const token of tokens) {
-    const value = Number(token);
-    if (!Number.isFinite(value) || !Number.isInteger(value)) {
+    if (!/^-?\d+$/.test(token)) {
       return { ok: false, error: `"${token}" is not a whole number.` };
     }
+    const value = Number(token);
     if (Math.abs(value) > 999) {
       return { ok: false, error: "Use numbers between -999 and 999." };
     }
@@ -227,5 +233,116 @@ export function generateInsertionSortSteps(input: SortingInput): SortingStep[] {
       index + 1,
     );
   }
+  return steps;
+}
+
+export function generateMergeSortSteps(input: SortingInput): SortingStep[] {
+  const values = [...input.values];
+  const steps: SortingStep[] = [];
+  let comparisons = 0;
+  let writes = 0;
+
+  const record = (
+    message: string,
+    merge: MergeSortFrame,
+    comparing: [number, number] | null = null,
+    mergeOutput?: number[],
+  ) => {
+    steps.push({
+      array: [...values],
+      comparing,
+      swapped: false,
+      sortedIndices: merge.phase === "done" ? values.map((_, index) => index) : [],
+      merge,
+      ...(mergeOutput && { mergeOutput: [...mergeOutput] }),
+      metrics: { comparisons, writes },
+      message,
+    });
+  };
+
+  const all = { range: [0, values.length - 1] as const, depth: 0 };
+  record("Start merge sort. Split the array into smaller ranges.", { ...all, phase: "start" });
+
+  function sortRange(left: number, right: number, depth: number): number[] {
+    const region = { range: [left, right] as const, depth };
+    if (left === right) {
+      record(`Single-element range [${left}, ${right}] is already sorted.`, {
+        ...region,
+        phase: "single",
+      });
+      return [values[left]];
+    }
+
+    const middle = Math.floor((left + right) / 2);
+    record(
+      `Split range [${left}, ${right}] into [${left}, ${middle}] and [${middle + 1}, ${right}].`,
+      {
+        ...region,
+        phase: "split",
+        middle,
+      },
+    );
+
+    const leftRun = sortRange(left, middle, depth + 1);
+    const rightRun = sortRange(middle + 1, right, depth + 1);
+    const merged: number[] = [];
+    const runs = { ...region, middle, leftRun, rightRun };
+    let i = 0;
+    let j = 0;
+
+    record(`Merge sorted ranges [${left}, ${middle}] and [${middle + 1}, ${right}].`, {
+      ...runs,
+      phase: "merge",
+      leftCursor: i,
+      rightCursor: j,
+    });
+
+    while (i < leftRun.length || j < rightRun.length) {
+      const compare = i < leftRun.length && j < rightRun.length;
+      const comparing: [number, number] | null = compare ? [left + i, middle + 1 + j] : null;
+      if (compare) comparisons++;
+      const takeLeft = j === rightRun.length || (i < leftRun.length && leftRun[i] <= rightRun[j]);
+      const taken = takeLeft
+        ? { side: "left" as const, index: i }
+        : { side: "right" as const, index: j };
+      merged.push(takeLeft ? leftRun[i++] : rightRun[j++]);
+      const message = compare
+        ? `Merge output for range [${left}, ${right}]: [${merged.join(", ")}].`
+        : `Copy remaining value into merge output for range [${left}, ${right}].`;
+
+      record(
+        message,
+        {
+          ...runs,
+          phase: "take",
+          leftCursor: i,
+          rightCursor: j,
+          taken,
+        },
+        comparing,
+        merged,
+      );
+    }
+
+    for (let index = 0; index < merged.length; index++) {
+      values[left + index] = merged[index];
+      writes++;
+    }
+    record(
+      `Write merged range [${left}, ${right}]: [${merged.join(", ")}].`,
+      {
+        ...runs,
+        phase: "write",
+        leftCursor: i,
+        rightCursor: j,
+      },
+      null,
+      merged,
+    );
+    return merged;
+  }
+
+  if (values.length > 0) sortRange(0, values.length - 1, 0);
+  record("Array sorted with merge sort.", { ...all, phase: "done" });
   return steps;
 }
