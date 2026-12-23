@@ -96,9 +96,11 @@ await test("failed guest imports retry when account ownership changes", async ()
 
 await test("backup keys respect the UTF-8 byte limit", async () => {
   const { progressExportSchema } = await openTab();
-  const accepts = (id) => progressExportSchema.safeParse({
-    version: 1, progress: { [id]: validEntry() },
-  }).success;
+  const accepts = (id) =>
+    progressExportSchema.safeParse({
+      version: 1,
+      progress: { [id]: validEntry() },
+    }).success;
   assert.equal(accepts("a".repeat(1024)), true);
   assert.equal(accepts("a".repeat(1025)), false);
   assert.equal(accepts("\u20ac".repeat(342)), false);
@@ -204,9 +206,15 @@ await test("resetAll() clears everything, and later edits survive it", async () 
 
 await test("import validation accepts a valid export and rejects malformed entries", async () => {
   const { progressExportSchema } = await import("../src/lib/progress-store.ts");
-  assert.equal(progressExportSchema.safeParse({ version: 1, progress: { x: validEntry() } }).success, true);
+  assert.equal(
+    progressExportSchema.safeParse({ version: 1, progress: { x: validEntry() } }).success,
+    true,
+  );
   assert.equal(progressExportSchema.safeParse({ version: 2, progress: {} }).success, false);
-  assert.equal(progressExportSchema.safeParse({ version: 1, progress: { x: { notes: "partial" } } }).success, false);
+  assert.equal(
+    progressExportSchema.safeParse({ version: 1, progress: { x: { notes: "partial" } } }).success,
+    false,
+  );
 });
 
 await test("merge imports entries while retaining existing progress", async () => {

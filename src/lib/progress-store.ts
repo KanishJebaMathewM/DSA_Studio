@@ -1,3 +1,9 @@
+import {
+  rateRevision,
+  scheduleFields,
+  setRevision,
+  type Rating,
+} from "./revision-schedule.ts";
 import { z } from "zod";
 import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 
@@ -8,6 +14,7 @@ import type { ProgressEntry, ProgressMap } from "./progress/progress.types";
 export type { ProgressEntry, ProgressMap } from "./progress/progress.types";
 
 const exportEntrySchema = z.object({
+  ...scheduleFields,
   completed: z.boolean(),
   needsRevision: z.boolean(),
   bookmarked: z.boolean(),
@@ -407,7 +414,7 @@ function update(
   id: string,
   patch: EntryPatch,
   cloud: BrowserProgressRepository | null = cloudRepository(),
-): void {
+): boolean {
   if (cloud) {
     const current = cloud.getSnapshot().progress[id];
 
@@ -415,9 +422,7 @@ function update(
 
     const changes = typeof patch === "function" ? patch(existing) : patch;
 
-    cloud.patch(id, changes);
-
-    return;
+    return cloud.patch(id, changes);
   }
 
   // Original guest update behavior.
@@ -440,6 +445,7 @@ function update(
   notify();
 
   scheduleCommit();
+  return true;
 }
 
 export const progressRepo = {
@@ -458,11 +464,7 @@ export const progressRepo = {
   },
 
   toggleNeedsRevision(id: string): void {
-    update(id, (entry) => ({
-      needsRevision: !entry.needsRevision,
-
-      lastRevisedAt: !entry.needsRevision ? null : new Date().toISOString(),
-    }));
+    update(id, (entry) => setRevision(!entry.needsRevision));
   },
 
   setNotes(id: string, notes: string): void {
@@ -560,10 +562,8 @@ export function useProgressActions() {
   const { owner, repository, ready } = useProgressAccess();
 
   return useMemo(() => {
-    function apply(id: string, patch: EntryPatch): void {
-      if (!ready) return;
-
-      update(id, patch, repository);
+    function apply(id: string, patch: EntryPatch): boolean {
+      return ready && update(id, patch, repository);
     }
 
     return {
@@ -581,10 +581,7 @@ export function useProgressActions() {
       },
 
       toggleNeedsRevision(id: string): void {
-        apply(id, (entry) => ({
-          needsRevision: !entry.needsRevision,
-          lastRevisedAt: !entry.needsRevision ? null : new Date().toISOString(),
-        }));
+        apply(id, (entry) => setRevision(!entry.needsRevision));
       },
 
       importProgress(imported: ProgressMap, mode: "merge" | "replace"): boolean {
@@ -599,11 +596,11 @@ export function useProgressActions() {
           completedAt: entry.completedAt ?? new Date().toISOString(),
         }));
       },
-      flagForRevision(id: string): void {
-        apply(id, { needsRevision: true });
+      flagForRevision(id: string): boolean {
+        return apply(id, setRevision(true));
       },
-      markReviewed(id: string): void {
-        apply(id, { needsRevision: false, lastRevisedAt: new Date().toISOString() });
+      markReviewed(id: string, rating: Rating): boolean {
+        return apply(id, (entry) => rateRevision(entry, rating));
       },
       setNotes(id: string, notes: string): void {
         if (!ready) return;

@@ -1,3 +1,4 @@
+import { scheduleFields } from "../revision-schedule";
 import { z } from "zod";
 import { MAX_WHITEBOARD_LENGTH, whiteboardSchema as whiteboardDocumentSchema } from "../whiteboard";
 import { fitsProblemIdLimit } from "./progress.types";
@@ -47,6 +48,7 @@ const whiteboardTextSchema = z
   }, "Invalid whiteboard data.");
 
 const progressPatchFields = {
+  ...scheduleFields,
   completed: z.boolean().optional(),
   bookmarked: z.boolean().optional(),
   needsRevision: z.boolean().optional(),
