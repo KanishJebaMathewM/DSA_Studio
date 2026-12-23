@@ -603,11 +603,11 @@ describe("InteractiveVisualizer", () => {
     expect(screen.getByRole("img", { name: /3D view/ })).toBeDefined();
     expect(screen.getByRole("status").textContent).toBe(selectedStep);
     expect(screen.getByLabelText("3D visual legend").textContent).toContain("Discarded");
-    const details = screen.getByText("Active step details").closest("details");
+    const details = screen.getByText("Scene values").closest("details");
     expect(details).toBeDefined();
     if (details) {
-      details.open = true;
-      expect(within(details).getAllByText(/discarded/i).length).toBeGreaterThan(0);
+      fireEvent.click(within(details).getByText("Scene values"));
+      expect(within(details).getAllByText(/discarded/i)).toHaveLength(2);
     }
   });
 });
