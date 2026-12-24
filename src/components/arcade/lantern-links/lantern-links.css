@@ -1,0 +1,400 @@
+.arcade[role="dialog"][data-game="lantern-links"] {
+  background:
+    radial-gradient(
+      ellipse at 14% 0%,
+      color-mix(in oklab, #1e293b 45%, var(--card)),
+      transparent 58%
+    ),
+    var(--card) !important;
+  color: var(--card-foreground) !important;
+  border-color: color-mix(in oklab, #fbbf24 28%, var(--border));
+  color-scheme: light;
+}
+
+.dark .arcade[role="dialog"][data-game="lantern-links"] {
+  background: radial-gradient(ellipse at 16% -8%, #1e293b, transparent 55%), #080f1f !important;
+  color: #f8fafc !important;
+  border-color: #334155;
+  color-scheme: dark;
+}
+
+.lantern-links {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  outline: none;
+}
+
+.lantern-links-toolbar {
+  border-bottom: 1px solid color-mix(in oklab, #fbbf24 22%, var(--border));
+}
+
+.arcade[role="dialog"][data-game="lantern-links"] .arcade-icon {
+  color: var(--muted-foreground);
+}
+
+.arcade[role="dialog"][data-game="lantern-links"] .arcade-icon:hover,
+.arcade[role="dialog"][data-game="lantern-links"] .arcade-icon[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+.arcade[role="dialog"][data-game="lantern-links"] .arcade-icon:focus-visible,
+.lantern-links button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.lantern-links-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px 10px;
+  display: grid;
+  gap: 10px;
+}
+
+.lantern-links-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lantern-links-kicker {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #b45309;
+  font-weight: 700;
+}
+
+.dark .lantern-links-kicker {
+  color: #fbbf24;
+}
+
+.lantern-links-header h2 {
+  margin: 2px 0 4px;
+  font-size: clamp(20px, 2.8vw, 28px);
+  letter-spacing: -0.03em;
+}
+
+.lantern-links-summary {
+  margin: 0;
+  max-width: 52ch;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.lantern-links-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-content: start;
+}
+
+.lantern-links-tab {
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lantern-links-tab[aria-selected="true"] {
+  background: #f59e0b;
+  border-color: #f59e0b;
+  color: #0f172a;
+}
+
+.lantern-links-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.lantern-links-stat {
+  border: 1px solid var(--border);
+  background: color-mix(in oklab, var(--card) 85%, transparent);
+  border-radius: 10px;
+  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lantern-links-stat strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.lantern-links-message {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: color-mix(in oklab, var(--muted) 65%, transparent);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.lantern-links-message[data-tone="good"] {
+  border-color: color-mix(in oklab, #14b8a6 45%, var(--border));
+  background: color-mix(in oklab, #14b8a6 12%, transparent);
+}
+
+.lantern-links-message[data-tone="warn"] {
+  border-color: color-mix(in oklab, #f97316 55%, var(--border));
+  background: color-mix(in oklab, #f97316 14%, transparent);
+}
+
+.lantern-links-message[data-tone="win"] {
+  border-color: color-mix(in oklab, #f59e0b 55%, var(--border));
+  background: color-mix(in oklab, #f59e0b 15%, transparent);
+}
+
+.lantern-links-main {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1.4fr) minmax(240px, 1fr);
+  align-items: start;
+}
+
+@media (max-width: 780px) {
+  .lantern-links-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.lantern-links-board {
+  position: relative;
+  border-radius: 16px;
+  border: 1px solid #334155;
+  background:
+    radial-gradient(circle at 78% 18%, rgba(251, 191, 36, 0.14), transparent 40%),
+    linear-gradient(180deg, #0b132b 0%, #111c3a 68%, #0c172b 100%);
+  min-height: 250px;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+}
+
+.lantern-links-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.ll-edge-line {
+  fill: none;
+  stroke: rgba(148, 163, 184, 0.35);
+  stroke-width: 1.1;
+  stroke-dasharray: 2.2 2.2;
+}
+
+.ll-edge-line[data-guided="true"] {
+  stroke: rgba(251, 191, 36, 0.72);
+  stroke-width: 1.5;
+}
+
+.ll-edge-line[data-built="true"] {
+  stroke-dasharray: 40 0;
+  stroke-width: 2.1;
+  filter: drop-shadow(0 0 2px currentColor);
+  transition: stroke-dasharray 0.35s ease;
+}
+
+.ll-edge-line[data-cycle="true"] {
+  stroke: #fb7185;
+  stroke-width: 2.8;
+  stroke-dasharray: 3 1.5;
+  animation: ll-cycle-pulse 1s ease-in-out infinite alternate;
+}
+
+.lantern-links[data-reduced-motion="true"] .ll-edge-line,
+.lantern-links[data-reduced-motion="true"] .ll-tower {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ll-edge-line,
+  .ll-tower {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@keyframes ll-cycle-pulse {
+  from {
+    opacity: 0.75;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ll-tower {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  border: 2px solid var(--ll-color, #94a3b8);
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  border-radius: 12px;
+  padding: 5px 8px;
+  min-width: 68px;
+  cursor: pointer;
+  font-size: 11px;
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.ll-tower[data-lit="true"] {
+  box-shadow: 0 0 14px color-mix(in srgb, var(--ll-color, #f59e0b) 55%, transparent);
+}
+
+.ll-tower[data-selected="true"] {
+  border-color: #ffffff;
+  transform: translate(-50%, -50%) scale(1.06);
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.45);
+}
+
+.ll-tower[data-cycle="true"] {
+  border-color: #fb7185;
+  box-shadow: 0 0 0 3px rgba(251, 113, 133, 0.45);
+}
+
+.ll-tower-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+}
+
+.ll-tower-symbol {
+  color: var(--ll-color, #fbbf24);
+  font-size: 12px;
+}
+
+.ll-tower-meta {
+  font-size: 10px;
+  color: #cbd5e1;
+}
+
+.lantern-links-side {
+  display: grid;
+  gap: 10px;
+}
+
+.lantern-links-panel {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: color-mix(in oklab, var(--card) 90%, transparent);
+}
+
+.lantern-links-panel h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted-foreground);
+}
+
+.ll-edge-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 6px;
+}
+
+.ll-edge-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ll-edge-btn[data-guided="true"] {
+  border-color: #f59e0b;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, #f59e0b 45%, transparent);
+}
+
+.ll-edge-btn[data-built="true"] {
+  opacity: 0.72;
+  background: color-mix(in oklab, #14b8a6 12%, var(--background));
+}
+
+.ll-edge-tag {
+  font-size: 10px;
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+.ll-algo-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.ll-algo-table th,
+.ll-algo-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.ll-algo-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.lantern-links-win {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in oklab, #f59e0b 55%, var(--border));
+  background: color-mix(in oklab, #f59e0b 14%, transparent);
+}
+
+.lantern-links-win-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.lantern-links-win button {
+  border: 1px solid #f59e0b;
+  background: #f59e0b;
+  color: #0f172a;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
