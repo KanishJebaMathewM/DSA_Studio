@@ -120,11 +120,23 @@ it("supports untimed practice with predictable opening sequence, keyboard/touch 
     practiceHits: 0,
   });
 
-  // Touch tap left returns to center, then switching into a barrier in practice does not end the run
+  // Touch tap left returns to center to clear Row 2, then steering left into Row 3's barrier logs practiceHits without ending the run
   game.tap(-0.6, 0, false);
   for (let i = 89; i <= 140; i++) game.tick(0.05, i * 0.05);
+  expect(context.update).toHaveBeenLastCalledWith({
+    score: 0,
+    lives: 3,
+    over: false,
+    practice: true,
+    practiceClears: 3,
+    practiceHits: 0,
+  });
+
+  game.key("ArrowLeft");
+  for (let i = 141; i <= 195; i++) game.tick(0.05, i * 0.05);
   const lastPracticeStats = context.update.mock.calls.at(-1)?.[0];
   expect(lastPracticeStats?.practice).toBe(true);
+  expect(lastPracticeStats?.practiceHits).toBeGreaterThanOrEqual(1);
   expect(lastPracticeStats?.over).toBe(false);
   expect(lastPracticeStats?.score).toBe(0);
   expect(lastPracticeStats?.lives).toBe(3);

@@ -310,7 +310,7 @@ function RushControls({ practice, onSelectPractice, onRestartPractice }: RushCon
           <span aria-hidden="true">✕</span> Barrier: dodge
         </span>
         <span className="rush-cue rush-cue-crystal">
-          <span aria-hidden="true">◆</span> Crystal: +5 pts
+          <span aria-hidden="true">◆</span> Crystal: {practice ? "practice (no score)" : "+5 pts"}
         </span>
       </div>
     </div>
