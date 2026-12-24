@@ -22,6 +22,11 @@ import {
   X,
 } from "lucide-react";
 import { gameOrder, games, type Game3DId, type GameId, type Player, type Stats } from "./catalog";
+import {
+  clearChallengeFromLocation,
+  type ArcadeChallenge,
+  type ChallengeParseResult,
+} from "./challenge";
 import { FarmPanel } from "./farm/FarmPanel";
 import "./arcade.css";
 
@@ -99,10 +104,53 @@ class GameErrorBoundary extends Component<GameErrorBoundaryProps, GameErrorBound
   }
 }
 
-export function Arcade() {
-  const [game, setGame] = useState<GameId | null>(null);
+export interface ArcadeProps {
+  initialChallengeResult?: ChallengeParseResult;
+  onClearChallenge?: () => void;
+}
+
+export function Arcade({ initialChallengeResult, onClearChallenge }: ArcadeProps = {}) {
+  const [game, setGame] = useState<GameId | null>(() =>
+    initialChallengeResult?.status === "valid" ? initialChallengeResult.challenge.game : null,
+  );
+  const [activeChallenge, setActiveChallenge] = useState<ArcadeChallenge | null>(() =>
+    initialChallengeResult?.status === "valid" ? initialChallengeResult.challenge : null,
+  );
+  const [challengeIssue, setChallengeIssue] = useState<string | null>(() =>
+    initialChallengeResult?.status === "expired" || initialChallengeResult?.status === "invalid"
+      ? initialChallengeResult.reason
+      : null,
+  );
   const [round, setRound] = useState(0);
   const [audio, setAudio] = useState(false);
+
+  useEffect(() => {
+    if (!initialChallengeResult) return;
+    if (initialChallengeResult.status === "valid") {
+      setGame(initialChallengeResult.challenge.game);
+      setActiveChallenge(initialChallengeResult.challenge);
+      setChallengeIssue(null);
+    } else if (
+      initialChallengeResult.status === "expired" ||
+      initialChallengeResult.status === "invalid"
+    ) {
+      setGame(null);
+      setActiveChallenge(null);
+      setChallengeIssue(initialChallengeResult.reason);
+    }
+  }, [initialChallengeResult]);
+
+  const dismissChallengeIssue = useCallback(() => {
+    setChallengeIssue(null);
+    clearChallengeFromLocation();
+    onClearChallenge?.();
+  }, [onClearChallenge]);
+
+  const exitChallenge = useCallback(() => {
+    setActiveChallenge(null);
+    clearChallengeFromLocation();
+    onClearChallenge?.();
+  }, [onClearChallenge]);
   const [game2048Attempt, setGame2048Attempt] = useState(0);
   const [LazyGame2048, setLazyGame2048] = useState(createLazyGame2048);
   const [heapHarborAttempt, setHeapHarborAttempt] = useState(0);
@@ -173,7 +221,12 @@ export function Arcade() {
               <LazyHeapHarbor
                 audio={audio}
                 toggleAudio={() => setAudio((enabled) => !enabled)}
-                back={() => setGame(null)}
+                back={() => {
+                  setGame(null);
+                  exitChallenge();
+                }}
+                initialChallenge={activeChallenge}
+                onExitChallenge={exitChallenge}
               />
             </Suspense>
           </GameErrorBoundary>
@@ -192,6 +245,35 @@ export function Arcade() {
               <Gamepad2 size={19} /> DSA Studio
             </div>
             <Dialog.Title>Mini games</Dialog.Title>
+            {challengeIssue && (
+              <div
+                role="alert"
+                data-testid="arcade-challenge-recovery"
+                className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
+              >
+                <span>{challengeIssue}</span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="rounded-md bg-primary px-2.5 py-1 font-semibold text-primary-foreground"
+                    onClick={() => {
+                      dismissChallengeIssue();
+                      setActiveChallenge(null);
+                      setGame("heap-harbor");
+                    }}
+                  >
+                    Open Heap Harbor
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-md border border-border bg-background px-2.5 py-1 font-medium"
+                    onClick={dismissChallengeIssue}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="arcade-cards">
               {gameOrder.map((id) => {
                 const item = games[id];
