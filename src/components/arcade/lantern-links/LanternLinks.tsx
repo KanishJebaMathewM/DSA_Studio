@@ -331,81 +331,89 @@ export function LanternLinks({ audio, toggleAudio, back }: LanternLinksProps) {
         )}
 
         <div className="lantern-links-main">
-          <div
-            className="lantern-links-board"
-            data-testid="lantern-links-board"
-            aria-label="Village lantern map"
-          >
-            <svg
-              className="ll-edge-svg lantern-links-svg"
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
-              aria-hidden="true"
+          <div className="lantern-links-board-wrap">
+            <div
+              className="lantern-links-board"
+              data-testid="lantern-links-board"
+              aria-label="Village lantern map"
             >
-              <path d="M0 78 Q28 65 55 76 T100 72 L100 100 L0 100 Z" fill="rgba(15, 23, 42, 0.7)" />
-              {level.edges.map((edge) => {
-                const a = level.towers[edge.a];
-                const b = level.towers[edge.b];
-                const built = builtSet.has(edge.id);
-                const cycle = cycleEdgeSet.has(edge.id);
-                const root = findRoot(state.parent, edge.a);
-                const badge = badgeForRoot(root);
+              <svg
+                className="ll-edge-svg lantern-links-svg"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M0 78 Q28 65 55 76 T100 72 L100 100 L0 100 Z"
+                  fill="rgba(15, 23, 42, 0.7)"
+                />
+                {level.edges.map((edge) => {
+                  const a = level.towers[edge.a];
+                  const b = level.towers[edge.b];
+                  const built = builtSet.has(edge.id);
+                  const cycle = cycleEdgeSet.has(edge.id);
+                  const root = findRoot(state.parent, edge.a);
+                  const badge = badgeForRoot(root);
+                  return (
+                    <line
+                      key={edge.id}
+                      x1={a.x}
+                      y1={a.y}
+                      x2={b.x}
+                      y2={b.y}
+                      className="ll-edge-line"
+                      data-edge={edge.id}
+                      data-built={built ? "true" : undefined}
+                      data-cycle={cycle ? "true" : undefined}
+                      data-guided={edge.id === nextGuidedId ? "true" : undefined}
+                      style={
+                        built && !cycle ? { stroke: badge.color, color: badge.color } : undefined
+                      }
+                    />
+                  );
+                })}
+              </svg>
+
+              {componentSizes.map(({ tower, root, size, badge }) => {
+                const isLit = size > 1;
+                const isWaveActive =
+                  !reducedMotion && waveStep < state.litWave.length && waveLitSet.has(tower.id);
+                const isSelected = state.selectedTowerId === tower.id;
+                const inCycle = cycleNodeSet.has(tower.id);
                 return (
-                  <line
-                    key={edge.id}
-                    x1={a.x}
-                    y1={a.y}
-                    x2={b.x}
-                    y2={b.y}
-                    className="ll-edge-line"
-                    data-edge={edge.id}
-                    data-built={built ? "true" : undefined}
-                    data-cycle={cycle ? "true" : undefined}
-                    data-guided={edge.id === nextGuidedId ? "true" : undefined}
+                  <button
+                    key={tower.id}
+                    type="button"
+                    className="ll-tower"
                     style={
-                      built && !cycle ? { stroke: badge.color, color: badge.color } : undefined
+                      {
+                        left: `${tower.x}%`,
+                        top: `${tower.y}%`,
+                        "--ll-color": badge.color,
+                      } as React.CSSProperties
                     }
-                  />
+                    data-tower-id={tower.id}
+                    data-lit={isLit ? "true" : undefined}
+                    data-wave={isWaveActive ? "true" : undefined}
+                    data-selected={isSelected ? "true" : undefined}
+                    data-cycle={inCycle ? "true" : undefined}
+                    aria-pressed={isSelected}
+                    aria-label={`Tower ${tower.name}, group ${badge.label} ${badge.symbol}, root ${level.towers[root].name}, size ${size}`}
+                    onClick={() => onSelectTower(tower.id)}
+                  >
+                    <span className="ll-tower-badge">
+                      <span className="ll-tower-symbol" aria-hidden="true">
+                        {badge.symbol}
+                      </span>
+                      <span>{tower.name}</span>
+                    </span>
+                    <span className="ll-tower-meta">
+                      {isLit ? `r:${level.towers[root].code} · ${size}` : "unlit"}
+                    </span>
+                  </button>
                 );
               })}
-            </svg>
-
-            {componentSizes.map(({ tower, root, size, badge }) => {
-              const isLit = size > 1 || waveLitSet.has(tower.id);
-              const isSelected = state.selectedTowerId === tower.id;
-              const inCycle = cycleNodeSet.has(tower.id);
-              return (
-                <button
-                  key={tower.id}
-                  type="button"
-                  className="ll-tower"
-                  style={
-                    {
-                      left: `${tower.x}%`,
-                      top: `${tower.y}%`,
-                      "--ll-color": badge.color,
-                    } as React.CSSProperties
-                  }
-                  data-tower-id={tower.id}
-                  data-lit={isLit ? "true" : undefined}
-                  data-selected={isSelected ? "true" : undefined}
-                  data-cycle={inCycle ? "true" : undefined}
-                  aria-pressed={isSelected}
-                  aria-label={`Tower ${tower.name}, group ${badge.label} ${badge.symbol}, root ${level.towers[root].name}, size ${size}`}
-                  onClick={() => onSelectTower(tower.id)}
-                >
-                  <span className="ll-tower-badge">
-                    <span className="ll-tower-symbol" aria-hidden="true">
-                      {badge.symbol}
-                    </span>
-                    <span>{tower.name}</span>
-                  </span>
-                  <span className="ll-tower-meta">
-                    {isLit ? `r:${level.towers[root].code} · ${size}` : "unlit"}
-                  </span>
-                </button>
-              );
-            })}
+            </div>
           </div>
 
           <div className="lantern-links-side">
