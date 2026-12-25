@@ -1,62 +1,68 @@
-# Payment Provider Decision Record — DSA Studio Pro (Issue #107)
+# Payment Provider Evaluation & Decision Record — DSA Studio Pro (Issue #107)
 
-> **Status:** Provider selected for first release (**Paddle**, sandbox mode active). Written merchant quotes, onboarding KYC, and legal/tax sign-off are required before enabling `PADDLE_ENV=production`.
+> **Current implementation on `main`:** `main` ships **Razorpay** Subscriptions (`Free`, `Pro Monthly` at ₹49/mo, and `Pro Yearly` at ₹399/yr in INR) via [PR #208](https://github.com/KanishJebaMathewM/DSA_Studio/pull/208) and `docs/razorpay-billing.md`.
+> **Evaluation status:** **No merchant-specific international verification or written quotes are recorded yet.** **Paddle** is documented below strictly as a **candidate** for international Merchant-of-Record (MoR) evaluation, not an active or selected integration.
 
-## Decision Summary
+## Reconciled Current State (`main` / PR #208)
 
-- **Selected provider for first release:** **Paddle (Merchant of Record)**
-- **Plan scope:** Keep **Free** available indefinitely. Launch one auto-renewing **Pro** plan (configured server-side as `pro_monthly`, default `₹399 / month` INR in sandbox).
-- **Approved initial markets:** **India (IN), United States (US), United Kingdom (UK), and European Union (EU)** — plus Paddle's supported territories (excluding Paddle's global sanction/high-risk blocklist).
-- **Development mode:** Sandbox transactions only (`PADDLE_ENV=sandbox`).
+Per `docs/razorpay-billing.md` on `main`:
 
-### Why Paddle for First Release
-
-1. **Merchant of Record (MoR) tax offloading:** Paddle acts as the legal reseller and handles transaction-level VAT, EU/UK digital services tax, US state sales tax, and Indian GST remittance on Pro subscriptions. For a small India-based SaaS team, avoiding multi-jurisdiction tax registration and filing outweighs the higher per-transaction fixed fee during initial launch.
-2. **Global + India recurring coverage:** Supports international cards across 200+ territories and localized Indian recurring payments (UPI / UPI Autopay) inside a single hosted checkout integration.
-3. **Predictable all-in dispute/refund fee structure:** No setup fee, no monthly gateway fee, and no separate dispute/chargeback handling add-ons beyond the published transaction rate.
-4. **Low-ticket cost watch item:** Because **₹399/month (~$4.75 USD)** is below Paddle's $10 benchmark, the `$0.50` fixed fee represents ~10.5% of gross revenue on its own (~15.5% effective total). **Before live activation**, request a written quote from Paddle for sub-$10 plans or evaluate whether a slightly higher annual/monthly international price improves unit economics.
+- **Implemented provider:** **Razorpay** (`RAZORPAY_MODE=test` for Test Mode staging; `RAZORPAY_MODE=live` for production).
+- **Implemented plans (INR):**
+  - **Free:** ₹0 (available indefinitely)
+  - **Pro Monthly:** Marked ₹99, current **₹49 per month** (`INR`, `monthly`, interval `1`, `4900` paise, up to 12 payments)
+  - **Pro Yearly:** Marked ₹999, current **₹399 per year** (`INR`, `yearly`, interval `1`, `39900` paise, up to 5 payments)
+- **Implemented access, cancellation, refund & dispute rules (`docs/razorpay-billing.md`):**
+  - Access is granted through the end of a verified paid period.
+  - Cycle-end cancellation stops future renewals and preserves prior paid time.
+  - A failed renewal leaves prior paid time in place; Razorpay handles payment notifications and failed-payment recovery.
+  - A full refund or unresolved/lost dispute removes the affected charge from access calculation; partial refunds preserve access.
+  - Staging verification (Test Mode two-tab checkout, renewal, failed payment, cancellation, refund, and webhook redelivery) and Live Mode `Subscriptions` enablement on the production merchant remain operational prerequisites before `RAZORPAY_MODE=live`.
 
 ---
 
-## Provider Comparison (Published Rates — Pending Written Quotes)
+## Proposed Target Markets vs. Verified Merchant Evidence
 
-> All figures below are **published starting rates** as of December 2026 and must be confirmed via written quotes from each vendor before live activation. INR equivalents assume ~₹84 = $1 USD for illustration only.
+| Dimension | Proposed Scope (Goal) | Verified Merchant-Specific Evidence |
+| --- | --- | --- |
+| **Domestic market** | India (INR) | **Implemented in code** via Razorpay Test/Live mode (`docs/razorpay-billing.md`); live merchant KYC & `Subscriptions` enablement **pending verification** |
+| **Overseas target markets** | US, UK, EU (plus other supported markets) | **Not yet verified** — international card/recurring enablement, multi-currency presentment, and overseas tax handling require merchant account confirmation |
+| **Written vendor quotes** | Razorpay, Cashfree, Paddle, Stripe India | **None recorded yet** — table below uses published starting rates only |
 
-| Dimension | Paddle (Selected) | Razorpay | Cashfree | Stripe India |
+---
+
+## Provider Comparison (Published Claims — Pending Written Quotes)
+
+> All rates below are **published starting rates** from vendor documentation (linked below). They are **not** written merchant quotes. INR/USD illustrations assume ~₹84 = $1 USD.
+
+| Dimension | Razorpay (Implemented on `main`) | Cashfree (Candidate) | Paddle (Candidate — MoR) | Stripe India (Candidate) |
 | --- | --- | --- | --- | --- |
-| **Account availability (India)** | Open (India supported as seller & buyer) | Open (India entities) | Open (India entities) | **Invite-only** (no self-serve; no individuals) |
-| **Model** | Merchant of Record (MoR) | Payment Gateway | Payment Gateway | Payment Gateway |
-| **Published domestic recurring fee** | 5% + $0.50 (~15.5% / ~₹62 on ₹399) | ~2% + 18% GST on fee (~2.36% / ~₹9.42) | ~1.95–2.0% + 18% GST on fee (~2.30–2.36%) | ~3% + GST on fee |
-| **Published international recurring fee** | 5% + $0.50 all-in | Up to ~3% + 18% GST (~3.54%) + FX | ~2.99% + 18% GST (~3.53%) + FX | ~4.3% (+ 2% FX if applicable) + GST |
-| **Setup / AMC fee** | $0 | ₹0 | ₹0 (standard) | $0 |
-| **GST on gateway fees** | Included in MoR fee | 18% GST on fee | 18% GST on fee | 18% GST on fee |
-| **FX / payout currency** | Paid in USD/EUR/GBP/AUD/CAD (not INR); $100 min threshold | Direct INR settlement (T+1/T+2); free eFIRC | Direct INR settlement (T+2 intl cards) | Direct INR settlement; requires IEC/RBI purpose codes |
-| **Payout schedule** | Monthly (queued 1st, paid by 15th) | T+1 / T+2 business days | T+2 business days (intl) | Rolling |
-| **Payout / wire fee** | Possible $15 SWIFT / bank FX fee | None standard | None standard | Bank/FX dependent |
-| **Refunds & disputes** | Managed by Paddle (included in MoR model) | Standard gateway refund/dispute workflow | Standard gateway refund/dispute workflow | Standard dispute fee rules |
-| **Global sales tax / VAT / GST** | **Handled by Paddle (MoR)** | Merchant responsible | Merchant responsible | Merchant responsible (or paid add-on) |
-| **Local payment methods** | Cards, PayPal, Apple/Google Pay, **UPI / UPI Autopay** | UPI Autopay, cards, e-Mandates, netbanking | UPI AutoPay, eNACH, cards | Cards (RBI e-mandate rules apply) |
+| **Account availability (India)** | Self-serve / standard merchant onboarding ([pricing](https://razorpay.com/pricing/)) | Self-serve / standard merchant onboarding ([pricing](https://www.cashfree.com/payment-gateway-charges/)) | Open for India-based software sellers ([supported countries](https://www.paddle.com/help/start/intro-to-paddle/supported-countries)) | **Invite-only** in India; registered businesses only ([Stripe India](https://stripe.com/in/payments/pricing)) |
+| **Model** | Payment Gateway | Payment Gateway | Merchant of Record (MoR) | Payment Gateway |
+| **Published domestic recurring rate** | Standard ~2% + 18% GST on fee (~2.36%) ([pricing](https://razorpay.com/pricing/)) | Standard ~1.95–2% + 18% GST on fee; UPI AutoPay/eNACH vary ([pricing](https://www.cashfree.com/payment-gateway-charges/), [subscriptions](https://www.cashfree.com/products/subscriptions)) | 5% + $0.50/txn ([pricing](https://www.paddle.com/pricing)) | ~3% + GST on fee ([Stripe India](https://stripe.com/in/payments/pricing)) |
+| **Published international card rate** | ~3% + 18% GST on fee (~3.54%) + FX/markup ([international](https://razorpay.com/international-payments/)) | ~2.99% + 18% GST on fee (~3.53%) + FX ([pricing](https://www.cashfree.com/payment-gateway-charges/)) | 5% + $0.50/txn all-in ([pricing](https://www.paddle.com/pricing)) | ~4.3% (+ 2% FX if applicable) + GST on fee ([Stripe India](https://stripe.com/in/payments/pricing)) |
+| **Impact at `main` prices (₹49/mo & ₹399/yr)** | ~₹1.16 on ₹49; ~₹9.42 on ₹399 (domestic published) | ~₹1.15 on ₹49; ~₹9.40 on ₹399 (domestic published) | **$0.50 fixed fee (~₹42)** makes **₹49/mo unviable** (~90% fee) and **₹399/yr ~15.5%** without custom pricing or higher international tiers | Invite-only; ~₹1.74–₹2.50+ on ₹49 |
+| **Setup / AMC fee** | ₹0 ([pricing](https://razorpay.com/pricing/)) | ₹0 standard ([pricing](https://www.cashfree.com/payment-gateway-charges/)) | $0 ([pricing](https://www.paddle.com/pricing)) | $0 ([pricing](https://stripe.com/in/payments/pricing)) |
+| **GST on gateway fees** | 18% GST on fee | 18% GST on fee | Included in MoR fee | 18% GST on fee |
+| **Settlement currency & schedule** | INR to Indian bank (standard T+1/T+2) | INR to Indian bank (intl cards ~T+2) | **USD/EUR/GBP/AUD/CAD** (not INR), monthly by 15th, $100 min threshold ([payouts](https://www.paddle.com/help/manage/get-paid/when-do-i-get-paid)) | INR to Indian bank (requires IEC / RBI purpose codes) |
+| **Transaction-level sales tax** | Merchant responsible | Merchant responsible | **Handled by Paddle (MoR)** ([MoR](https://www.paddle.com/platform/merchant-of-record)) | Merchant responsible (or paid tax add-on) |
+| **Local & recurring rails** | UPI Autopay, cards, e-Mandates ([subscriptions](https://razorpay.com/subscriptions/)) | UPI AutoPay, eNACH, cards ([subscriptions](https://www.cashfree.com/products/subscriptions)) | Cards, PayPal, Apple/Google Pay, UPI / UPI Autopay ([methods](https://www.paddle.com/capabilities/payment-methods)) | Cards (RBI e-mandate AFA + 24h pre-debit rules apply; [docs](https://docs.stripe.com/india-recurring-payments)) |
 
 ---
 
-## Target Markets, Currencies & Restrictions
+## Candidate Notes: When Paddle Would Make Sense
 
-- **Approved launch markets:** India (IN), United States (US), United Kingdom (UK), European Union (EU).
-- **Purchase currencies:** INR (default configured price) and Paddle-localized buyer currencies where enabled.
-- **Settlement currencies (merchant payout):** USD, EUR, GBP, AUD, or CAD (minimum threshold $100). INR is **not** paid out directly by Paddle.
-- **Restricted / blocked countries:** Paddle blocks sanctioned and high-risk jurisdictions (including Afghanistan, Belarus, Myanmar, Cuba, Iran, Iraq, North Korea, Russia, Syria, Venezuela, Yemen, Zimbabwe, and sanctioned regions of Ukraine, among others). Check Paddle's current supported-countries list before launch.
+Paddle is **not** viable at `main`'s current **₹49/month** domestic price because its published `$0.50` fixed fee consumes nearly the entire charge. Paddle should only be reconsidered as an international checkout candidate if:
+
+1. Overseas customers are priced in higher-ticket USD/EUR/GBP tiers (or annual-only international plans) where `$0.50` is a small percentage, **and**
+2. Avoiding direct US/UK/EU VAT/sales-tax registration justifies the `5% + $0.50` MoR fee and monthly USD/EUR/GBP payout cycle.
 
 ---
 
-## Onboarding, Payout & Compliance Checklist (Pre-Live Activation)
+## Open Verification Checklist (Required Before Live International Activation)
 
-Before switching `PADDLE_ENV` from `sandbox` to `production`:
-
-- [ ] **Written quote:** Request a written quote from Paddle for recurring subscriptions under $10 (~₹399/month) and confirm exact all-in fees, payout fees, and chargeback/refund terms.
-- [ ] **Merchant onboarding & KYC:** Complete Paddle domain review, identity/entity verification, acceptable-use check, and tax registration details for the India-based merchant entity.
-- [ ] **Payout setup:** Configure a verified payout account (SWIFT wire to Indian bank account or multi-currency receiving account) and verify FIRC / foreign inward remittance documentation with a CA.
-- [ ] **Indian recurring compliance:** Verify UPI Autopay / RBI e-mandate enablement and pre-debit notification flow in Paddle sandbox for Indian cards/UPI.
-- [ ] **Cancellation & refund policy:** Publish clear cancellation (access continues through end of paid period) and refund terms linked from `/pricing` and checkout.
-- [ ] **Tax responsibility confirmation:** Confirm Paddle's MoR terms in writing covering India GST, EU/UK VAT, and US sales tax collection and remittance.
-- [ ] **Production credentials:** Store `PADDLE_PRODUCTION_API_KEY`, `PADDLE_PRODUCTION_WEBHOOK_SECRET`, and `PADDLE_PRODUCTION_PRO_PRICE_ID` strictly in server-side environment secrets (separate from `PADDLE_SANDBOX_*`).
-- [ ] **Re-evaluate if domestic share dominates:** If >80% of paying subscribers are in India and price remains ₹399/month, benchmark adding **Razorpay** or **Cashfree** for domestic INR subscriptions to reduce per-transaction cost (~2.36% vs ~15.5%).
+- [ ] **Razorpay merchant eligibility & staging sign-off (`docs/razorpay-billing.md`):** Complete Test Mode checklist in staging and confirm `Subscriptions` + international recurring cards are enabled on the production Razorpay merchant before setting `RAZORPAY_MODE=live`.
+- [ ] **Written quotes:** Request written recurring-payment quotes (domestic + US/UK/EU cards, FX, refunds, chargebacks/disputes) from Razorpay, Cashfree, and (if targeting higher-priced overseas tiers) Paddle.
+- [ ] **RBI e-mandate & overseas card verification:** Verify 3DS/AFA, 24-hour pre-debit notifications, and overseas card acceptance in Razorpay for US, UK, and EU test cards.
+- [ ] **Tax & export compliance:** Confirm with a CA how Indian GST, eFIRC/export documentation, and any overseas VAT/sales-tax thresholds apply to Razorpay international charges (or whether a separate MoR like Paddle is needed for overseas tiers).
+- [ ] **Country restrictions & currencies:** Record the exact merchant-approved purchase currencies, settlement currency, and restricted-country list returned by the live merchant account.
