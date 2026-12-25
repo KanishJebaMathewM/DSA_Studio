@@ -21,12 +21,14 @@ import {
   guestRecoveryPending,
   isGuestRecoveryOpNewer,
   isGuestRecoveryStorageKey,
+  compareGuestRecoveryOps,
   makeGuestRecoveryOp,
   openGuestProgressDb,
   parseLegacyGuestProgress,
   readGuestIndexedDb,
   readGuestRecoveryOps,
-  retireSupersededRecoveryOps,
+  retireSupersededRecoveryOpsLocked,
+  stampGuestRecoveryOp,
   syncGuestStaleFlag,
   writeGuestIndexedDb,
   type GuestRecoveryOp,
@@ -247,12 +249,16 @@ function staleFlagSet(): boolean {
   }
 }
 
+let guestEpoch = 0;
+
 function recoveryOps(): GuestRecoveryOp[] {
   const journal = readGuestRecoveryOps();
   if (memoryRecoveryOps.length === 0) return journal;
 
   const seen = new Set(journal.map((op) => op.id));
-  return [...journal, ...memoryRecoveryOps.filter((op) => !seen.has(op.id))];
+  return [...journal, ...memoryRecoveryOps.filter((op) => !seen.has(op.id))].sort(
+    compareGuestRecoveryOps,
+  );
 }
 
 function recoveryPending(): boolean {
@@ -287,7 +293,7 @@ function forgetRecoveryOp(id: string, committed?: GuestRecoveryOp): void {
   const index = memoryRecoveryOps.findIndex((op) => op.id === id);
   if (index >= 0) memoryRecoveryOps.splice(index, 1);
   if (committed) {
-    retireSupersededRecoveryOps(committed);
+    void retireSupersededRecoveryOpsLocked(committed);
     for (let i = memoryRecoveryOps.length - 1; i >= 0; i--) {
       const op = memoryRecoveryOps[i];
       if (op.id === committed.id) continue;
@@ -329,7 +335,7 @@ function forgetRecoveryOps(ids: Iterable<string>): void {
   for (let i = memoryRecoveryOps.length - 1; i >= 0; i--) {
     if (remove.has(memoryRecoveryOps[i].id)) memoryRecoveryOps.splice(i, 1);
   }
-  for (const op of committed) retireSupersededRecoveryOps(op);
+  for (const op of committed) void retireSupersededRecoveryOpsLocked(op);
   syncRecoverySignals();
 }
 
@@ -407,8 +413,19 @@ async function persistRecoveredProgress(
   opIds: string[],
   onlyIfUnmarked = false,
 ): Promise<boolean> {
-  const wrote = await writeGuestIndexedDb(db, { next, base, replace, onlyIfUnmarked });
-  if (wrote) forgetRecoveryOps(opIds);
+  const wrote = await writeGuestIndexedDb(db, {
+    next,
+    base,
+    replace,
+    onlyIfUnmarked,
+    epoch: guestEpoch,
+    recoveryOps: replace ? recoveryOps() : undefined,
+  });
+  if (wrote) {
+    const latest = await readGuestIndexedDb(db);
+    if (latest.marker) guestEpoch = latest.marker.epoch;
+    forgetRecoveryOps(opIds);
+  }
   return wrote;
 }
 
@@ -427,6 +444,7 @@ export function initializeGuestProgress(): Promise<void> {
     try {
       const db = await openGuestProgressDb(factory);
       const stored = await readGuestIndexedDb(db);
+      if (stored.marker) guestEpoch = stored.marker.epoch;
       const legacy = parseLegacyGuestProgress(legacyRaw());
       const ops = recoveryOps();
 
@@ -568,7 +586,7 @@ function persistGuestToIndexedDb(base: ProgressMap, next: ProgressMap, replace: 
   const shouldJournal = Boolean(factory) || idbSnapshot !== null || recoveryPending();
 
   if (shouldJournal && !lastJournaledOp) {
-    lastJournaledOp = makeGuestRecoveryOp(base, next, replace);
+    lastJournaledOp = makeGuestRecoveryOp(base, next, replace, guestEpoch);
     rememberRecoveryOp(lastJournaledOp);
   }
 
@@ -590,20 +608,32 @@ function persistGuestToIndexedDb(base: ProgressMap, next: ProgressMap, replace: 
   void enqueueGuestWrite(async () => {
     try {
       const db = await openGuestProgressDb(factory);
-      const outstandingReplace = recoveryOps().some(
-        (op) => op.replace && op.id !== committed.id && !isGuestRecoveryOpNewer(op, committed),
+      const stamped = await stampGuestRecoveryOp(committed);
+      lastJournaledOp = stamped;
+      const outstanding = recoveryOps();
+      const outstandingReplace = outstanding.some(
+        (op) => op.replace && op.id !== stamped.id && !isGuestRecoveryOpNewer(op, stamped),
       );
       const writeReplace = replace || outstandingReplace;
-      const writeNext = writeReplace ? (idbSnapshot ?? next) : next;
-      await writeGuestIndexedDb(db, {
-        next: writeNext,
+      const wrote = await writeGuestIndexedDb(db, {
+        next,
         base,
         replace: writeReplace,
+        epoch: stamped.epoch,
+        recoveryOps: writeReplace ? outstanding : undefined,
       });
-      forgetRecoveryOp(committed.id, committed);
+      if (!wrote) {
+        // Fenced by a newer reset epoch, or skipped. Drop the stale op.
+        forgetRecoveryOp(stamped.id, stamped);
+        announceGuestChange();
+        return;
+      }
+      const latest = await readGuestIndexedDb(db);
+      if (latest.marker) guestEpoch = latest.marker.epoch;
+      forgetRecoveryOp(stamped.id, stamped);
       if (writeReplace) {
         for (const op of recoveryOps()) {
-          if (op.replace && !isGuestRecoveryOpNewer(op, committed)) {
+          if (op.replace && !isGuestRecoveryOpNewer(op, stamped)) {
             forgetRecoveryOp(op.id, op);
           }
         }
@@ -730,6 +760,28 @@ function notify(): void {
 // GUEST PERSISTENCE
 // ==========================================
 
+function writeLegacyMirror(base: ProgressMap, next: ProgressMap, replace: boolean): void {
+  if (replace) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    return;
+  }
+
+  // Non-replacement writes patch only the changed records so another tab's
+  // unrelated legacy edits are preserved. The legacy key is a migration
+  // backup and IndexedDB-unavailable fallback, not bidirectional sync.
+  const current = parseLegacyGuestProgress(legacyRaw());
+  const merged: ProgressMap = current.valid ? { ...current.progress } : { ...base };
+
+  for (const id of new Set([...Object.keys(base), ...Object.keys(next)])) {
+    if (!guestEntriesEqual(base[id], next[id])) {
+      if (next[id]) merged[id] = next[id];
+      else delete merged[id];
+    }
+  }
+
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+}
+
 function commit(whiteboardChange?: { id: string; whiteboard: string }): boolean {
   if (!isBrowser()) return false;
   if (!whiteboardChange && !hasPending()) return true;
@@ -755,7 +807,7 @@ function commit(whiteboardChange?: { id: string; whiteboard: string }): boolean 
   // Persist recovery intent before the legacy mirror so a later quota failure
   // cannot leave a successful localStorage save without a durable patch.
   if (shouldJournal) {
-    lastJournaledOp = makeGuestRecoveryOp(base, next, replace);
+    lastJournaledOp = makeGuestRecoveryOp(base, next, replace, guestEpoch);
     rememberRecoveryOp(lastJournaledOp);
   } else {
     lastJournaledOp = null;
@@ -763,7 +815,7 @@ function commit(whiteboardChange?: { id: string; whiteboard: string }): boolean 
 
   let legacySaved = true;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    writeLegacyMirror(base, next, replace);
   } catch {
     legacySaved = false;
   }
@@ -778,7 +830,7 @@ function commit(whiteboardChange?: { id: string; whiteboard: string }): boolean 
   }
 
   // Record recovery intent before queueing the IndexedDB write. The legacy
-  // localStorage value is kept up to date as a recovery copy.
+  // localStorage value is a migration backup and offline fallback copy.
   persistGuestToIndexedDb(base, next, replace);
 
   cache = next;
@@ -802,13 +854,26 @@ async function guestWhiteboardPersisted(id: string, whiteboard: string): Promise
   }
 }
 
+function cancelUnpersistedRecoveryOp(op: GuestRecoveryOp | null): void {
+  if (!op) return;
+  forgetRecoveryOp(op.id);
+  if (idbSnapshot !== null) {
+    cache = null;
+  }
+}
+
 async function saveGuestWhiteboard(id: string, whiteboard: string): Promise<boolean> {
   const write = async () => {
     const saved = commit({ id, whiteboard });
     if (saved) return true;
     // Legacy mirror was full. Report success only when IndexedDB actually
     // holds the drawing, so a rejected save cannot appear later unannounced.
-    return guestWhiteboardPersisted(id, whiteboard);
+    const persisted = await guestWhiteboardPersisted(id, whiteboard);
+    if (!persisted) {
+      // Discard must be able to drop a drawing the editor was told failed.
+      cancelUnpersistedRecoveryOp(lastJournaledOp);
+    }
+    return persisted;
   };
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   return locks ? locks.request(STORAGE_KEY, write).catch(() => false) : write();

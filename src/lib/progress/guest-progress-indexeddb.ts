@@ -5,8 +5,9 @@ import type { ProgressEntry, ProgressMap } from "../progress-store";
  *
  * Guest problem progress historically lives in the localStorage key
  * `dsa-sheet-progress-v1`. This module moves the source of truth to a
- * dedicated IndexedDB database while keeping the legacy localStorage value as
- * a recovery copy (it is never deleted here).
+ * dedicated IndexedDB database. The legacy localStorage value is retained as a
+ * one-time migration backup and as an offline / IndexedDB-unavailable fallback
+ * copy. It is not a bidirectional sync channel with reverted builds.
  *
  * Layout (database `dsa-studio-guest-progress`, separate from the personal
  * Notes Library database `dsa-studio-personal-notes`):
@@ -18,7 +19,11 @@ import type { ProgressEntry, ProgressMap } from "../progress-store";
 
 export const GUEST_PROGRESS_DB_NAME = "dsa-studio-guest-progress";
 
-export const GUEST_PROGRESS_DB_VERSION = 1;
+export const GUEST_PROGRESS_DB_VERSION = 2;
+
+export const GUEST_JOURNAL_LOCK = "dsa-studio-guest-progress-journal";
+
+const JOURNAL_ORDER_KEY = "journal-order";
 
 const PROGRESS_STORE = "progress";
 
@@ -43,6 +48,7 @@ export interface GuestProgressMarker {
   version: 1;
   migratedAt: string;
   ids: string[];
+  epoch: number;
 }
 
 export interface GuestProgressRecord {
@@ -268,6 +274,7 @@ function parseMarker(value: unknown): GuestProgressMarker | null {
     version: 1,
     migratedAt: typeof value.migratedAt === "string" ? value.migratedAt : "",
     ids: value.ids.filter((id): id is string => typeof id === "string" && safeId(id)),
+    epoch: typeof value.epoch === "number" && Number.isFinite(value.epoch) ? value.epoch : 0,
   };
 }
 
@@ -354,6 +361,13 @@ export interface GuestWritePlan {
    * authoritative IndexedDB snapshot untouched.
    */
   onlyIfUnmarked?: boolean;
+  /** Epoch observed when this write was queued. Older epochs are fenced out. */
+  epoch?: number;
+  /**
+   * Outstanding recovery operations applied to the durable snapshot inside the
+   * write transaction when a replacement must preserve concurrent tab edits.
+   */
+  recoveryOps?: GuestRecoveryOp[];
 }
 
 /**
@@ -377,6 +391,8 @@ export async function writeGuestIndexedDb(
   const ownedDeletes = new Set<string>();
   let replaceWrite = Boolean(plan.replace);
   let skipped = false;
+  let fenced = false;
+  let committedNext = plan.next;
 
   try {
     const marker = parseMarker(await requestToPromise(metaStore.get(META_KEY)));
@@ -385,7 +401,28 @@ export async function writeGuestIndexedDb(
       skipped = true;
     }
 
-    const nextIds = Object.keys(plan.next).filter(safeId);
+    if (!skipped && marker && typeof plan.epoch === "number" && plan.epoch < marker.epoch) {
+      skipped = true;
+      fenced = true;
+    }
+
+    if (!skipped && plan.replace && plan.recoveryOps && plan.recoveryOps.length > 0) {
+      const records = await requestToPromise(progressStore.getAll() as IDBRequest<unknown[]>);
+      const durable: ProgressMap = {};
+      const byId = new Map<string, unknown>();
+      for (const record of records) {
+        if (isPlainObject(record) && typeof record.problemId === "string") {
+          byId.set(record.problemId, record.entry);
+        }
+      }
+      for (const id of marker?.ids ?? [...byId.keys()]) {
+        const normalized = normalizeGuestEntry(byId.get(id));
+        if (normalized) durable[id] = normalized;
+      }
+      committedNext = applyGuestRecoveryOps(durable, plan.recoveryOps);
+    }
+
+    const nextIds = Object.keys(committedNext).filter(safeId);
 
     let ids: string[];
 
@@ -401,7 +438,10 @@ export async function writeGuestIndexedDb(
       }
 
       for (const id of nextIds) {
-        progressStore.put({ problemId: id, entry: plan.next[id] } satisfies GuestProgressRecord);
+        progressStore.put({
+          problemId: id,
+          entry: committedNext[id],
+        } satisfies GuestProgressRecord);
         ownedWrites.add(id);
       }
 
@@ -413,7 +453,7 @@ export async function writeGuestIndexedDb(
         if (!safeId(id)) continue;
 
         const before = plan.base[id];
-        const after = plan.next[id];
+        const after = committedNext[id];
 
         if (after === undefined) {
           if (before !== undefined) {
@@ -442,6 +482,7 @@ export async function writeGuestIndexedDb(
           version: 1,
           migratedAt: marker?.migratedAt || now().toISOString(),
           ids,
+          epoch: replaceWrite ? (marker?.epoch ?? 0) + 1 : (marker?.epoch ?? 0),
         } satisfies GuestProgressMarker,
         META_KEY,
       );
@@ -459,25 +500,25 @@ export async function writeGuestIndexedDb(
 
   await done;
 
-  if (skipped) return false;
+  if (skipped) return fenced;
 
   // Verify only the records this transaction owned. Unchanged ids may have
   // been updated by another tab and must not fail this write.
   const snapshot = await readGuestIndexedDb(db);
 
   if (replaceWrite) {
-    for (const id of Object.keys(plan.next)) {
+    for (const id of Object.keys(committedNext)) {
       if (!safeId(id)) continue;
 
       if (
         !snapshot.progress[id] ||
-        !sameEntry(snapshot.progress[id], normalizeGuestEntry(plan.next[id]) ?? undefined)
+        !sameEntry(snapshot.progress[id], normalizeGuestEntry(committedNext[id]) ?? undefined)
       ) {
         throw new Error("Guest progress IndexedDB verification failed.");
       }
     }
 
-    const expected = Object.keys(plan.next).filter(safeId).length;
+    const expected = Object.keys(committedNext).filter(safeId).length;
 
     if (Object.keys(snapshot.progress).length !== expected) {
       throw new Error("Guest progress IndexedDB verification failed.");
@@ -489,7 +530,7 @@ export async function writeGuestIndexedDb(
   for (const id of ownedWrites) {
     if (
       !snapshot.progress[id] ||
-      !sameEntry(snapshot.progress[id], normalizeGuestEntry(plan.next[id]) ?? undefined)
+      !sameEntry(snapshot.progress[id], normalizeGuestEntry(committedNext[id]) ?? undefined)
     ) {
       throw new Error("Guest progress IndexedDB verification failed.");
     }
@@ -520,6 +561,8 @@ export interface GuestRecoveryOp {
   seq: number;
   /** Cross-tab causal order. Higher means later. Not derived from tab-local seq. */
   order: number;
+  /** Reset epoch observed when this operation was created. */
+  epoch: number;
 }
 
 interface GuestRecoveryJournal {
@@ -652,6 +695,7 @@ function parseRecoveryOp(value: unknown): GuestRecoveryOp | null {
     createdAt: typeof value.createdAt === "number" ? value.createdAt : 0,
     seq: typeof value.seq === "number" ? value.seq : 0,
     order: typeof value.order === "number" ? value.order : 0,
+    epoch: typeof value.epoch === "number" ? value.epoch : 0,
   };
 }
 
@@ -667,7 +711,7 @@ export function isGuestRecoveryOpNewer(op: GuestRecoveryOp, committed: GuestReco
   return op.createdAt > committed.createdAt;
 }
 
-function nextRecoveryOrder(): number {
+function readStoredRecoveryOrder(): number {
   let maxOrder = 0;
   for (const op of readGuestRecoveryOps()) {
     if (op.order > maxOrder) maxOrder = op.order;
@@ -680,13 +724,73 @@ function nextRecoveryOrder(): number {
     // Fall back to the journal maximum.
   }
 
-  const next = maxOrder + 1;
+  return maxOrder;
+}
+
+function writeStoredRecoveryOrder(order: number): void {
   try {
-    localStorage.setItem(RECOVERY_ORDER_KEY, String(next));
+    localStorage.setItem(RECOVERY_ORDER_KEY, String(order));
   } catch {
-    // The in-memory op still carries this order for the current page.
+    // The allocated order is still returned to the caller.
   }
-  return next;
+}
+
+async function withGuestIndexedDbMutex<T>(task: () => T): Promise<T> {
+  const factory = getGuestIndexedDb();
+  if (!factory) return task();
+
+  const db = await openGuestProgressDb(factory);
+  const tx = db.transaction([META_STORE], "readwrite");
+  const done = transactionDone(tx);
+  done.catch(() => {});
+
+  try {
+    await requestToPromise(tx.objectStore(META_STORE).get(META_KEY));
+    const result = task();
+    await done;
+    return result;
+  } catch (error) {
+    try {
+      tx.abort();
+    } catch {
+      // Transaction already finished.
+    }
+    await done.catch(() => {});
+    throw error;
+  }
+}
+
+export async function withGuestJournalLock<T>(task: () => T | Promise<T>): Promise<T> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (locks?.request) {
+    return locks.request(GUEST_JOURNAL_LOCK, () => task());
+  }
+
+  // Non-Web-Lock fallback: serialize the critical section behind an IndexedDB
+  // readwrite transaction so two tabs cannot interleave journal mutations.
+  return withGuestIndexedDbMutex(() => {
+    const result = task();
+    if (result && typeof (result as Promise<unknown>).then === "function") {
+      throw new Error("Journal lock fallback requires a synchronous task.");
+    }
+    return result as T;
+  });
+}
+
+export async function allocateGuestRecoveryOrder(): Promise<number> {
+  return withGuestJournalLock(() => {
+    const next = readStoredRecoveryOrder() + 1;
+    writeStoredRecoveryOrder(next);
+    return next;
+  });
+}
+
+export async function stampGuestRecoveryOp(op: GuestRecoveryOp): Promise<GuestRecoveryOp> {
+  if (op.order > 0) return op;
+  const order = await allocateGuestRecoveryOrder();
+  const stamped = { ...op, order };
+  writeRecoveryOp(stamped);
+  return stamped;
 }
 
 function readLegacyRecoveryBlob(): GuestRecoveryOp[] {
@@ -788,11 +892,14 @@ export function makeGuestRecoveryOp(
   base: ProgressMap,
   next: ProgressMap,
   replace: boolean,
+  epoch = 0,
 ): GuestRecoveryOp {
   recoverySeq += 1;
   const id = `guest-op-${recoveryTabId}-${Date.now()}-${recoverySeq}`;
   const createdAt = Date.now();
-  const order = nextRecoveryOrder();
+  // Order is allocated later under the journal lock so unlocked tabs cannot
+  // collide on the same counter value.
+  const order = 0;
 
   if (replace) {
     const upserts: ProgressMap = {};
@@ -806,10 +913,11 @@ export function makeGuestRecoveryOp(
       replace: true,
       upserts,
       patches: {},
-      deletes: [],
+      deletes: Object.keys(base).filter(safeId),
       createdAt,
       seq: recoverySeq,
       order,
+      epoch,
     };
   }
 
@@ -841,6 +949,7 @@ export function makeGuestRecoveryOp(
     createdAt,
     seq: recoverySeq,
     order,
+    epoch,
   };
 }
 
@@ -879,7 +988,12 @@ export function foldCommittedIntoReplacement(
   const upserts: ProgressMap = { ...replacement.upserts };
 
   if (committed.replace) {
-    return { ...replacement, upserts: { ...committed.upserts }, patches: {}, deletes: [] };
+    return {
+      ...replacement,
+      upserts: { ...committed.upserts },
+      patches: {},
+      deletes: [...committed.deletes],
+    };
   }
 
   for (const id of committed.deletes) {
@@ -942,17 +1056,26 @@ export function retireSupersededRecoveryOps(committed: GuestRecoveryOp): void {
       continue;
     }
 
-    if (op.replace) {
-      writeRecoveryOp(foldCommittedIntoReplacement(op, committed));
+    const current = readGuestRecoveryOps().find((entry) => entry.id === op.id);
+    if (!current) continue;
+
+    if (current.replace) {
+      writeRecoveryOp(foldCommittedIntoReplacement(current, committed));
       continue;
     }
 
-    const next = stripRecoveryRecords(op, owned);
-    if (!next) clearGuestRecoveryOp(op.id);
+    const next = stripRecoveryRecords(current, owned);
+    if (!next) clearGuestRecoveryOp(current.id);
     else writeRecoveryOp(next);
   }
 
   syncGuestStaleFlag();
+}
+
+export async function retireSupersededRecoveryOpsLocked(committed: GuestRecoveryOp): Promise<void> {
+  await withGuestJournalLock(() => {
+    retireSupersededRecoveryOps(committed);
+  });
 }
 
 export function applyGuestRecoveryOps(base: ProgressMap, ops: GuestRecoveryOp[]): ProgressMap {
@@ -960,7 +1083,13 @@ export function applyGuestRecoveryOps(base: ProgressMap, ops: GuestRecoveryOp[])
 
   for (const op of ops) {
     if (op.replace) {
-      current = { ...op.upserts };
+      const preserved: ProgressMap = {};
+      for (const [id, entry] of Object.entries(current)) {
+        if (!op.deletes.includes(id) && op.upserts[id] === undefined) {
+          preserved[id] = entry;
+        }
+      }
+      current = { ...preserved, ...op.upserts };
       continue;
     }
 

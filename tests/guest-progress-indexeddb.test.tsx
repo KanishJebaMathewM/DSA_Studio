@@ -6,6 +6,7 @@ import {
   GUEST_PROGRESS_DB_NAME,
   appendGuestRecoveryOp,
   applyGuestRecoveryOps,
+  allocateGuestRecoveryOrder,
   clearGuestRecoveryOp,
   compareGuestRecoveryOps,
   guestRecoveryPending,
@@ -259,9 +260,13 @@ async function openTab() {
   return import("../src/lib/progress-store.ts?guest-idb=" + ++tabs);
 }
 
-async function settle(store: { whenGuestProgressReady(): Promise<void> }) {
+async function settle(store: {
+  whenGuestProgressReady(): Promise<void>;
+  readGuestProgress?: () => Promise<unknown>;
+}) {
   await store.whenGuestProgressReady();
-  for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+  if (store.readGuestProgress) await store.readGuestProgress();
+  for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 0));
 }
 
 function entry(patch: Partial<ProgressEntry> = {}): ProgressEntry {
@@ -679,6 +684,7 @@ describe("recovery journal integrity", () => {
         createdAt: 1,
         seq: 1,
         order: 1,
+        epoch: 0,
       },
     ]);
 
@@ -800,6 +806,7 @@ describe("recovery journal integrity", () => {
         createdAt: 1,
         seq: 1,
         order: 1,
+        epoch: 0,
       }),
     );
     localStorage.setItem(GUEST_IDB_STALE_KEY, "1");
@@ -837,12 +844,12 @@ describe("recovery journal integrity", () => {
 
     store.progressRepo.setNotes("x", "newer memory");
     await new Promise((r) => setTimeout(r, 80));
+
+    fake.control.failWrites = true;
     fake.control.releaseWrites();
     await settle(store);
 
-    fake.control.failWrites = true;
-    await settle(store);
-
+    expect(fake.dump().progress.x?.notes).not.toBe("newer memory");
     const guest = await store.readGuestProgress();
     expect(guest.x.notes).toBe("newer memory");
   });
@@ -857,6 +864,7 @@ describe("recovery journal integrity", () => {
       createdAt: 50,
       seq: 20,
       order: 1,
+      epoch: 0,
     };
     const later = {
       id: "guest-op-tab-b",
@@ -867,6 +875,7 @@ describe("recovery journal integrity", () => {
       createdAt: 50,
       seq: 1,
       order: 2,
+      epoch: 0,
     };
 
     expect(compareGuestRecoveryOps(earlier, later)).toBeLessThan(0);
@@ -893,6 +902,128 @@ describe("recovery journal integrity", () => {
     await settle(store);
     const guest = await store.readGuestProgress();
     expect(guest.x.notes).toBe("later stored");
+  });
+
+  it("fences a queued write whose epoch predates a completed reset", async () => {
+    fake.seed({ x: entry({ notes: "before reset" }) });
+    const db = await openGuestProgressDb(fake.factory as unknown as IDBFactory);
+    await writeGuestIndexedDb(db, {
+      base: { x: entry({ notes: "before reset" }) },
+      next: {},
+      replace: true,
+      epoch: 0,
+    });
+    expect(fake.dump().progress.x).toBeUndefined();
+
+    const wrote = await writeGuestIndexedDb(db, {
+      base: {},
+      next: { x: entry({ notes: "stale queued edit" }) },
+      epoch: 0,
+    });
+    expect(wrote).toBe(true);
+    expect(fake.dump().progress.x).toBeUndefined();
+  });
+
+  it("builds an outstanding replacement from the durable snapshot", async () => {
+    fake.seed({
+      x: entry({ notes: "reset me" }),
+      z: entry({ notes: "other tab z" }),
+    });
+    const db = await openGuestProgressDb(fake.factory as unknown as IDBFactory);
+    await writeGuestIndexedDb(db, {
+      base: { x: entry({ notes: "reset me" }) },
+      next: { y: entry({ notes: "tab local y" }) },
+      replace: true,
+      epoch: 0,
+      recoveryOps: [
+        {
+          id: "reset-op",
+          replace: true,
+          upserts: {},
+          patches: {},
+          deletes: ["x"],
+          createdAt: 1,
+          seq: 1,
+          order: 1,
+          epoch: 0,
+        },
+        {
+          id: "add-y",
+          replace: false,
+          upserts: {},
+          patches: { y: { notes: "tab local y" } },
+          deletes: [],
+          createdAt: 2,
+          seq: 2,
+          order: 2,
+          epoch: 0,
+        },
+      ],
+    });
+
+    const stored = await readGuestIndexedDb(db);
+    expect(stored.progress.x).toBeUndefined();
+    expect(stored.progress.y.notes).toBe("tab local y");
+    expect(stored.progress.z.notes).toBe("other tab z");
+  });
+
+  it("replays memory-only recovery ops in commit order with the journal", () => {
+    const olderMemory = {
+      id: "memory-old",
+      replace: false,
+      upserts: {},
+      patches: { x: { notes: "older memory" } },
+      deletes: [],
+      createdAt: 1,
+      seq: 1,
+      order: 1,
+      epoch: 0,
+    };
+    const newerJournal = {
+      id: "journal-new",
+      replace: false,
+      upserts: {},
+      patches: { x: { notes: "newer journal" } },
+      deletes: [],
+      createdAt: 2,
+      seq: 2,
+      order: 2,
+      epoch: 0,
+    };
+    const replayed = applyGuestRecoveryOps(
+      { x: entry({ notes: "base" }) },
+      [newerJournal, olderMemory].sort(compareGuestRecoveryOps),
+    );
+    expect(replayed.x.notes).toBe("newer journal");
+  });
+
+  it("does not restore a discarded whiteboard after a reported save failure", async () => {
+    const store = await openTab();
+    await settle(store);
+    const original = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key === LEGACY_KEY) throw new Error("QuotaExceededError");
+      return original.call(this, key, value);
+    });
+    fake.control.failWrites = true;
+
+    expect(await store.progressRepo.setWhiteboard("x", "discard-me")).toBe(false);
+    expect(guestRecoveryPending()).toBe(false);
+
+    fake.control.failWrites = false;
+    const reloaded = await openTab();
+    await settle(reloaded);
+    expect(reloaded.getEntry("x").whiteboard).toBe("");
+  });
+
+  it("serializes recovery order allocation across callers", async () => {
+    const first = await allocateGuestRecoveryOrder();
+    const second = await allocateGuestRecoveryOrder();
+    expect(second).toBe(first + 1);
   });
 });
 
