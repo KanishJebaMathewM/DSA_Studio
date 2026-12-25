@@ -7,8 +7,10 @@ import {
   appendGuestRecoveryOp,
   applyGuestRecoveryOps,
   clearGuestRecoveryOp,
+  compareGuestRecoveryOps,
   guestRecoveryPending,
   makeGuestRecoveryOp,
+  retireSupersededRecoveryOps,
   openGuestProgressDb,
   parseLegacyGuestProgress,
   readGuestIndexedDb,
@@ -43,6 +45,7 @@ function createFakeIndexedDb(options: FakeOptions = {}) {
   const control = {
     failWrites: options.failWrites ?? false,
     failReads: options.failReads ?? false,
+    failWritesRemaining: 0,
     holdWrites: options.holdWrites ?? false,
     writes: 0,
     releaseWrites() {
@@ -126,7 +129,11 @@ function createFakeIndexedDb(options: FakeOptions = {}) {
             put: (value: Row, key?: string) =>
               req(() => {
                 if (mode === "readwrite") control.writes++;
-                if (control.failWrites && mode === "readwrite") {
+                if (
+                  (control.failWrites || control.failWritesRemaining > 0) &&
+                  mode === "readwrite"
+                ) {
+                  if (control.failWritesRemaining > 0) control.failWritesRemaining--;
                   aborted = true;
                   tx.error = new Error("QuotaExceededError");
                   return undefined;
@@ -671,6 +678,7 @@ describe("recovery journal integrity", () => {
         deletes: [],
         createdAt: 1,
         seq: 1,
+        order: 1,
       },
     ]);
 
@@ -750,6 +758,141 @@ describe("recovery journal integrity", () => {
     } finally {
       process.off("unhandledRejection", onUnhandled);
     }
+  });
+
+  it("keeps a failed reset and a later edit together until the replacement write succeeds", async () => {
+    fake.seed({ x: entry({ notes: "keep until reset" }) });
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { notes: "keep until reset" } }));
+    const store = await openTab();
+    await settle(store);
+
+    fake.control.failWrites = true;
+    store.progressRepo.resetAll();
+    await settle(store);
+    expect(store.getAllProgress()).toEqual({});
+
+    fake.control.failWrites = false;
+    store.progressRepo.setNotes("y", "after reset");
+    await settle(store);
+
+    expect(store.getEntry("x").notes).toBe("");
+    expect(store.getAllProgress().x).toBeUndefined();
+    expect(store.getEntry("y").notes).toBe("after reset");
+    expect(fake.dump().progress.x).toBeUndefined();
+    expect(fake.dump().progress.y.notes).toBe("after reset");
+
+    const reloaded = await openTab();
+    await settle(reloaded);
+    expect(Object.keys(reloaded.getAllProgress())).toEqual(["y"]);
+  });
+
+  it("retries late recovery against the durable IndexedDB snapshot", async () => {
+    fake.seed({ x: entry({ notes: "durable" }) });
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { notes: "durable" } }));
+    localStorage.setItem(
+      "dsa-studio:guest-progress-idb-recovery:guest-op-late",
+      JSON.stringify({
+        id: "guest-op-late",
+        replace: false,
+        upserts: {},
+        patches: { x: { notes: "recovered edit" } },
+        deletes: [],
+        createdAt: 1,
+        seq: 1,
+        order: 1,
+      }),
+    );
+    localStorage.setItem(GUEST_IDB_STALE_KEY, "1");
+
+    fake.control.failWritesRemaining = 1;
+    const store = await openTab();
+    await settle(store);
+
+    expect(store.getEntry("x").notes).toBe("recovered edit");
+    expect(fake.dump().progress.x.notes).toBe("recovered edit");
+    expect(guestRecoveryPending()).toBe(false);
+  });
+
+  it("does not retire a newer in-memory recovery op when an older write commits", async () => {
+    fake.seed({ x: entry({ notes: "original" }) });
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { notes: "original" } }));
+    const store = await openTab();
+    await settle(store);
+
+    fake.control.holdWrites = true;
+    store.progressRepo.setNotes("x", "older pending");
+    await new Promise((r) => setTimeout(r, 80));
+
+    const original = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key.startsWith("dsa-studio:guest-progress-idb-recovery:")) {
+        throw new Error("QuotaExceededError");
+      }
+      return original.call(this, key, value);
+    });
+
+    store.progressRepo.setNotes("x", "newer memory");
+    await new Promise((r) => setTimeout(r, 80));
+    fake.control.releaseWrites();
+    await settle(store);
+
+    fake.control.failWrites = true;
+    await settle(store);
+
+    const guest = await store.readGuestProgress();
+    expect(guest.x.notes).toBe("newer memory");
+  });
+
+  it("orders recovery ops across tabs without using tab-local seq", async () => {
+    const earlier = {
+      id: "guest-op-tab-a",
+      replace: false,
+      upserts: {},
+      patches: { x: { notes: "earlier failed" } },
+      deletes: [],
+      createdAt: 50,
+      seq: 20,
+      order: 1,
+    };
+    const later = {
+      id: "guest-op-tab-b",
+      replace: false,
+      upserts: {},
+      patches: { x: { notes: "later stored" } },
+      deletes: [],
+      createdAt: 50,
+      seq: 1,
+      order: 2,
+    };
+
+    expect(compareGuestRecoveryOps(earlier, later)).toBeLessThan(0);
+    const replayed = applyGuestRecoveryOps(
+      { x: entry({ notes: "later stored" }) },
+      [later, earlier].sort(compareGuestRecoveryOps),
+    );
+    expect(replayed.x.notes).toBe("later stored");
+
+    localStorage.setItem(
+      "dsa-studio:guest-progress-idb-recovery:guest-op-tab-a",
+      JSON.stringify(earlier),
+    );
+    localStorage.setItem(
+      "dsa-studio:guest-progress-idb-recovery:guest-op-tab-b",
+      JSON.stringify(later),
+    );
+    retireSupersededRecoveryOps(later);
+    expect(readGuestRecoveryOps().map((op) => op.id)).toEqual(["guest-op-tab-b"]);
+
+    fake.seed({ x: entry({ notes: "later stored" }) });
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { notes: "later stored" } }));
+    const store = await openTab();
+    await settle(store);
+    const guest = await store.readGuestProgress();
+    expect(guest.x.notes).toBe("later stored");
   });
 });
 

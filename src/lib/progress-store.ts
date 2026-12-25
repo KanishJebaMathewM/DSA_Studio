@@ -17,7 +17,9 @@ import {
   clearGuestRecoveryOps,
   getGuestIndexedDb,
   guestEntriesEqual,
+  foldCommittedIntoReplacement,
   guestRecoveryPending,
+  isGuestRecoveryOpNewer,
   isGuestRecoveryStorageKey,
   makeGuestRecoveryOp,
   openGuestProgressDb,
@@ -289,8 +291,13 @@ function forgetRecoveryOp(id: string, committed?: GuestRecoveryOp): void {
     for (let i = memoryRecoveryOps.length - 1; i >= 0; i--) {
       const op = memoryRecoveryOps[i];
       if (op.id === committed.id) continue;
+      if (isGuestRecoveryOpNewer(op, committed)) continue;
       if (committed.replace) {
         memoryRecoveryOps.splice(i, 1);
+        continue;
+      }
+      if (op.replace) {
+        memoryRecoveryOps[i] = foldCommittedIntoReplacement(op, committed);
         continue;
       }
       const owned = new Set([
@@ -482,21 +489,30 @@ export function initializeGuestProgress(): Promise<void> {
       const lateOps = recoveryOps();
       if (lateOps.length > 0 && idbSnapshot !== null) {
         await enqueueGuestWrite(async () => {
-          const before = idbSnapshot;
-          if (before === null) return;
-          const next = applyGuestRecoveryOps(before, lateOps);
+          // Diff against the durable IndexedDB snapshot. idbSnapshot may
+          // already contain unpersisted recovery edits from an earlier path.
+          const storedNow = await readGuestIndexedDb(db);
+          const before = storedNow.marker ? storedNow.progress : (idbSnapshot ?? {});
+          const liveBefore = idbSnapshot;
+          const outstanding = recoveryOps();
+          if (outstanding.length === 0) return;
+          const next = applyGuestRecoveryOps(before, outstanding);
           try {
             await persistRecoveredProgress(
               db,
               before,
               next,
-              lateOps.some((op) => op.replace),
-              lateOps.map((op) => op.id),
+              outstanding.some((op) => op.replace),
+              outstanding.map((op) => op.id),
+            );
+            idbSnapshot = recoveredSnapshot(
+              mergeLiveSnapshot(next, liveBefore ?? before, idbSnapshot),
             );
           } catch {
-            // Leave the late ops journaled for the next load.
+            // Keep the recovered view for synchronous reads and leave the
+            // journal in place until a later write persists the edit.
+            idbSnapshot = recoveredSnapshot(before);
           }
-          idbSnapshot = recoveredSnapshot(mergeLiveSnapshot(next, before, idbSnapshot));
         });
       }
 
@@ -574,8 +590,24 @@ function persistGuestToIndexedDb(base: ProgressMap, next: ProgressMap, replace: 
   void enqueueGuestWrite(async () => {
     try {
       const db = await openGuestProgressDb(factory);
-      await writeGuestIndexedDb(db, { next, base, replace });
+      const outstandingReplace = recoveryOps().some(
+        (op) => op.replace && op.id !== committed.id && !isGuestRecoveryOpNewer(op, committed),
+      );
+      const writeReplace = replace || outstandingReplace;
+      const writeNext = writeReplace ? (idbSnapshot ?? next) : next;
+      await writeGuestIndexedDb(db, {
+        next: writeNext,
+        base,
+        replace: writeReplace,
+      });
       forgetRecoveryOp(committed.id, committed);
+      if (writeReplace) {
+        for (const op of recoveryOps()) {
+          if (op.replace && !isGuestRecoveryOpNewer(op, committed)) {
+            forgetRecoveryOp(op.id, op);
+          }
+        }
+      }
       announceGuestChange();
     } catch {
       // Leave this operation in the journal so the next load can replay

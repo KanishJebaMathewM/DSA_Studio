@@ -518,6 +518,8 @@ export interface GuestRecoveryOp {
   deletes: string[];
   createdAt: number;
   seq: number;
+  /** Cross-tab causal order. Higher means later. Not derived from tab-local seq. */
+  order: number;
 }
 
 interface GuestRecoveryJournal {
@@ -526,6 +528,7 @@ interface GuestRecoveryJournal {
 }
 
 const RECOVERY_OP_PREFIX = `${GUEST_IDB_RECOVERY_KEY}:`;
+const RECOVERY_ORDER_KEY = `${GUEST_IDB_RECOVERY_KEY}-order`;
 
 const ENTRY_FIELDS = [
   "completed",
@@ -648,7 +651,42 @@ function parseRecoveryOp(value: unknown): GuestRecoveryOp | null {
     deletes,
     createdAt: typeof value.createdAt === "number" ? value.createdAt : 0,
     seq: typeof value.seq === "number" ? value.seq : 0,
+    order: typeof value.order === "number" ? value.order : 0,
   };
+}
+
+export function compareGuestRecoveryOps(a: GuestRecoveryOp, b: GuestRecoveryOp): number {
+  if (a.order !== b.order) return a.order - b.order;
+  if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+  // Operation IDs only break remaining ties for stability, not chronology.
+  return a.id.localeCompare(b.id);
+}
+
+export function isGuestRecoveryOpNewer(op: GuestRecoveryOp, committed: GuestRecoveryOp): boolean {
+  if (op.order !== committed.order) return op.order > committed.order;
+  return op.createdAt > committed.createdAt;
+}
+
+function nextRecoveryOrder(): number {
+  let maxOrder = 0;
+  for (const op of readGuestRecoveryOps()) {
+    if (op.order > maxOrder) maxOrder = op.order;
+  }
+
+  try {
+    const stored = Number(localStorage.getItem(RECOVERY_ORDER_KEY) ?? "0");
+    if (Number.isFinite(stored) && stored > maxOrder) maxOrder = stored;
+  } catch {
+    // Fall back to the journal maximum.
+  }
+
+  const next = maxOrder + 1;
+  try {
+    localStorage.setItem(RECOVERY_ORDER_KEY, String(next));
+  } catch {
+    // The in-memory op still carries this order for the current page.
+  }
+  return next;
 }
 
 function readLegacyRecoveryBlob(): GuestRecoveryOp[] {
@@ -694,9 +732,7 @@ export function readGuestRecoveryOps(): GuestRecoveryOp[] {
     // Keep whatever ops were already parsed.
   }
 
-  return [...byId.values()].sort(
-    (a, b) => a.createdAt - b.createdAt || a.seq - b.seq || a.id.localeCompare(b.id),
-  );
+  return [...byId.values()].sort(compareGuestRecoveryOps);
 }
 
 function writeRecoveryOp(op: GuestRecoveryOp): boolean {
@@ -756,6 +792,7 @@ export function makeGuestRecoveryOp(
   recoverySeq += 1;
   const id = `guest-op-${recoveryTabId}-${Date.now()}-${recoverySeq}`;
   const createdAt = Date.now();
+  const order = nextRecoveryOrder();
 
   if (replace) {
     const upserts: ProgressMap = {};
@@ -764,7 +801,16 @@ export function makeGuestRecoveryOp(
       const normalized = normalizeGuestEntry(entry);
       if (normalized) upserts[problemId] = normalized;
     }
-    return { id, replace: true, upserts, patches: {}, deletes: [], createdAt, seq: recoverySeq };
+    return {
+      id,
+      replace: true,
+      upserts,
+      patches: {},
+      deletes: [],
+      createdAt,
+      seq: recoverySeq,
+      order,
+    };
   }
 
   const patches: Record<string, Partial<ProgressEntry>> = {};
@@ -786,7 +832,16 @@ export function makeGuestRecoveryOp(
     }
   }
 
-  return { id, replace: false, upserts: {}, patches, deletes, createdAt, seq: recoverySeq };
+  return {
+    id,
+    replace: false,
+    upserts: {},
+    patches,
+    deletes,
+    createdAt,
+    seq: recoverySeq,
+    order,
+  };
 }
 
 export function appendGuestRecoveryOp(op: GuestRecoveryOp): boolean {
@@ -817,8 +872,38 @@ function recoveryOpRecordIds(op: GuestRecoveryOp): string[] {
   return [...new Set([...Object.keys(op.upserts), ...Object.keys(op.patches), ...op.deletes])];
 }
 
+export function foldCommittedIntoReplacement(
+  replacement: GuestRecoveryOp,
+  committed: GuestRecoveryOp,
+): GuestRecoveryOp {
+  const upserts: ProgressMap = { ...replacement.upserts };
+
+  if (committed.replace) {
+    return { ...replacement, upserts: { ...committed.upserts }, patches: {}, deletes: [] };
+  }
+
+  for (const id of committed.deletes) {
+    delete upserts[id];
+  }
+
+  for (const [id, patch] of Object.entries(committed.patches)) {
+    upserts[id] = {
+      ...defaultGuestEntry(),
+      ...upserts[id],
+      ...patch,
+    };
+  }
+
+  for (const [id, entry] of Object.entries(committed.upserts)) {
+    if (committed.patches[id]) continue;
+    upserts[id] = entry;
+  }
+
+  return { ...replacement, upserts, patches: {}, deletes: [] };
+}
+
 function stripRecoveryRecords(op: GuestRecoveryOp, ids: Set<string>): GuestRecoveryOp | null {
-  if (op.replace) return null;
+  if (op.replace) return op;
 
   const upserts: ProgressMap = {};
   for (const [id, entry] of Object.entries(op.upserts)) {
@@ -848,15 +933,17 @@ export function retireSupersededRecoveryOps(committed: GuestRecoveryOp): void {
 
   for (const op of readGuestRecoveryOps()) {
     if (op.id === committed.id) continue;
-    if (
-      op.createdAt > committed.createdAt ||
-      (op.createdAt === committed.createdAt && op.seq > committed.seq)
-    ) {
+    if (isGuestRecoveryOpNewer(op, committed)) {
       continue;
     }
 
     if (committed.replace || owned === null) {
       clearGuestRecoveryOp(op.id);
+      continue;
+    }
+
+    if (op.replace) {
+      writeRecoveryOp(foldCommittedIntoReplacement(op, committed));
       continue;
     }
 
