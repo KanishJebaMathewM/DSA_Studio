@@ -4,9 +4,16 @@ import {
   GUEST_IDB_RECOVERY_KEY,
   GUEST_IDB_STALE_KEY,
   GUEST_PROGRESS_DB_NAME,
+  appendGuestRecoveryOp,
+  applyGuestRecoveryOps,
+  clearGuestRecoveryOp,
+  guestRecoveryPending,
+  makeGuestRecoveryOp,
   openGuestProgressDb,
   parseLegacyGuestProgress,
   readGuestIndexedDb,
+  readGuestRecoveryOps,
+  resetGuestProgressDbConnection,
   writeGuestIndexedDb,
 } from "../src/lib/progress/guest-progress-indexeddb";
 import type { ProgressEntry } from "../src/lib/progress-store";
@@ -25,6 +32,7 @@ type Row = Record<string, unknown>;
 interface FakeOptions {
   failOpen?: boolean;
   failWrites?: boolean;
+  failReads?: boolean;
   holdWrites?: boolean;
 }
 
@@ -34,6 +42,7 @@ function createFakeIndexedDb(options: FakeOptions = {}) {
   const held: Array<{ resume: () => void; abort: () => void }> = [];
   const control = {
     failWrites: options.failWrites ?? false,
+    failReads: options.failReads ?? false,
     holdWrites: options.holdWrites ?? false,
     writes: 0,
     releaseWrites() {
@@ -81,18 +90,38 @@ function createFakeIndexedDb(options: FakeOptions = {}) {
             const request: Record<string, unknown> = { result: undefined, error: null };
             pending.push(() => {
               if (aborted) return;
-              request.result = fn();
-              (request.onsuccess as undefined | (() => void))?.();
+              try {
+                request.result = fn();
+                (request.onsuccess as undefined | (() => void))?.();
+              } catch (error) {
+                request.error = error;
+                aborted = true;
+                tx.error = error;
+                (request.onerror as undefined | (() => void))?.();
+              }
             });
             return request;
           }
           return {
             get: (key: string) =>
               req(() => {
+                if (control.failReads) {
+                  aborted = true;
+                  tx.error = new Error("read failed");
+                  throw tx.error;
+                }
                 const v = data().get(key);
                 return v === undefined ? undefined : structuredClone(v);
               }),
-            getAll: () => req(() => [...data().values()].map((v) => structuredClone(v))),
+            getAll: () =>
+              req(() => {
+                if (control.failReads) {
+                  aborted = true;
+                  tx.error = new Error("read failed");
+                  throw tx.error;
+                }
+                return [...data().values()].map((v) => structuredClone(v));
+              }),
             getAllKeys: () => req(() => [...data().keys()]),
             put: (value: Row, key?: string) =>
               req(() => {
@@ -246,6 +275,7 @@ const legacy = () => JSON.parse(localStorage.getItem(LEGACY_KEY) ?? "null");
 beforeEach(() => {
   vi.resetModules();
   localStorage.clear();
+  resetGuestProgressDbConnection();
   installIndexedDb();
 });
 
@@ -477,7 +507,7 @@ describe("IndexedDB transaction failures", () => {
     expect(reloaded.getEntry("x").completed).toBe(true);
     expect(fake.dump().progress.x.completed).toBe(true);
     expect(localStorage.getItem(GUEST_IDB_STALE_KEY)).toBeNull();
-    expect(localStorage.getItem(GUEST_IDB_RECOVERY_KEY)).toBeNull();
+    expect(guestRecoveryPending()).toBe(false);
   });
 
   it("recovers a queued edit after close-and-reopen before IndexedDB commits", async () => {
@@ -492,7 +522,7 @@ describe("IndexedDB transaction failures", () => {
     await new Promise((r) => setTimeout(r, 80));
 
     expect(legacy().y.notes).toBe("queued before close");
-    expect(localStorage.getItem(GUEST_IDB_RECOVERY_KEY)).toBeTruthy();
+    expect(guestRecoveryPending()).toBe(true);
     expect(fake.dump().progress.y).toBeUndefined();
 
     // Simulate tab/process teardown: abort the queued write without committing it.
@@ -505,7 +535,7 @@ describe("IndexedDB transaction failures", () => {
     expect(reloaded.getEntry("x").notes).toBe("kept");
     expect(reloaded.getEntry("y").notes).toBe("queued before close");
     expect(fake.dump().progress.y.notes).toBe("queued before close");
-    expect(localStorage.getItem(GUEST_IDB_RECOVERY_KEY)).toBeNull();
+    expect(guestRecoveryPending()).toBe(false);
   });
 
   it("replays only journaled records and keeps unrelated newer IndexedDB writes", async () => {
@@ -614,6 +644,112 @@ describe("incremental IndexedDB verification", () => {
     const stored = await readGuestIndexedDb(db);
     expect(stored.progress.x.notes).toBe("tab-a x");
     expect(stored.progress.y.notes).toBe("tab-b y");
+  });
+});
+
+describe("recovery journal integrity", () => {
+  it("keeps another tab's uncommitted op when clearing a committed op", () => {
+    const first = makeGuestRecoveryOp({}, { x: entry({ notes: "tab-a" }) }, false);
+    const second = makeGuestRecoveryOp({}, { y: entry({ notes: "tab-b" }) }, false);
+    expect(appendGuestRecoveryOp(first)).toBe(true);
+    expect(appendGuestRecoveryOp(second)).toBe(true);
+
+    clearGuestRecoveryOp(first.id);
+
+    const remaining = readGuestRecoveryOps();
+    expect(remaining.map((op) => op.id)).toEqual([second.id]);
+    expect(remaining[0]?.patches.y?.notes).toBe("tab-b");
+  });
+
+  it("replays only changed fields and keeps unrelated IndexedDB values", () => {
+    const recovered = applyGuestRecoveryOps({ x: entry({ completed: true, notes: "idb notes" }) }, [
+      {
+        id: "patch-x",
+        replace: false,
+        upserts: {},
+        patches: { x: { notes: "edited notes" } },
+        deletes: [],
+        createdAt: 1,
+        seq: 1,
+      },
+    ]);
+
+    expect(recovered.x.completed).toBe(true);
+    expect(recovered.x.notes).toBe("edited notes");
+  });
+
+  it("retires a superseded failed op after a newer write commits", async () => {
+    fake.seed({ x: entry({ notes: "original" }) });
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { notes: "original" } }));
+    const store = await openTab();
+    await settle(store);
+
+    fake.control.failWrites = true;
+    store.progressRepo.setNotes("x", "older failed");
+    await settle(store);
+    expect(guestRecoveryPending()).toBe(true);
+
+    fake.control.failWrites = false;
+    store.progressRepo.setNotes("x", "newer committed");
+    await settle(store);
+
+    const reloaded = await openTab();
+    await settle(reloaded);
+    expect(reloaded.getEntry("x").notes).toBe("newer committed");
+    expect(fake.dump().progress.x.notes).toBe("newer committed");
+  });
+
+  it("does not replace IndexedDB when the migration marker appears inside the write", async () => {
+    fake.seed({ x: entry({ notes: "authoritative" }) });
+    const db = await openGuestProgressDb(fake.factory as unknown as IDBFactory);
+    const wrote = await writeGuestIndexedDb(db, {
+      base: {},
+      next: { x: entry({ notes: "legacy snapshot" }) },
+      replace: true,
+      onlyIfUnmarked: true,
+    });
+
+    expect(wrote).toBe(false);
+    expect(fake.dump().progress.x.notes).toBe("authoritative");
+  });
+
+  it("does not restore an unchanged record that another tab removed", async () => {
+    fake.seed({ y: entry({ notes: "kept y" }) });
+    const db = await openGuestProgressDb(fake.factory as unknown as IDBFactory);
+    await writeGuestIndexedDb(db, {
+      base: {
+        x: entry({ notes: "stale x" }),
+        y: entry({ notes: "old y" }),
+      },
+      next: {
+        x: entry({ notes: "stale x" }),
+        y: entry({ notes: "edited y" }),
+      },
+    });
+
+    const stored = await readGuestIndexedDb(db);
+    expect(stored.progress.x).toBeUndefined();
+    expect(stored.progress.y.notes).toBe("edited y");
+  });
+
+  it("handles a read-request failure without an unhandled rejection", async () => {
+    fake.seed({ x: entry({ notes: "x" }) });
+    const db = await openGuestProgressDb(fake.factory as unknown as IDBFactory);
+    fake.control.failReads = true;
+
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+
+    try {
+      await expect(readGuestIndexedDb(db)).rejects.toThrow();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });
 

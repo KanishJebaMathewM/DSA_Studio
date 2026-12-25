@@ -279,13 +279,23 @@ export interface GuestIndexedDbSnapshot {
 export async function readGuestIndexedDb(db: IDBDatabase): Promise<GuestIndexedDbSnapshot> {
   const tx = db.transaction([PROGRESS_STORE, META_STORE], "readonly");
   const done = transactionDone(tx);
+  // Attach a handler immediately so a later request failure cannot leave
+  // the completion promise rejected without a listener.
+  done.catch(() => {});
 
-  const [markerValue, records] = await Promise.all([
-    requestToPromise(tx.objectStore(META_STORE).get(META_KEY)),
-    requestToPromise(tx.objectStore(PROGRESS_STORE).getAll() as IDBRequest<unknown[]>),
-  ]);
+  let markerValue: unknown;
+  let records: unknown[];
 
-  await done;
+  try {
+    [markerValue, records] = await Promise.all([
+      requestToPromise(tx.objectStore(META_STORE).get(META_KEY)),
+      requestToPromise(tx.objectStore(PROGRESS_STORE).getAll() as IDBRequest<unknown[]>),
+    ]);
+    await done;
+  } catch (error) {
+    await done.catch(() => {});
+    throw error;
+  }
 
   const marker = parseMarker(markerValue);
   const progress: ProgressMap = {};
@@ -339,6 +349,11 @@ export interface GuestWritePlan {
   base: ProgressMap;
   /** Replace the whole stored snapshot (reset / replace import). */
   replace?: boolean;
+  /**
+   * First-migration guard: if another tab already wrote the marker, leave the
+   * authoritative IndexedDB snapshot untouched.
+   */
+  onlyIfUnmarked?: boolean;
 }
 
 /**
@@ -349,7 +364,7 @@ export async function writeGuestIndexedDb(
   db: IDBDatabase,
   plan: GuestWritePlan,
   now: () => Date = () => new Date(),
-): Promise<void> {
+): Promise<boolean> {
   const tx = db.transaction([PROGRESS_STORE, META_STORE], "readwrite");
   const done = transactionDone(tx);
   // Attach a handler early so an abort is never reported as unhandled.
@@ -361,15 +376,20 @@ export async function writeGuestIndexedDb(
   const ownedWrites = new Set<string>();
   const ownedDeletes = new Set<string>();
   let replaceWrite = Boolean(plan.replace);
+  let skipped = false;
 
   try {
     const marker = parseMarker(await requestToPromise(metaStore.get(META_KEY)));
+
+    if (plan.onlyIfUnmarked && marker) {
+      skipped = true;
+    }
 
     const nextIds = Object.keys(plan.next).filter(safeId);
 
     let ids: string[];
 
-    if (plan.replace || !marker) {
+    if (!skipped && (plan.replace || !marker)) {
       replaceWrite = true;
       const existing = await requestToPromise(progressStore.getAllKeys());
 
@@ -386,8 +406,8 @@ export async function writeGuestIndexedDb(
       }
 
       ids = nextIds;
-    } else {
-      const idSet = new Set(marker.ids);
+    } else if (!skipped) {
+      const idSet = new Set(marker?.ids ?? []);
 
       for (const id of new Set([...Object.keys(plan.base), ...nextIds])) {
         if (!safeId(id)) continue;
@@ -401,7 +421,10 @@ export async function writeGuestIndexedDb(
             idSet.delete(id);
             ownedDeletes.add(id);
           }
-        } else if (!sameEntry(before, after) || !idSet.has(id)) {
+        } else if (!sameEntry(before, after)) {
+          // Ownership comes only from changes between base and next. An
+          // unchanged id missing from the marker was removed by another tab
+          // and must not be restored by this incremental write.
           progressStore.put({ problemId: id, entry: after } satisfies GuestProgressRecord);
           idSet.add(id);
           ownedWrites.add(id);
@@ -409,16 +432,20 @@ export async function writeGuestIndexedDb(
       }
 
       ids = [...idSet];
+    } else {
+      ids = marker?.ids ?? [];
     }
 
-    metaStore.put(
-      {
-        version: 1,
-        migratedAt: marker?.migratedAt || now().toISOString(),
-        ids,
-      } satisfies GuestProgressMarker,
-      META_KEY,
-    );
+    if (!skipped) {
+      metaStore.put(
+        {
+          version: 1,
+          migratedAt: marker?.migratedAt || now().toISOString(),
+          ids,
+        } satisfies GuestProgressMarker,
+        META_KEY,
+      );
+    }
   } catch (error) {
     try {
       tx.abort();
@@ -431,6 +458,8 @@ export async function writeGuestIndexedDb(
   }
 
   await done;
+
+  if (skipped) return false;
 
   // Verify only the records this transaction owned. Unchanged ids may have
   // been updated by another tab and must not fail this write.
@@ -454,7 +483,7 @@ export async function writeGuestIndexedDb(
       throw new Error("Guest progress IndexedDB verification failed.");
     }
 
-    return;
+    return true;
   }
 
   for (const id of ownedWrites) {
@@ -471,6 +500,8 @@ export async function writeGuestIndexedDb(
       throw new Error("Guest progress IndexedDB verification failed.");
     }
   }
+
+  return true;
 }
 
 export function guestEntriesEqual(a: ProgressEntry | undefined, b: ProgressEntry | undefined) {
@@ -480,8 +511,13 @@ export function guestEntriesEqual(a: ProgressEntry | undefined, b: ProgressEntry
 export interface GuestRecoveryOp {
   id: string;
   replace: boolean;
+  /** Full entries used by replace ops and legacy journal blobs. */
   upserts: ProgressMap;
+  /** Per-field patches so replay keeps IndexedDB values the edit did not change. */
+  patches: Record<string, Partial<ProgressEntry>>;
   deletes: string[];
+  createdAt: number;
+  seq: number;
 }
 
 interface GuestRecoveryJournal {
@@ -489,7 +525,27 @@ interface GuestRecoveryJournal {
   ops: GuestRecoveryOp[];
 }
 
+const RECOVERY_OP_PREFIX = `${GUEST_IDB_RECOVERY_KEY}:`;
+
+const ENTRY_FIELDS = [
+  "completed",
+  "needsRevision",
+  "bookmarked",
+  "notes",
+  "whiteboard",
+  "completedAt",
+  "lastRevisedAt",
+  "nextReviewAt",
+  "interval",
+  "easeFactor",
+] as const;
+
 let recoverySeq = 0;
+
+const recoveryTabId =
+  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `tab-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
 
 function canUseLocalStorage(): boolean {
   try {
@@ -497,6 +553,64 @@ function canUseLocalStorage(): boolean {
   } catch {
     return false;
   }
+}
+
+export function guestRecoveryOpKey(id: string): string {
+  return `${RECOVERY_OP_PREFIX}${id}`;
+}
+
+export function isGuestRecoveryStorageKey(key: string | null): boolean {
+  return (
+    key === GUEST_IDB_RECOVERY_KEY ||
+    (typeof key === "string" && key.startsWith(RECOVERY_OP_PREFIX))
+  );
+}
+
+function normalizeGuestPatch(value: unknown): Partial<ProgressEntry> | null {
+  if (!isPlainObject(value)) return null;
+
+  const patch: Partial<ProgressEntry> = {};
+
+  if (typeof value.completed === "boolean") patch.completed = value.completed;
+  if (typeof value.needsRevision === "boolean") patch.needsRevision = value.needsRevision;
+  if (typeof value.bookmarked === "boolean") patch.bookmarked = value.bookmarked;
+  if (typeof value.notes === "string") patch.notes = value.notes;
+  if (typeof value.whiteboard === "string" && value.whiteboard.length <= 250_000) {
+    patch.whiteboard = value.whiteboard;
+  }
+  if (typeof value.completedAt === "string" || value.completedAt === null) {
+    patch.completedAt = value.completedAt;
+  }
+  if (typeof value.lastRevisedAt === "string" || value.lastRevisedAt === null) {
+    patch.lastRevisedAt = value.lastRevisedAt;
+  }
+  if (typeof value.nextReviewAt === "string" || value.nextReviewAt === null) {
+    patch.nextReviewAt = value.nextReviewAt;
+  }
+  if (typeof value.interval === "number" && Number.isFinite(value.interval)) {
+    patch.interval = value.interval;
+  }
+  if (typeof value.easeFactor === "number" && Number.isFinite(value.easeFactor)) {
+    patch.easeFactor = value.easeFactor;
+  }
+
+  return patch;
+}
+
+function diffGuestEntry(
+  before: ProgressEntry | undefined,
+  after: ProgressEntry,
+): Partial<ProgressEntry> {
+  const baseline = before ?? defaultGuestEntry();
+  const patch: Partial<ProgressEntry> = {};
+
+  for (const field of ENTRY_FIELDS) {
+    if (after[field] !== baseline[field]) {
+      (patch as Record<string, unknown>)[field] = after[field];
+    }
+  }
+
+  return patch;
 }
 
 function parseRecoveryOp(value: unknown): GuestRecoveryOp | null {
@@ -513,6 +627,15 @@ function parseRecoveryOp(value: unknown): GuestRecoveryOp | null {
     }
   }
 
+  const patches: Record<string, Partial<ProgressEntry>> = {};
+  if (isPlainObject(value.patches)) {
+    for (const [id, patch] of Object.entries(value.patches)) {
+      if (!safeId(id)) continue;
+      const normalized = normalizeGuestPatch(patch);
+      if (normalized) patches[id] = normalized;
+    }
+  }
+
   const deletes = Array.isArray(value.deletes)
     ? value.deletes.filter((id): id is string => typeof id === "string" && safeId(id))
     : [];
@@ -521,13 +644,14 @@ function parseRecoveryOp(value: unknown): GuestRecoveryOp | null {
     id: value.id,
     replace: value.replace === true,
     upserts,
+    patches,
     deletes,
+    createdAt: typeof value.createdAt === "number" ? value.createdAt : 0,
+    seq: typeof value.seq === "number" ? value.seq : 0,
   };
 }
 
-export function readGuestRecoveryOps(): GuestRecoveryOp[] {
-  if (!canUseLocalStorage()) return [];
-
+function readLegacyRecoveryBlob(): GuestRecoveryOp[] {
   try {
     const raw = localStorage.getItem(GUEST_IDB_RECOVERY_KEY);
     if (!raw) return [];
@@ -541,19 +665,71 @@ export function readGuestRecoveryOps(): GuestRecoveryOp[] {
   }
 }
 
-function writeGuestRecoveryOps(ops: GuestRecoveryOp[]): boolean {
+function listRecoveryOpKeys(): string[] {
+  const keys: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && key.startsWith(RECOVERY_OP_PREFIX)) keys.push(key);
+  }
+  return keys;
+}
+
+export function readGuestRecoveryOps(): GuestRecoveryOp[] {
+  if (!canUseLocalStorage()) return [];
+
+  const byId = new Map<string, GuestRecoveryOp>();
+
+  for (const op of readLegacyRecoveryBlob()) {
+    byId.set(op.id, op);
+  }
+
+  try {
+    for (const key of listRecoveryOpKeys()) {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = parseRecoveryOp(JSON.parse(raw) as unknown);
+      if (parsed) byId.set(parsed.id, parsed);
+    }
+  } catch {
+    // Keep whatever ops were already parsed.
+  }
+
+  return [...byId.values()].sort(
+    (a, b) => a.createdAt - b.createdAt || a.seq - b.seq || a.id.localeCompare(b.id),
+  );
+}
+
+function writeRecoveryOp(op: GuestRecoveryOp): boolean {
   if (!canUseLocalStorage()) return false;
 
   try {
-    if (ops.length === 0) {
-      localStorage.removeItem(GUEST_IDB_RECOVERY_KEY);
-    } else {
-      const journal: GuestRecoveryJournal = { version: 1, ops };
-      localStorage.setItem(GUEST_IDB_RECOVERY_KEY, JSON.stringify(journal));
-    }
+    localStorage.setItem(guestRecoveryOpKey(op.id), JSON.stringify(op));
     return true;
   } catch {
     return false;
+  }
+}
+
+function removeRecoveryOpKey(id: string): void {
+  if (!canUseLocalStorage()) return;
+  try {
+    localStorage.removeItem(guestRecoveryOpKey(id));
+  } catch {
+    // Best-effort cleanup.
+  }
+}
+
+function rewriteLegacyRecoveryBlob(ops: GuestRecoveryOp[]): void {
+  if (!canUseLocalStorage()) return;
+
+  try {
+    if (ops.length === 0) localStorage.removeItem(GUEST_IDB_RECOVERY_KEY);
+    else {
+      const journal: GuestRecoveryJournal = { version: 1, ops };
+      localStorage.setItem(GUEST_IDB_RECOVERY_KEY, JSON.stringify(journal));
+    }
+  } catch {
+    // Per-op keys remain the source of truth for new writes.
   }
 }
 
@@ -578,7 +754,8 @@ export function makeGuestRecoveryOp(
   replace: boolean,
 ): GuestRecoveryOp {
   recoverySeq += 1;
-  const id = `guest-op-${Date.now()}-${recoverySeq}`;
+  const id = `guest-op-${recoveryTabId}-${Date.now()}-${recoverySeq}`;
+  const createdAt = Date.now();
 
   if (replace) {
     const upserts: ProgressMap = {};
@@ -587,10 +764,10 @@ export function makeGuestRecoveryOp(
       const normalized = normalizeGuestEntry(entry);
       if (normalized) upserts[problemId] = normalized;
     }
-    return { id, replace: true, upserts, deletes: [] };
+    return { id, replace: true, upserts, patches: {}, deletes: [], createdAt, seq: recoverySeq };
   }
 
-  const upserts: ProgressMap = {};
+  const patches: Record<string, Partial<ProgressEntry>> = {};
   const deletes: string[] = [];
 
   for (const problemId of new Set([...Object.keys(base), ...Object.keys(next)])) {
@@ -605,32 +782,89 @@ export function makeGuestRecoveryOp(
 
     if (!sameEntry(before, after)) {
       const normalized = normalizeGuestEntry(after);
-      if (normalized) upserts[problemId] = normalized;
+      if (normalized) patches[problemId] = diffGuestEntry(before, normalized);
     }
   }
 
-  return { id, replace: false, upserts, deletes };
+  return { id, replace: false, upserts: {}, patches, deletes, createdAt, seq: recoverySeq };
 }
 
 export function appendGuestRecoveryOp(op: GuestRecoveryOp): boolean {
-  const ops = readGuestRecoveryOps();
-  if (ops.some((existing) => existing.id === op.id)) {
+  if (readGuestRecoveryOps().some((existing) => existing.id === op.id)) {
     syncGuestStaleFlag();
     return true;
   }
-  const written = writeGuestRecoveryOps([...ops, op]);
+
+  const written = writeRecoveryOp(op) || writeRecoveryOp(op);
   syncGuestStaleFlag();
   return written;
 }
 
 export function clearGuestRecoveryOp(id: string): void {
-  writeGuestRecoveryOps(readGuestRecoveryOps().filter((op) => op.id !== id));
+  removeRecoveryOpKey(id);
+  rewriteLegacyRecoveryBlob(readLegacyRecoveryBlob().filter((op) => op.id !== id));
   syncGuestStaleFlag();
 }
 
 export function clearGuestRecoveryOps(ids: Iterable<string>): void {
   const remove = new Set(ids);
-  writeGuestRecoveryOps(readGuestRecoveryOps().filter((op) => !remove.has(op.id)));
+  for (const id of remove) removeRecoveryOpKey(id);
+  rewriteLegacyRecoveryBlob(readLegacyRecoveryBlob().filter((op) => !remove.has(op.id)));
+  syncGuestStaleFlag();
+}
+
+function recoveryOpRecordIds(op: GuestRecoveryOp): string[] {
+  return [...new Set([...Object.keys(op.upserts), ...Object.keys(op.patches), ...op.deletes])];
+}
+
+function stripRecoveryRecords(op: GuestRecoveryOp, ids: Set<string>): GuestRecoveryOp | null {
+  if (op.replace) return null;
+
+  const upserts: ProgressMap = {};
+  for (const [id, entry] of Object.entries(op.upserts)) {
+    if (!ids.has(id)) upserts[id] = entry;
+  }
+
+  const patches: Record<string, Partial<ProgressEntry>> = {};
+  for (const [id, patch] of Object.entries(op.patches)) {
+    if (!ids.has(id)) patches[id] = patch;
+  }
+
+  const deletes = op.deletes.filter((id) => !ids.has(id));
+
+  if (
+    Object.keys(upserts).length === 0 &&
+    Object.keys(patches).length === 0 &&
+    deletes.length === 0
+  ) {
+    return null;
+  }
+
+  return { ...op, upserts, patches, deletes };
+}
+
+export function retireSupersededRecoveryOps(committed: GuestRecoveryOp): void {
+  const owned = committed.replace ? null : new Set(recoveryOpRecordIds(committed));
+
+  for (const op of readGuestRecoveryOps()) {
+    if (op.id === committed.id) continue;
+    if (
+      op.createdAt > committed.createdAt ||
+      (op.createdAt === committed.createdAt && op.seq > committed.seq)
+    ) {
+      continue;
+    }
+
+    if (committed.replace || owned === null) {
+      clearGuestRecoveryOp(op.id);
+      continue;
+    }
+
+    const next = stripRecoveryRecords(op, owned);
+    if (!next) clearGuestRecoveryOp(op.id);
+    else writeRecoveryOp(next);
+  }
+
   syncGuestStaleFlag();
 }
 
@@ -647,7 +881,18 @@ export function applyGuestRecoveryOps(base: ProgressMap, ops: GuestRecoveryOp[])
     for (const id of op.deletes) {
       delete current[id];
     }
+
+    for (const [id, patch] of Object.entries(op.patches)) {
+      current[id] = {
+        ...defaultGuestEntry(),
+        ...current[id],
+        ...patch,
+      };
+    }
+
+    // Legacy journal blobs stored full entries and had no patches.
     for (const [id, entry] of Object.entries(op.upserts)) {
+      if (op.patches[id]) continue;
       current[id] = entry;
     }
   }

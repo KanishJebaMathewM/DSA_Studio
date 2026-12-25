@@ -10,19 +10,21 @@ import { createContext, useContext, useMemo, useSyncExternalStore } from "react"
 
 import type { BrowserProgressRepository } from "./progress/browser-repository";
 import {
-  GUEST_IDB_RECOVERY_KEY,
   GUEST_IDB_STALE_KEY,
   appendGuestRecoveryOp,
   applyGuestRecoveryOps,
   clearGuestRecoveryOp,
   clearGuestRecoveryOps,
   getGuestIndexedDb,
+  guestEntriesEqual,
   guestRecoveryPending,
+  isGuestRecoveryStorageKey,
   makeGuestRecoveryOp,
   openGuestProgressDb,
   parseLegacyGuestProgress,
   readGuestIndexedDb,
   readGuestRecoveryOps,
+  retireSupersededRecoveryOps,
   syncGuestStaleFlag,
   writeGuestIndexedDb,
   type GuestRecoveryOp,
@@ -223,6 +225,8 @@ let idbChannel: BroadcastChannel | null = null;
 /** In-memory recovery ops used when the durable journal cannot be written. */
 const memoryRecoveryOps: GuestRecoveryOp[] = [];
 
+let lastJournaledOp: GuestRecoveryOp | null = null;
+
 const GUEST_CHANNEL = "dsa-studio-guest-progress";
 
 function legacyRaw(): string | null {
@@ -258,10 +262,7 @@ function recoveredSnapshot(base: ProgressMap): ProgressMap {
   return ops.length === 0 ? base : applyGuestRecoveryOps(base, ops);
 }
 
-function rememberRecoveryOp(op: GuestRecoveryOp): void {
-  if (!appendGuestRecoveryOp(op) && !memoryRecoveryOps.some((existing) => existing.id === op.id)) {
-    memoryRecoveryOps.push(op);
-  }
+function syncRecoverySignals(): void {
   syncGuestStaleFlag();
   if (memoryRecoveryOps.length > 0) {
     try {
@@ -272,20 +273,87 @@ function rememberRecoveryOp(op: GuestRecoveryOp): void {
   }
 }
 
-function forgetRecoveryOp(id: string): void {
+function rememberRecoveryOp(op: GuestRecoveryOp): void {
+  if (!appendGuestRecoveryOp(op) && !memoryRecoveryOps.some((existing) => existing.id === op.id)) {
+    memoryRecoveryOps.push(op);
+  }
+  syncRecoverySignals();
+}
+
+function forgetRecoveryOp(id: string, committed?: GuestRecoveryOp): void {
   clearGuestRecoveryOp(id);
   const index = memoryRecoveryOps.findIndex((op) => op.id === id);
   if (index >= 0) memoryRecoveryOps.splice(index, 1);
-  syncGuestStaleFlag();
+  if (committed) {
+    retireSupersededRecoveryOps(committed);
+    for (let i = memoryRecoveryOps.length - 1; i >= 0; i--) {
+      const op = memoryRecoveryOps[i];
+      if (op.id === committed.id) continue;
+      if (committed.replace) {
+        memoryRecoveryOps.splice(i, 1);
+        continue;
+      }
+      const owned = new Set([
+        ...Object.keys(committed.upserts),
+        ...Object.keys(committed.patches),
+        ...committed.deletes,
+      ]);
+      for (const recordId of owned) {
+        delete op.upserts[recordId];
+        delete op.patches[recordId];
+      }
+      op.deletes = op.deletes.filter((recordId) => !owned.has(recordId));
+      if (
+        Object.keys(op.upserts).length === 0 &&
+        Object.keys(op.patches).length === 0 &&
+        op.deletes.length === 0
+      ) {
+        memoryRecoveryOps.splice(i, 1);
+      }
+    }
+  }
+  syncRecoverySignals();
 }
 
 function forgetRecoveryOps(ids: Iterable<string>): void {
   const remove = new Set(ids);
+  const committed = recoveryOps().filter((op) => remove.has(op.id));
   clearGuestRecoveryOps(remove);
   for (let i = memoryRecoveryOps.length - 1; i >= 0; i--) {
     if (remove.has(memoryRecoveryOps[i].id)) memoryRecoveryOps.splice(i, 1);
   }
-  syncGuestStaleFlag();
+  for (const op of committed) retireSupersededRecoveryOps(op);
+  syncRecoverySignals();
+}
+
+function enqueueGuestWrite(task: () => Promise<void>): Promise<void> {
+  const run = idbWriteChain.catch(() => {}).then(task);
+  idbWriteChain = run.then(
+    () => {},
+    () => {},
+  );
+  return run;
+}
+
+function mergeLiveSnapshot(
+  recovered: ProgressMap,
+  before: ProgressMap,
+  live: ProgressMap | null,
+): ProgressMap {
+  if (!live) return recovered;
+
+  const merged: ProgressMap = { ...recovered };
+  for (const id of new Set([
+    ...Object.keys(before),
+    ...Object.keys(live),
+    ...Object.keys(recovered),
+  ])) {
+    if (!guestEntriesEqual(before[id], live[id])) {
+      if (live[id]) merged[id] = live[id];
+      else delete merged[id];
+    }
+  }
+  return merged;
 }
 
 function announceGuestChange(): void {
@@ -330,9 +398,11 @@ async function persistRecoveredProgress(
   next: ProgressMap,
   replace: boolean,
   opIds: string[],
-): Promise<void> {
-  await writeGuestIndexedDb(db, { next, base, replace });
-  forgetRecoveryOps(opIds);
+  onlyIfUnmarked = false,
+): Promise<boolean> {
+  const wrote = await writeGuestIndexedDb(db, { next, base, replace, onlyIfUnmarked });
+  if (wrote) forgetRecoveryOps(opIds);
+  return wrote;
 }
 
 /**
@@ -367,13 +437,21 @@ export function initializeGuestProgress(): Promise<void> {
         const legacyBase = legacy.valid ? legacy.progress : {};
         let next = applyGuestRecoveryOps(legacyBase, ops);
         if (hasPending()) next = applyPending(next);
-        await writeGuestIndexedDb(db, {
+        const wrote = await persistRecoveredProgress(
+          db,
+          stored.progress,
           next,
-          base: stored.progress,
-          replace: true,
-        });
-        idbSnapshot = next;
-        forgetRecoveryOps(ops.map((op) => op.id));
+          true,
+          ops.map((op) => op.id),
+          true,
+        );
+        if (wrote) {
+          idbSnapshot = next;
+        } else {
+          // Another tab migrated first. Keep that authoritative snapshot.
+          const latest = await readGuestIndexedDb(db);
+          idbSnapshot = applyGuestRecoveryOps(latest.progress, recoveryOps());
+        }
       } else if (ops.length > 0 || hasPending() || pendingReset) {
         // Replay only the records owned by outstanding recovery operations.
         // Never replace IndexedDB with the full legacy snapshot.
@@ -403,20 +481,23 @@ export function initializeGuestProgress(): Promise<void> {
       // that just became authoritative.
       const lateOps = recoveryOps();
       if (lateOps.length > 0 && idbSnapshot !== null) {
-        const before = idbSnapshot;
-        const next = applyGuestRecoveryOps(before, lateOps);
-        try {
-          await persistRecoveredProgress(
-            db,
-            before,
-            next,
-            lateOps.some((op) => op.replace),
-            lateOps.map((op) => op.id),
-          );
-        } catch {
-          // Leave the late ops journaled for the next load.
-        }
-        idbSnapshot = next;
+        await enqueueGuestWrite(async () => {
+          const before = idbSnapshot;
+          if (before === null) return;
+          const next = applyGuestRecoveryOps(before, lateOps);
+          try {
+            await persistRecoveredProgress(
+              db,
+              before,
+              next,
+              lateOps.some((op) => op.replace),
+              lateOps.map((op) => op.id),
+            );
+          } catch {
+            // Leave the late ops journaled for the next load.
+          }
+          idbSnapshot = recoveredSnapshot(mergeLiveSnapshot(next, before, idbSnapshot));
+        });
       }
 
       cache = null;
@@ -470,17 +551,18 @@ function persistGuestToIndexedDb(base: ProgressMap, next: ProgressMap, replace: 
   const factory = getGuestIndexedDb();
   const shouldJournal = Boolean(factory) || idbSnapshot !== null || recoveryPending();
 
-  let op: GuestRecoveryOp | null = null;
-  if (shouldJournal) {
-    op = makeGuestRecoveryOp(base, next, replace);
-    rememberRecoveryOp(op);
+  if (shouldJournal && !lastJournaledOp) {
+    lastJournaledOp = makeGuestRecoveryOp(base, next, replace);
+    rememberRecoveryOp(lastJournaledOp);
   }
+
+  const committed = lastJournaledOp;
 
   if (idbSnapshot !== null) {
     idbSnapshot = next;
   }
 
-  if (!factory || idbSnapshot === null || !op) {
+  if (!factory || idbSnapshot === null || !committed) {
     if (shouldJournal) {
       cache = null;
       notify();
@@ -489,25 +571,21 @@ function persistGuestToIndexedDb(base: ProgressMap, next: ProgressMap, replace: 
     return;
   }
 
-  const opId = op.id;
-
-  idbWriteChain = idbWriteChain
-    .catch(() => {})
-    .then(async () => {
-      try {
-        const db = await openGuestProgressDb(factory);
-        await writeGuestIndexedDb(db, { next, base, replace });
-        forgetRecoveryOp(opId);
-        announceGuestChange();
-      } catch {
-        // Leave this operation in the journal so the next load can replay
-        // only the records it owns.
-        syncGuestStaleFlag();
-        cache = null;
-        notify();
-        announceGuestChange();
-      }
-    });
+  void enqueueGuestWrite(async () => {
+    try {
+      const db = await openGuestProgressDb(factory);
+      await writeGuestIndexedDb(db, { next, base, replace });
+      forgetRecoveryOp(committed.id, committed);
+      announceGuestChange();
+    } catch {
+      // Leave this operation in the journal so the next load can replay
+      // only the records it owns.
+      syncRecoverySignals();
+      cache = null;
+      notify();
+      announceGuestChange();
+    }
+  });
 }
 
 function read(): ProgressMap {
@@ -639,6 +717,17 @@ function commit(whiteboardChange?: { id: string; whiteboard: string }): boolean 
     : updated;
 
   const replace = pendingReset;
+  const factory = getGuestIndexedDb();
+  const shouldJournal = Boolean(factory) || idbSnapshot !== null || recoveryPending();
+
+  // Persist recovery intent before the legacy mirror so a later quota failure
+  // cannot leave a successful localStorage save without a durable patch.
+  if (shouldJournal) {
+    lastJournaledOp = makeGuestRecoveryOp(base, next, replace);
+    rememberRecoveryOp(lastJournaledOp);
+  } else {
+    lastJournaledOp = null;
+  }
 
   let legacySaved = true;
   try {
@@ -668,8 +757,27 @@ function commit(whiteboardChange?: { id: string; whiteboard: string }): boolean 
   return true;
 }
 
+async function guestWhiteboardPersisted(id: string, whiteboard: string): Promise<boolean> {
+  await idbWriteChain.catch(() => {});
+  const factory = getGuestIndexedDb();
+  if (!factory) return false;
+
+  try {
+    const stored = await readGuestIndexedDb(await openGuestProgressDb(factory));
+    return stored.progress[id]?.whiteboard === whiteboard;
+  } catch {
+    return false;
+  }
+}
+
 async function saveGuestWhiteboard(id: string, whiteboard: string): Promise<boolean> {
-  const write = () => commit({ id, whiteboard });
+  const write = async () => {
+    const saved = commit({ id, whiteboard });
+    if (saved) return true;
+    // Legacy mirror was full. Report success only when IndexedDB actually
+    // holds the drawing, so a rejected save cannot appear later unannounced.
+    return guestWhiteboardPersisted(id, whiteboard);
+  };
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   return locks ? locks.request(STORAGE_KEY, write).catch(() => false) : write();
 }
@@ -876,7 +984,7 @@ function onStorage(event: StorageEvent): void {
     event.key !== null &&
     event.key !== STORAGE_KEY &&
     event.key !== GUEST_IDB_STALE_KEY &&
-    event.key !== GUEST_IDB_RECOVERY_KEY
+    !isGuestRecoveryStorageKey(event.key)
   ) {
     return;
   }
