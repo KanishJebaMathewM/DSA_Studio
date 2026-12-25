@@ -207,20 +207,6 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
       }
       if (migratedUsersRef.current.has(uid) || migratedIds.includes(uid)) return;
 
-      // Persist the migration decision before importing guest progress so a
-      // storage failure cannot cause repeated re-imports across mounts or resets.
-      try {
-        localStorage.setItem(GUEST_MIGRATED_KEY, JSON.stringify([...migratedIds, uid]));
-      } catch {
-        // Storage may be full or restricted; skip automatic import when the
-        // migration decision cannot be persisted.
-        return;
-      }
-
-      // Mark migrated in memory to prevent double-run if the effect fires again
-      // before the state reflects the enqueued patches.
-      migratedUsersRef.current.add(uid);
-
       let guestMap: ProgressMap;
       try {
         // Guest progress lives in IndexedDB after the #38 migration. The legacy
@@ -238,6 +224,23 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
           return;
         }
       }
+
+      if (cancelled) return;
+
+      // Persist the migration decision only after the guest snapshot is in
+      // hand, so an interrupted read cannot consume the one-time import.
+      // A storage failure still skips automatic import to avoid re-imports.
+      try {
+        localStorage.setItem(GUEST_MIGRATED_KEY, JSON.stringify([...migratedIds, uid]));
+      } catch {
+        // Storage may be full or restricted; skip automatic import when the
+        // migration decision cannot be persisted.
+        return;
+      }
+
+      // Mark migrated in memory to prevent double-run if the effect fires again
+      // before the state reflects the enqueued patches.
+      migratedUsersRef.current.add(uid);
 
       if (!guestMap || Object.keys(guestMap).length === 0) return;
 
@@ -257,6 +260,9 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
         if (e.notes !== undefined) patch.notes = e.notes;
         if (hasDrawing) patch.whiteboard = e.whiteboard;
         if (e.completedAt !== undefined) patch.completedAt = e.completedAt;
+        if (e.nextReviewAt !== undefined) patch.nextReviewAt = e.nextReviewAt;
+        if (e.interval !== undefined) patch.interval = e.interval;
+        if (e.easeFactor !== undefined) patch.easeFactor = e.easeFactor;
         if (e.lastRevisedAt !== undefined) patch.lastRevisedAt = e.lastRevisedAt;
         repo.patch(problemId, patch);
       }
