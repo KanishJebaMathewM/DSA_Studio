@@ -406,7 +406,7 @@ export async function writeGuestIndexedDb(
       fenced = true;
     }
 
-    if (!skipped && plan.replace && plan.recoveryOps && plan.recoveryOps.length > 0) {
+    if (!skipped && marker && plan.replace && plan.recoveryOps && plan.recoveryOps.length > 0) {
       const records = await requestToPromise(progressStore.getAll() as IDBRequest<unknown[]>);
       const durable: ProgressMap = {};
       const byId = new Map<string, unknown>();
@@ -897,9 +897,9 @@ export function makeGuestRecoveryOp(
   recoverySeq += 1;
   const id = `guest-op-${recoveryTabId}-${Date.now()}-${recoverySeq}`;
   const createdAt = Date.now();
-  // Order is allocated later under the journal lock so unlocked tabs cannot
-  // collide on the same counter value.
-  const order = 0;
+  // Assign a stable causal order before the operation becomes replayable.
+  const order = readStoredRecoveryOrder() + 1;
+  writeStoredRecoveryOrder(order);
 
   if (replace) {
     const upserts: ProgressMap = {};

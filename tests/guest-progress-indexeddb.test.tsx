@@ -1025,6 +1025,149 @@ describe("recovery journal integrity", () => {
     const second = await allocateGuestRecoveryOrder();
     expect(second).toBe(first + 1);
   });
+
+  it("assigns a stable causal order before an operation is replayable", () => {
+    const older = makeGuestRecoveryOp(
+      { x: entry({ notes: "base" }) },
+      { x: entry({ notes: "older" }) },
+      false,
+    );
+    const newer = makeGuestRecoveryOp(
+      { x: entry({ notes: "older" }) },
+      { x: entry({ notes: "newer" }) },
+      false,
+    );
+    expect(older.order).toBeGreaterThan(0);
+    expect(newer.order).toBeGreaterThan(older.order);
+    appendGuestRecoveryOp(older);
+    appendGuestRecoveryOp(newer);
+    const replayed = applyGuestRecoveryOps({ x: entry({ notes: "base" }) }, readGuestRecoveryOps());
+    expect(replayed.x.notes).toBe("newer");
+  });
+
+  it("preserves the legacy snapshot on first migration even when recovery ops exist", async () => {
+    const db = await openGuestProgressDb(fake.factory as unknown as IDBFactory);
+    await writeGuestIndexedDb(db, {
+      base: {},
+      next: {
+        x: entry({ completed: true }),
+        y: entry({ notes: "early y" }),
+      },
+      replace: true,
+      onlyIfUnmarked: true,
+      recoveryOps: [
+        {
+          id: "early-y",
+          replace: false,
+          upserts: {},
+          patches: { y: { notes: "early y" } },
+          deletes: [],
+          createdAt: 1,
+          seq: 1,
+          order: 1,
+          epoch: 0,
+        },
+      ],
+    });
+
+    const stored = await readGuestIndexedDb(db);
+    expect(stored.progress.x.completed).toBe(true);
+    expect(stored.progress.y.notes).toBe("early y");
+  });
+
+  it("keeps an edit made after reset is queued but before the reset settles", async () => {
+    fake.seed({ x: entry({ notes: "before reset" }) });
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { notes: "before reset" } }));
+    const store = await openTab();
+    await settle(store);
+
+    fake.control.holdWrites = true;
+    store.progressRepo.resetAll();
+    await new Promise((r) => setTimeout(r, 80));
+    store.progressRepo.setNotes("y", "after queued reset");
+    await new Promise((r) => setTimeout(r, 80));
+    fake.control.releaseWrites();
+    await settle(store);
+
+    expect(store.getAllProgress().x).toBeUndefined();
+    expect(store.getEntry("y").notes).toBe("after queued reset");
+    expect(fake.dump().progress.y.notes).toBe("after queued reset");
+  });
+
+  it("refreshes the guest epoch from the same marker before notifying consumers", async () => {
+    fake.seed({ x: entry({ notes: "epoch-one" }) });
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { notes: "epoch-one" } }));
+    const store = await openTab();
+    await settle(store);
+
+    const db = await openGuestProgressDb(fake.factory as unknown as IDBFactory);
+    await writeGuestIndexedDb(db, {
+      base: { x: entry({ notes: "epoch-one" }) },
+      next: {},
+      replace: true,
+    });
+
+    if (typeof BroadcastChannel !== "undefined") {
+      const channel = new BroadcastChannel("dsa-studio-guest-progress");
+      channel.postMessage("changed");
+      channel.close();
+    }
+    await settle(store);
+
+    store.progressRepo.setNotes("y", "after remote reset");
+    await settle(store);
+    expect(fake.dump().progress.y.notes).toBe("after remote reset");
+    expect(fake.dump().progress.x).toBeUndefined();
+  });
+
+  it("handles a rejected retirement cleanup without dropping outstanding recovery", async () => {
+    const store = await openTab();
+    await settle(store);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      fake.control.failWrites = true;
+      store.progressRepo.setNotes("x", "still recoverable");
+      await settle(store);
+      fake.control.failWrites = false;
+      store.progressRepo.setNotes("x", "committed later");
+      await settle(store);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).toEqual([]);
+      expect(store.getEntry("x").notes).toBe("committed later");
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("cancels the whiteboard recovery op captured before the persistence await", async () => {
+    const store = await openTab();
+    await settle(store);
+    const original = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key === LEGACY_KEY) throw new Error("QuotaExceededError");
+      return original.call(this, key, value);
+    });
+    fake.control.failWrites = true;
+
+    const whiteboardSave = store.progressRepo.setWhiteboard("board", "discard-me");
+    store.progressRepo.setNotes("note", "keep this note");
+    expect(await whiteboardSave).toBe(false);
+
+    const remaining = readGuestRecoveryOps();
+    expect(remaining.some((op) => op.patches.board?.whiteboard === "discard-me")).toBe(false);
+    expect(
+      remaining.some((op) => op.patches.note?.notes === "keep this note") ||
+        store.getEntry("note").notes === "keep this note",
+    ).toBe(true);
+  });
 });
 
 describe("database name", () => {

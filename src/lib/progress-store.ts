@@ -250,6 +250,13 @@ function staleFlagSet(): boolean {
 }
 
 let guestEpoch = 0;
+/** Logical generation for newly queued ops. Advances as soon as a reset is queued. */
+let logicalEpoch = 0;
+
+function syncLogicalEpoch(epoch: number): void {
+  guestEpoch = epoch;
+  if (epoch > logicalEpoch) logicalEpoch = epoch;
+}
 
 function recoveryOps(): GuestRecoveryOp[] {
   const journal = readGuestRecoveryOps();
@@ -293,7 +300,10 @@ function forgetRecoveryOp(id: string, committed?: GuestRecoveryOp): void {
   const index = memoryRecoveryOps.findIndex((op) => op.id === id);
   if (index >= 0) memoryRecoveryOps.splice(index, 1);
   if (committed) {
-    void retireSupersededRecoveryOpsLocked(committed);
+    void retireSupersededRecoveryOpsLocked(committed).catch(() => {
+      // Keep outstanding recovery entries if retirement cleanup fails.
+      syncRecoverySignals();
+    });
     for (let i = memoryRecoveryOps.length - 1; i >= 0; i--) {
       const op = memoryRecoveryOps[i];
       if (op.id === committed.id) continue;
@@ -335,7 +345,11 @@ function forgetRecoveryOps(ids: Iterable<string>): void {
   for (let i = memoryRecoveryOps.length - 1; i >= 0; i--) {
     if (remove.has(memoryRecoveryOps[i].id)) memoryRecoveryOps.splice(i, 1);
   }
-  for (const op of committed) void retireSupersededRecoveryOpsLocked(op);
+  for (const op of committed) {
+    void retireSupersededRecoveryOpsLocked(op).catch(() => {
+      syncRecoverySignals();
+    });
+  }
   syncRecoverySignals();
 }
 
@@ -396,6 +410,7 @@ async function refreshGuestFromIndexedDb(): Promise<void> {
     const db = await openGuestProgressDb(factory);
     const stored = await readGuestIndexedDb(db);
     if (stored.marker && idbSnapshot !== null) {
+      syncLogicalEpoch(stored.marker.epoch);
       idbSnapshot = recoveredSnapshot(stored.progress);
       cache = null;
       notify();
@@ -423,7 +438,7 @@ async function persistRecoveredProgress(
   });
   if (wrote) {
     const latest = await readGuestIndexedDb(db);
-    if (latest.marker) guestEpoch = latest.marker.epoch;
+    if (latest.marker) syncLogicalEpoch(latest.marker.epoch);
     forgetRecoveryOps(opIds);
   }
   return wrote;
@@ -444,7 +459,7 @@ export function initializeGuestProgress(): Promise<void> {
     try {
       const db = await openGuestProgressDb(factory);
       const stored = await readGuestIndexedDb(db);
-      if (stored.marker) guestEpoch = stored.marker.epoch;
+      if (stored.marker) syncLogicalEpoch(stored.marker.epoch);
       const legacy = parseLegacyGuestProgress(legacyRaw());
       const ops = recoveryOps();
 
@@ -586,8 +601,9 @@ function persistGuestToIndexedDb(base: ProgressMap, next: ProgressMap, replace: 
   const shouldJournal = Boolean(factory) || idbSnapshot !== null || recoveryPending();
 
   if (shouldJournal && !lastJournaledOp) {
-    lastJournaledOp = makeGuestRecoveryOp(base, next, replace, guestEpoch);
+    lastJournaledOp = makeGuestRecoveryOp(base, next, replace, logicalEpoch);
     rememberRecoveryOp(lastJournaledOp);
+    if (replace) logicalEpoch += 1;
   }
 
   const committed = lastJournaledOp;
@@ -629,7 +645,7 @@ function persistGuestToIndexedDb(base: ProgressMap, next: ProgressMap, replace: 
         return;
       }
       const latest = await readGuestIndexedDb(db);
-      if (latest.marker) guestEpoch = latest.marker.epoch;
+      if (latest.marker) syncLogicalEpoch(latest.marker.epoch);
       forgetRecoveryOp(stamped.id, stamped);
       if (writeReplace) {
         for (const op of recoveryOps()) {
@@ -807,8 +823,9 @@ function commit(whiteboardChange?: { id: string; whiteboard: string }): boolean 
   // Persist recovery intent before the legacy mirror so a later quota failure
   // cannot leave a successful localStorage save without a durable patch.
   if (shouldJournal) {
-    lastJournaledOp = makeGuestRecoveryOp(base, next, replace, guestEpoch);
+    lastJournaledOp = makeGuestRecoveryOp(base, next, replace, logicalEpoch);
     rememberRecoveryOp(lastJournaledOp);
+    if (replace) logicalEpoch += 1;
   } else {
     lastJournaledOp = null;
   }
@@ -866,12 +883,15 @@ async function saveGuestWhiteboard(id: string, whiteboard: string): Promise<bool
   const write = async () => {
     const saved = commit({ id, whiteboard });
     if (saved) return true;
+    // Capture this drawing's recovery op before any await so a later commit
+    // cannot replace the module-level journal pointer.
+    const failedOp = lastJournaledOp;
     // Legacy mirror was full. Report success only when IndexedDB actually
     // holds the drawing, so a rejected save cannot appear later unannounced.
     const persisted = await guestWhiteboardPersisted(id, whiteboard);
     if (!persisted) {
       // Discard must be able to drop a drawing the editor was told failed.
-      cancelUnpersistedRecoveryOp(lastJournaledOp);
+      cancelUnpersistedRecoveryOp(failedOp);
     }
     return persisted;
   };
