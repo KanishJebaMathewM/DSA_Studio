@@ -1026,6 +1026,35 @@ describe("recovery journal integrity", () => {
     expect(second).toBe(first + 1);
   });
 
+  it("allocates unique causal orders for concurrent two-tab ops in the same millisecond", async () => {
+    const tabA = await import("../src/lib/progress/guest-progress-indexeddb.ts?order-tab=a");
+    const tabB = await import("../src/lib/progress/guest-progress-indexeddb.ts?order-tab=b");
+    const now = 1_767_000_000_000;
+    vi.spyOn(Date, "now").mockReturnValue(now);
+
+    const [opA, opB] = await Promise.all([
+      tabA.makeGuestRecoveryOpLocked({}, { x: entry({ notes: "tab-a" }) }, false),
+      tabB.makeGuestRecoveryOpLocked({}, { x: entry({ notes: "tab-b" }) }, false),
+    ]);
+
+    expect(opA.createdAt).toBe(now);
+    expect(opB.createdAt).toBe(now);
+    expect(opA.order).toBeGreaterThan(0);
+    expect(opB.order).toBeGreaterThan(0);
+    expect(opA.order).not.toBe(opB.order);
+
+    tabA.appendGuestRecoveryOp(opA);
+    tabB.appendGuestRecoveryOp(opB);
+    const ordered = tabA.readGuestRecoveryOps();
+    expect(ordered.map((op) => op.order)).toEqual(
+      [...ordered.map((op) => op.order)].sort((a, b) => a - b),
+    );
+
+    const replayed = tabA.applyGuestRecoveryOps({ x: entry({ notes: "base" }) }, ordered);
+    const later = opA.order > opB.order ? opA : opB;
+    expect(replayed.x.notes).toBe(later.patches.x?.notes);
+  });
+
   it("assigns a stable causal order before an operation is replayable", () => {
     const older = makeGuestRecoveryOp(
       { x: entry({ notes: "base" }) },

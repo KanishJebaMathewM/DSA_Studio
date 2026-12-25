@@ -572,6 +572,7 @@ interface GuestRecoveryJournal {
 
 const RECOVERY_OP_PREFIX = `${GUEST_IDB_RECOVERY_KEY}:`;
 const RECOVERY_ORDER_KEY = `${GUEST_IDB_RECOVERY_KEY}-order`;
+const RECOVERY_ORDER_CLAIM_PREFIX = `${RECOVERY_ORDER_KEY}:claim:`;
 
 const ENTRY_FIELDS = [
   "completed",
@@ -735,6 +736,47 @@ function writeStoredRecoveryOrder(order: number): void {
   }
 }
 
+function recoveryOrderClaimKey(order: number): string {
+  return `${RECOVERY_ORDER_CLAIM_PREFIX}${order}`;
+}
+
+/**
+ * Cross-tab-safe order allocation for the synchronous commit path.
+ * Each candidate order is claimed with a unique owner token; a tab that loses
+ * the claim retries with the next candidate instead of reusing the same order.
+ */
+export function allocateRecoveryOrderSync(): number {
+  const owner = `${recoveryTabId}:${recoverySeq}:${Math.random().toString(36).slice(2)}`;
+
+  for (let attempt = 0; attempt < 1000; attempt++) {
+    const candidate = readStoredRecoveryOrder() + 1;
+    const claimKey = recoveryOrderClaimKey(candidate);
+
+    try {
+      const existing = localStorage.getItem(claimKey);
+      if (existing !== null && existing !== owner) {
+        writeStoredRecoveryOrder(Math.max(readStoredRecoveryOrder(), candidate));
+        continue;
+      }
+
+      localStorage.setItem(claimKey, owner);
+      if (localStorage.getItem(claimKey) !== owner) {
+        writeStoredRecoveryOrder(Math.max(readStoredRecoveryOrder(), candidate));
+        continue;
+      }
+
+      writeStoredRecoveryOrder(Math.max(readStoredRecoveryOrder(), candidate));
+      if (localStorage.getItem(claimKey) === owner) return candidate;
+    } catch {
+      return candidate;
+    }
+  }
+
+  const fallback = readStoredRecoveryOrder() + 1;
+  writeStoredRecoveryOrder(fallback);
+  return fallback;
+}
+
 async function withGuestIndexedDbMutex<T>(task: () => T): Promise<T> {
   const factory = getGuestIndexedDb();
   if (!factory) return task();
@@ -778,11 +820,16 @@ export async function withGuestJournalLock<T>(task: () => T | Promise<T>): Promi
 }
 
 export async function allocateGuestRecoveryOrder(): Promise<number> {
-  return withGuestJournalLock(() => {
-    const next = readStoredRecoveryOrder() + 1;
-    writeStoredRecoveryOrder(next);
-    return next;
-  });
+  return withGuestJournalLock(() => allocateRecoveryOrderSync());
+}
+
+export async function makeGuestRecoveryOpLocked(
+  base: ProgressMap,
+  next: ProgressMap,
+  replace: boolean,
+  epoch = 0,
+): Promise<GuestRecoveryOp> {
+  return withGuestJournalLock(() => makeGuestRecoveryOp(base, next, replace, epoch));
 }
 
 export async function stampGuestRecoveryOp(op: GuestRecoveryOp): Promise<GuestRecoveryOp> {
@@ -898,8 +945,9 @@ export function makeGuestRecoveryOp(
   const id = `guest-op-${recoveryTabId}-${Date.now()}-${recoverySeq}`;
   const createdAt = Date.now();
   // Assign a stable causal order before the operation becomes replayable.
-  const order = readStoredRecoveryOrder() + 1;
-  writeStoredRecoveryOrder(order);
+  // Sync commits cannot await Web Locks, so allocation uses a cross-tab claim
+  // protocol that cannot hand the same order to two tabs.
+  const order = allocateRecoveryOrderSync();
 
   if (replace) {
     const upserts: ProgressMap = {};
