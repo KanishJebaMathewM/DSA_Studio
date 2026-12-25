@@ -1,4 +1,10 @@
-import { rateRevision, ratings, type Rating, type ReviewSchedule } from "@/lib/revision-schedule";
+import {
+  formatReviewDay,
+  rateRevision,
+  ratings,
+  type Rating,
+  type ReviewSchedule,
+} from "@/lib/revision-schedule";
 
 export function ReviewRatings({
   title,
@@ -9,8 +15,9 @@ export function ReviewRatings({
   title: string;
   entry?: ReviewSchedule;
   disabled: boolean;
-  onRate: (rating: Rating) => void;
+  onRate: (rating: Rating, reviewedAt: Date) => void;
 }) {
+  const reviewedAt = new Date();
   return (
     <div
       role="group"
@@ -18,18 +25,19 @@ export function ReviewRatings({
       className="mt-2 flex flex-wrap gap-2"
     >
       {ratings.map((rating) => {
-        const { interval } = rateRevision(entry ?? {}, rating);
+        const { interval, nextReviewAt } = rateRevision(entry ?? {}, rating, reviewedAt);
+        const intervalLabel = interval === 1 ? "Tomorrow" : "In " + interval + " days";
         return (
           <button
             key={rating}
             type="button"
             disabled={disabled}
-            onClick={() => onRate(rating)}
+            onClick={() => onRate(rating, reviewedAt)}
             className="rounded-lg border border-border bg-card px-3 py-2 text-left text-sm font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
           >
             {rating}
             <span className="block text-xs font-normal text-muted-foreground">
-              {interval === 1 ? "Tomorrow" : "In " + interval + " days"}
+              {intervalLabel} · {formatReviewDay(nextReviewAt)}
             </span>
           </button>
         );

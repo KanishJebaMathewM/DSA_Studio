@@ -595,8 +595,8 @@ export function useProgressActions() {
       flagForRevision(id: string): boolean {
         return apply(id, setRevision(true));
       },
-      markReviewed(id: string, rating: Rating): boolean {
-        return apply(id, (entry) => rateRevision(entry, rating));
+      markReviewed(id: string, rating: Rating, now = new Date()): boolean {
+        return apply(id, (entry) => rateRevision(entry, rating, now));
       },
       setNotes(id: string, notes: string): void {
         if (!ready) return;
