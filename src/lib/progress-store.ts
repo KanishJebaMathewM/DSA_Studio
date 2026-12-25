@@ -10,12 +10,22 @@ import { createContext, useContext, useMemo, useSyncExternalStore } from "react"
 
 import type { BrowserProgressRepository } from "./progress/browser-repository";
 import {
+  GUEST_IDB_RECOVERY_KEY,
   GUEST_IDB_STALE_KEY,
+  appendGuestRecoveryOp,
+  applyGuestRecoveryOps,
+  clearGuestRecoveryOp,
+  clearGuestRecoveryOps,
   getGuestIndexedDb,
+  guestRecoveryPending,
+  makeGuestRecoveryOp,
   openGuestProgressDb,
   parseLegacyGuestProgress,
   readGuestIndexedDb,
+  readGuestRecoveryOps,
+  syncGuestStaleFlag,
   writeGuestIndexedDb,
+  type GuestRecoveryOp,
 } from "./progress/guest-progress-indexeddb.ts";
 
 export interface ProgressEntry extends ReviewSchedule {
@@ -210,6 +220,9 @@ let idbWriteChain: Promise<void> = Promise.resolve();
 
 let idbChannel: BroadcastChannel | null = null;
 
+/** In-memory recovery ops used when the durable journal cannot be written. */
+const memoryRecoveryOps: GuestRecoveryOp[] = [];
+
 const GUEST_CHANNEL = "dsa-studio-guest-progress";
 
 function legacyRaw(): string | null {
@@ -228,14 +241,51 @@ function staleFlagSet(): boolean {
   }
 }
 
-function setStaleFlag(stale: boolean): void {
-  try {
-    if (!isBrowser()) return;
-    if (stale) localStorage.setItem(GUEST_IDB_STALE_KEY, "1");
-    else localStorage.removeItem(GUEST_IDB_STALE_KEY);
-  } catch {
-    // The flag is only an optimisation hint; ignore storage failures.
+function recoveryOps(): GuestRecoveryOp[] {
+  const journal = readGuestRecoveryOps();
+  if (memoryRecoveryOps.length === 0) return journal;
+
+  const seen = new Set(journal.map((op) => op.id));
+  return [...journal, ...memoryRecoveryOps.filter((op) => !seen.has(op.id))];
+}
+
+function recoveryPending(): boolean {
+  return guestRecoveryPending() || memoryRecoveryOps.length > 0 || staleFlagSet();
+}
+
+function recoveredSnapshot(base: ProgressMap): ProgressMap {
+  const ops = recoveryOps();
+  return ops.length === 0 ? base : applyGuestRecoveryOps(base, ops);
+}
+
+function rememberRecoveryOp(op: GuestRecoveryOp): void {
+  if (!appendGuestRecoveryOp(op) && !memoryRecoveryOps.some((existing) => existing.id === op.id)) {
+    memoryRecoveryOps.push(op);
   }
+  syncGuestStaleFlag();
+  if (memoryRecoveryOps.length > 0) {
+    try {
+      localStorage.setItem(GUEST_IDB_STALE_KEY, "1");
+    } catch {
+      // The in-memory op still covers this page lifetime.
+    }
+  }
+}
+
+function forgetRecoveryOp(id: string): void {
+  clearGuestRecoveryOp(id);
+  const index = memoryRecoveryOps.findIndex((op) => op.id === id);
+  if (index >= 0) memoryRecoveryOps.splice(index, 1);
+  syncGuestStaleFlag();
+}
+
+function forgetRecoveryOps(ids: Iterable<string>): void {
+  const remove = new Set(ids);
+  clearGuestRecoveryOps(remove);
+  for (let i = memoryRecoveryOps.length - 1; i >= 0; i--) {
+    if (remove.has(memoryRecoveryOps[i].id)) memoryRecoveryOps.splice(i, 1);
+  }
+  syncGuestStaleFlag();
 }
 
 function announceGuestChange(): void {
@@ -260,18 +310,29 @@ function listenForGuestChanges(): void {
 
 async function refreshGuestFromIndexedDb(): Promise<void> {
   const factory = getGuestIndexedDb();
-  if (!factory || idbSnapshot === null || staleFlagSet()) return;
+  if (!factory || idbSnapshot === null) return;
   try {
     const db = await openGuestProgressDb(factory);
     const stored = await readGuestIndexedDb(db);
     if (stored.marker && idbSnapshot !== null) {
-      idbSnapshot = stored.progress;
+      idbSnapshot = recoveredSnapshot(stored.progress);
       cache = null;
       notify();
     }
   } catch {
     // Keep the current snapshot if IndexedDB cannot be read.
   }
+}
+
+async function persistRecoveredProgress(
+  db: IDBDatabase,
+  base: ProgressMap,
+  next: ProgressMap,
+  replace: boolean,
+  opIds: string[],
+): Promise<void> {
+  await writeGuestIndexedDb(db, { next, base, replace });
+  forgetRecoveryOps(opIds);
 }
 
 /**
@@ -288,42 +349,74 @@ export function initializeGuestProgress(): Promise<void> {
 
     try {
       const db = await openGuestProgressDb(factory);
-      const rawAtStart = legacyRaw();
       const stored = await readGuestIndexedDb(db);
-      const legacy = parseLegacyGuestProgress(rawAtStart);
+      const legacy = parseLegacyGuestProgress(legacyRaw());
+      const ops = recoveryOps();
 
-      if (stored.marker && !staleFlagSet()) {
-        // Existing IndexedDB data wins over the retained legacy copy.
-        idbSnapshot = stored.progress;
-      } else if (!stored.marker && legacy.present && !legacy.valid) {
+      if (!stored.marker && legacy.present && !legacy.valid) {
         // Corrupted legacy data: keep it untouched for recovery and keep
         // using the legacy path instead of migrating an empty snapshot.
         return;
-      } else {
-        // First migration, or the legacy copy is newer because an earlier
-        // IndexedDB write failed after localStorage succeeded.
-        const legacyBase = legacy.valid ? legacy.progress : {};
-        const next = hasPending() ? applyPending(legacyBase) : legacyBase;
-        await writeGuestIndexedDb(db, {
-          next,
-          base: stored.progress,
-          replace: !stored.marker || pendingReset,
-        });
-        idbSnapshot = next;
-        setStaleFlag(false);
       }
 
       listenForGuestChanges();
 
-      // A guest save may have landed in localStorage while IndexedDB was
-      // loading. Replay it so the migration never hides a newer edit.
-      if (legacyRaw() !== rawAtStart) {
-        const latest = parseLegacyGuestProgress(legacyRaw());
-        if (latest.valid && idbSnapshot !== null) {
-          const before = idbSnapshot;
-          idbSnapshot = latest.progress;
-          persistGuestToIndexedDb(before, latest.progress, true, true);
+      if (!stored.marker) {
+        // First migration: the legacy copy is the only durable source, then
+        // apply any journaled edits that landed while IndexedDB was opening.
+        const legacyBase = legacy.valid ? legacy.progress : {};
+        let next = applyGuestRecoveryOps(legacyBase, ops);
+        if (hasPending()) next = applyPending(next);
+        await writeGuestIndexedDb(db, {
+          next,
+          base: stored.progress,
+          replace: true,
+        });
+        idbSnapshot = next;
+        forgetRecoveryOps(ops.map((op) => op.id));
+      } else if (ops.length > 0 || hasPending() || pendingReset) {
+        // Replay only the records owned by outstanding recovery operations.
+        // Never replace IndexedDB with the full legacy snapshot.
+        let next = applyGuestRecoveryOps(stored.progress, ops);
+        if (hasPending()) next = applyPending(next);
+        const replace = pendingReset || ops.some((op) => op.replace);
+        try {
+          await persistRecoveredProgress(
+            db,
+            stored.progress,
+            next,
+            replace,
+            ops.map((op) => op.id),
+          );
+        } catch {
+          // Keep serving the recovered records and leave the journal in place.
         }
+        idbSnapshot = next;
+      } else {
+        // Existing IndexedDB data wins over the retained legacy copy.
+        idbSnapshot = stored.progress;
+        if (staleFlagSet() && !guestRecoveryPending()) syncGuestStaleFlag();
+      }
+
+      // Edits accepted while this load was in flight are journaled with
+      // idbSnapshot still unset. Replay only those records onto the snapshot
+      // that just became authoritative.
+      const lateOps = recoveryOps();
+      if (lateOps.length > 0 && idbSnapshot !== null) {
+        const before = idbSnapshot;
+        const next = applyGuestRecoveryOps(before, lateOps);
+        try {
+          await persistRecoveredProgress(
+            db,
+            before,
+            next,
+            lateOps.some((op) => op.replace),
+            lateOps.map((op) => op.id),
+          );
+        } catch {
+          // Leave the late ops journaled for the next load.
+        }
+        idbSnapshot = next;
       }
 
       cache = null;
@@ -352,35 +445,51 @@ export async function readGuestProgress(): Promise<ProgressMap> {
   await initializeGuestProgress();
   await idbWriteChain.catch(() => {});
 
-  if (idbSnapshot !== null) {
-    const factory = getGuestIndexedDb();
-    if (factory) {
-      try {
-        const stored = await readGuestIndexedDb(await openGuestProgressDb(factory));
-        if (stored.marker && !staleFlagSet()) {
-          return hasPending() ? applyPending(stored.progress) : stored.progress;
-        }
-      } catch {
-        // Fall through to the in-memory snapshot.
+  const factory = getGuestIndexedDb();
+  if (factory) {
+    try {
+      const stored = await readGuestIndexedDb(await openGuestProgressDb(factory));
+      if (stored.marker) {
+        const recovered = recoveredSnapshot(stored.progress);
+        return hasPending() ? applyPending(recovered) : recovered;
       }
+    } catch {
+      // Fall through to the in-memory or legacy snapshot.
     }
-    return hasPending() ? applyPending(idbSnapshot) : idbSnapshot;
+  }
+
+  if (idbSnapshot !== null) {
+    const recovered = recoveredSnapshot(idbSnapshot);
+    return hasPending() ? applyPending(recovered) : recovered;
   }
 
   return snapshot();
 }
 
-function persistGuestToIndexedDb(
-  base: ProgressMap,
-  next: ProgressMap,
-  replace: boolean,
-  legacySaved: boolean,
-): void {
-  if (idbSnapshot === null) return;
+function persistGuestToIndexedDb(base: ProgressMap, next: ProgressMap, replace: boolean): void {
   const factory = getGuestIndexedDb();
-  if (!factory) return;
+  const shouldJournal = Boolean(factory) || idbSnapshot !== null || recoveryPending();
 
-  idbSnapshot = next;
+  let op: GuestRecoveryOp | null = null;
+  if (shouldJournal) {
+    op = makeGuestRecoveryOp(base, next, replace);
+    rememberRecoveryOp(op);
+  }
+
+  if (idbSnapshot !== null) {
+    idbSnapshot = next;
+  }
+
+  if (!factory || idbSnapshot === null || !op) {
+    if (shouldJournal) {
+      cache = null;
+      notify();
+      announceGuestChange();
+    }
+    return;
+  }
+
+  const opId = op.id;
 
   idbWriteChain = idbWriteChain
     .catch(() => {})
@@ -388,12 +497,15 @@ function persistGuestToIndexedDb(
       try {
         const db = await openGuestProgressDb(factory);
         await writeGuestIndexedDb(db, { next, base, replace });
-        if (legacySaved) setStaleFlag(false);
+        forgetRecoveryOp(opId);
         announceGuestChange();
       } catch {
-        // IndexedDB write failed. If the legacy mirror holds this save, mark
-        // it as newer so the next load restores it into IndexedDB.
-        if (legacySaved) setStaleFlag(true);
+        // Leave this operation in the journal so the next load can replay
+        // only the records it owns.
+        syncGuestStaleFlag();
+        cache = null;
+        notify();
+        announceGuestChange();
       }
     });
 }
@@ -411,8 +523,9 @@ function read(): ProgressMap {
     return EMPTY_MAP;
   }
 
-  if (idbSnapshot !== null && !staleFlagSet()) {
-    return (cache = idbSnapshot);
+  if (idbSnapshot !== null) {
+    const stored = recoveryPending() ? recoveredSnapshot(idbSnapshot) : idbSnapshot;
+    return (cache = stored);
   }
 
   void initializeGuestProgress();
@@ -526,7 +639,6 @@ function commit(whiteboardChange?: { id: string; whiteboard: string }): boolean 
     : updated;
 
   const replace = pendingReset;
-  const usingIndexedDb = idbSnapshot !== null;
 
   let legacySaved = true;
   try {
@@ -537,19 +649,16 @@ function commit(whiteboardChange?: { id: string; whiteboard: string }): boolean 
 
   if (!legacySaved) {
     // Preserve other pending guest edits. The whiteboard editor retains its own unsaved draft.
-    // When IndexedDB is authoritative, still mirror this snapshot there so the
-    // edit is not lost, but keep the edit pending so a later save retries the
-    // legacy recovery copy as well.
-    if (usingIndexedDb) {
-      persistGuestToIndexedDb(base, next, replace, false);
-    }
+    // Journal the patch and mirror it to IndexedDB when possible so a later
+    // load can recover the edit even if the legacy copy could not be written.
+    persistGuestToIndexedDb(base, next, replace);
     notify();
     return false;
   }
 
-  // Mirror into IndexedDB, the guest source of truth after migration. The
-  // legacy localStorage value is kept up to date as a recovery copy.
-  persistGuestToIndexedDb(base, next, replace, legacySaved);
+  // Record recovery intent before queueing the IndexedDB write. The legacy
+  // localStorage value is kept up to date as a recovery copy.
+  persistGuestToIndexedDb(base, next, replace);
 
   cache = next;
   pending.clear();
@@ -763,18 +872,22 @@ export const progressRepo = {
 // ==========================================
 
 function onStorage(event: StorageEvent): void {
-  if (event.key !== null && event.key !== STORAGE_KEY) {
+  if (
+    event.key !== null &&
+    event.key !== STORAGE_KEY &&
+    event.key !== GUEST_IDB_STALE_KEY &&
+    event.key !== GUEST_IDB_RECOVERY_KEY
+  ) {
     return;
   }
 
-  if (idbSnapshot !== null && event.key === STORAGE_KEY) {
-    // Another tab saved guest progress. Prefer IndexedDB, unless that tab
-    // could only save to the legacy localStorage copy.
-    cache = null;
+  cache = null;
+
+  if (idbSnapshot !== null) {
+    // Another tab saved guest progress or switched to journal recovery.
+    // Refresh IndexedDB and overlay only outstanding recovery records.
     void refreshGuestFromIndexedDb();
   }
-
-  cache = null;
 
   notify();
 

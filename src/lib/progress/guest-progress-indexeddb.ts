@@ -27,10 +27,17 @@ const META_STORE = "meta";
 const META_KEY = "guest";
 
 /**
- * Written to localStorage after a guest save reached localStorage but could
- * not be written to IndexedDB, so the next load prefers the newer legacy copy.
+ * Coarse localStorage flag set while any guest IndexedDB recovery operation is
+ * outstanding. Other tabs watch this key so they can switch to recovered state.
  */
 export const GUEST_IDB_STALE_KEY = "dsa-studio:guest-progress-idb-stale";
+
+/**
+ * Durable journal of guest writes that have been accepted locally but whose
+ * IndexedDB transaction has not yet committed. Each operation records only the
+ * records it owns so recovery never replays an unrelated full snapshot.
+ */
+export const GUEST_IDB_RECOVERY_KEY = "dsa-studio:guest-progress-idb-recovery";
 
 export interface GuestProgressMarker {
   version: 1;
@@ -90,7 +97,37 @@ export function normalizeGuestEntry(value: unknown): ProgressEntry | null {
         : base.whiteboard,
     completedAt: "completedAt" in value ? timestamp(value.completedAt) : base.completedAt,
     lastRevisedAt: "lastRevisedAt" in value ? timestamp(value.lastRevisedAt) : base.lastRevisedAt,
+    ...normalizeSchedule(value),
   };
+}
+
+function normalizeSchedule(value: Record<string, unknown>): {
+  nextReviewAt?: string | null;
+  interval?: number;
+  easeFactor?: number;
+} {
+  const schedule: {
+    nextReviewAt?: string | null;
+    interval?: number;
+    easeFactor?: number;
+  } = {};
+
+  if ("nextReviewAt" in value) {
+    schedule.nextReviewAt =
+      typeof value.nextReviewAt === "string" || value.nextReviewAt === null
+        ? value.nextReviewAt
+        : undefined;
+  }
+
+  if (typeof value.interval === "number" && Number.isFinite(value.interval)) {
+    schedule.interval = value.interval;
+  }
+
+  if (typeof value.easeFactor === "number" && Number.isFinite(value.easeFactor)) {
+    schedule.easeFactor = value.easeFactor;
+  }
+
+  return schedule;
 }
 
 export interface LegacyReadResult {
@@ -284,7 +321,10 @@ function sameEntry(a: ProgressEntry | undefined, b: ProgressEntry | undefined): 
     a.notes === b.notes &&
     a.whiteboard === b.whiteboard &&
     a.completedAt === b.completedAt &&
-    a.lastRevisedAt === b.lastRevisedAt
+    a.lastRevisedAt === b.lastRevisedAt &&
+    a.nextReviewAt === b.nextReviewAt &&
+    a.interval === b.interval &&
+    a.easeFactor === b.easeFactor
   );
 }
 
@@ -318,6 +358,10 @@ export async function writeGuestIndexedDb(
   const progressStore = tx.objectStore(PROGRESS_STORE);
   const metaStore = tx.objectStore(META_STORE);
 
+  const ownedWrites = new Set<string>();
+  const ownedDeletes = new Set<string>();
+  let replaceWrite = Boolean(plan.replace);
+
   try {
     const marker = parseMarker(await requestToPromise(metaStore.get(META_KEY)));
 
@@ -326,16 +370,19 @@ export async function writeGuestIndexedDb(
     let ids: string[];
 
     if (plan.replace || !marker) {
+      replaceWrite = true;
       const existing = await requestToPromise(progressStore.getAllKeys());
 
       for (const key of existing) {
         if (typeof key === "string" && !nextIds.includes(key)) {
           progressStore.delete(key);
+          ownedDeletes.add(key);
         }
       }
 
       for (const id of nextIds) {
         progressStore.put({ problemId: id, entry: plan.next[id] } satisfies GuestProgressRecord);
+        ownedWrites.add(id);
       }
 
       ids = nextIds;
@@ -352,10 +399,12 @@ export async function writeGuestIndexedDb(
           if (before !== undefined) {
             progressStore.delete(id);
             idSet.delete(id);
+            ownedDeletes.add(id);
           }
         } else if (!sameEntry(before, after) || !idSet.has(id)) {
           progressStore.put({ problemId: id, entry: after } satisfies GuestProgressRecord);
           idSet.add(id);
+          ownedWrites.add(id);
         }
       }
 
@@ -383,12 +432,32 @@ export async function writeGuestIndexedDb(
 
   await done;
 
-  // Verify the committed data before treating the write as durable.
+  // Verify only the records this transaction owned. Unchanged ids may have
+  // been updated by another tab and must not fail this write.
   const snapshot = await readGuestIndexedDb(db);
 
-  for (const id of Object.keys(plan.next)) {
-    if (!safeId(id)) continue;
+  if (replaceWrite) {
+    for (const id of Object.keys(plan.next)) {
+      if (!safeId(id)) continue;
 
+      if (
+        !snapshot.progress[id] ||
+        !sameEntry(snapshot.progress[id], normalizeGuestEntry(plan.next[id]) ?? undefined)
+      ) {
+        throw new Error("Guest progress IndexedDB verification failed.");
+      }
+    }
+
+    const expected = Object.keys(plan.next).filter(safeId).length;
+
+    if (Object.keys(snapshot.progress).length !== expected) {
+      throw new Error("Guest progress IndexedDB verification failed.");
+    }
+
+    return;
+  }
+
+  for (const id of ownedWrites) {
     if (
       !snapshot.progress[id] ||
       !sameEntry(snapshot.progress[id], normalizeGuestEntry(plan.next[id]) ?? undefined)
@@ -397,10 +466,8 @@ export async function writeGuestIndexedDb(
     }
   }
 
-  if (plan.replace) {
-    const expected = Object.keys(plan.next).filter(safeId).length;
-
-    if (Object.keys(snapshot.progress).length !== expected) {
+  for (const id of ownedDeletes) {
+    if (snapshot.progress[id] !== undefined) {
       throw new Error("Guest progress IndexedDB verification failed.");
     }
   }
@@ -408,4 +475,182 @@ export async function writeGuestIndexedDb(
 
 export function guestEntriesEqual(a: ProgressEntry | undefined, b: ProgressEntry | undefined) {
   return sameEntry(a, b);
+}
+
+export interface GuestRecoveryOp {
+  id: string;
+  replace: boolean;
+  upserts: ProgressMap;
+  deletes: string[];
+}
+
+interface GuestRecoveryJournal {
+  version: 1;
+  ops: GuestRecoveryOp[];
+}
+
+let recoverySeq = 0;
+
+function canUseLocalStorage(): boolean {
+  try {
+    return typeof localStorage !== "undefined";
+  } catch {
+    return false;
+  }
+}
+
+function parseRecoveryOp(value: unknown): GuestRecoveryOp | null {
+  if (!isPlainObject(value) || typeof value.id !== "string" || value.id.trim() === "") {
+    return null;
+  }
+
+  const upserts: ProgressMap = {};
+  if (isPlainObject(value.upserts)) {
+    for (const [id, entry] of Object.entries(value.upserts)) {
+      if (!safeId(id)) continue;
+      const normalized = normalizeGuestEntry(entry);
+      if (normalized) upserts[id] = normalized;
+    }
+  }
+
+  const deletes = Array.isArray(value.deletes)
+    ? value.deletes.filter((id): id is string => typeof id === "string" && safeId(id))
+    : [];
+
+  return {
+    id: value.id,
+    replace: value.replace === true,
+    upserts,
+    deletes,
+  };
+}
+
+export function readGuestRecoveryOps(): GuestRecoveryOp[] {
+  if (!canUseLocalStorage()) return [];
+
+  try {
+    const raw = localStorage.getItem(GUEST_IDB_RECOVERY_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainObject(parsed) || parsed.version !== 1 || !Array.isArray(parsed.ops)) {
+      return [];
+    }
+    return parsed.ops.map(parseRecoveryOp).filter((op): op is GuestRecoveryOp => op !== null);
+  } catch {
+    return [];
+  }
+}
+
+function writeGuestRecoveryOps(ops: GuestRecoveryOp[]): boolean {
+  if (!canUseLocalStorage()) return false;
+
+  try {
+    if (ops.length === 0) {
+      localStorage.removeItem(GUEST_IDB_RECOVERY_KEY);
+    } else {
+      const journal: GuestRecoveryJournal = { version: 1, ops };
+      localStorage.setItem(GUEST_IDB_RECOVERY_KEY, JSON.stringify(journal));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function guestRecoveryPending(): boolean {
+  return readGuestRecoveryOps().length > 0;
+}
+
+export function syncGuestStaleFlag(): void {
+  if (!canUseLocalStorage()) return;
+
+  try {
+    if (guestRecoveryPending()) localStorage.setItem(GUEST_IDB_STALE_KEY, "1");
+    else localStorage.removeItem(GUEST_IDB_STALE_KEY);
+  } catch {
+    // Recovery still proceeds from the journal or in-memory ops.
+  }
+}
+
+export function makeGuestRecoveryOp(
+  base: ProgressMap,
+  next: ProgressMap,
+  replace: boolean,
+): GuestRecoveryOp {
+  recoverySeq += 1;
+  const id = `guest-op-${Date.now()}-${recoverySeq}`;
+
+  if (replace) {
+    const upserts: ProgressMap = {};
+    for (const [problemId, entry] of Object.entries(next)) {
+      if (!safeId(problemId)) continue;
+      const normalized = normalizeGuestEntry(entry);
+      if (normalized) upserts[problemId] = normalized;
+    }
+    return { id, replace: true, upserts, deletes: [] };
+  }
+
+  const upserts: ProgressMap = {};
+  const deletes: string[] = [];
+
+  for (const problemId of new Set([...Object.keys(base), ...Object.keys(next)])) {
+    if (!safeId(problemId)) continue;
+    const before = base[problemId];
+    const after = next[problemId];
+
+    if (after === undefined) {
+      if (before !== undefined) deletes.push(problemId);
+      continue;
+    }
+
+    if (!sameEntry(before, after)) {
+      const normalized = normalizeGuestEntry(after);
+      if (normalized) upserts[problemId] = normalized;
+    }
+  }
+
+  return { id, replace: false, upserts, deletes };
+}
+
+export function appendGuestRecoveryOp(op: GuestRecoveryOp): boolean {
+  const ops = readGuestRecoveryOps();
+  if (ops.some((existing) => existing.id === op.id)) {
+    syncGuestStaleFlag();
+    return true;
+  }
+  const written = writeGuestRecoveryOps([...ops, op]);
+  syncGuestStaleFlag();
+  return written;
+}
+
+export function clearGuestRecoveryOp(id: string): void {
+  writeGuestRecoveryOps(readGuestRecoveryOps().filter((op) => op.id !== id));
+  syncGuestStaleFlag();
+}
+
+export function clearGuestRecoveryOps(ids: Iterable<string>): void {
+  const remove = new Set(ids);
+  writeGuestRecoveryOps(readGuestRecoveryOps().filter((op) => !remove.has(op.id)));
+  syncGuestStaleFlag();
+}
+
+export function applyGuestRecoveryOps(base: ProgressMap, ops: GuestRecoveryOp[]): ProgressMap {
+  let current: ProgressMap = { ...base };
+
+  for (const op of ops) {
+    if (op.replace) {
+      current = { ...op.upserts };
+      continue;
+    }
+
+    current = { ...current };
+    for (const id of op.deletes) {
+      delete current[id];
+    }
+    for (const [id, entry] of Object.entries(op.upserts)) {
+      current[id] = entry;
+    }
+  }
+
+  return current;
 }

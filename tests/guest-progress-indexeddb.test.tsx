@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  GUEST_IDB_RECOVERY_KEY,
   GUEST_IDB_STALE_KEY,
   GUEST_PROGRESS_DB_NAME,
+  openGuestProgressDb,
   parseLegacyGuestProgress,
+  readGuestIndexedDb,
+  writeGuestIndexedDb,
 } from "../src/lib/progress/guest-progress-indexeddb";
 import type { ProgressEntry } from "../src/lib/progress-store";
 
@@ -21,12 +25,26 @@ type Row = Record<string, unknown>;
 interface FakeOptions {
   failOpen?: boolean;
   failWrites?: boolean;
+  holdWrites?: boolean;
 }
 
 function createFakeIndexedDb(options: FakeOptions = {}) {
   const stores = new Map<string, Map<string, Row>>();
   let created = false;
-  const control = { failWrites: options.failWrites ?? false, writes: 0 };
+  const held: Array<{ resume: () => void; abort: () => void }> = [];
+  const control = {
+    failWrites: options.failWrites ?? false,
+    holdWrites: options.holdWrites ?? false,
+    writes: 0,
+    releaseWrites() {
+      control.holdWrites = false;
+      while (held.length) held.shift()?.resume();
+    },
+    abortHeldWrites() {
+      control.holdWrites = false;
+      while (held.length) held.shift()?.abort();
+    },
+  };
 
   const db = {
     objectStoreNames: { contains: (name: string) => stores.has(name) },
@@ -99,6 +117,16 @@ function createFakeIndexedDb(options: FakeOptions = {}) {
 
       const step = () => {
         if (finished) return;
+        if (mode === "readwrite" && control.holdWrites) {
+          held.push({
+            resume: () => setTimeout(step, 0),
+            abort: () => {
+              aborted = true;
+              setTimeout(step, 0);
+            },
+          });
+          return;
+        }
         if (aborted) {
           finished = true;
           for (const [n, m] of backup) stores.set(n, m);
@@ -449,6 +477,72 @@ describe("IndexedDB transaction failures", () => {
     expect(reloaded.getEntry("x").completed).toBe(true);
     expect(fake.dump().progress.x.completed).toBe(true);
     expect(localStorage.getItem(GUEST_IDB_STALE_KEY)).toBeNull();
+    expect(localStorage.getItem(GUEST_IDB_RECOVERY_KEY)).toBeNull();
+  });
+
+  it("recovers a queued edit after close-and-reopen before IndexedDB commits", async () => {
+    fake.seed({ x: entry({ completed: true, notes: "kept" }) });
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { completed: true, notes: "kept" } }));
+
+    const store = await openTab();
+    await settle(store);
+
+    fake.control.holdWrites = true;
+    store.progressRepo.setNotes("y", "queued before close");
+    await new Promise((r) => setTimeout(r, 80));
+
+    expect(legacy().y.notes).toBe("queued before close");
+    expect(localStorage.getItem(GUEST_IDB_RECOVERY_KEY)).toBeTruthy();
+    expect(fake.dump().progress.y).toBeUndefined();
+
+    // Simulate tab/process teardown: abort the queued write without committing it.
+    fake.control.abortHeldWrites();
+    vi.resetModules();
+
+    const reloaded = await openTab();
+    await settle(reloaded);
+
+    expect(reloaded.getEntry("x").notes).toBe("kept");
+    expect(reloaded.getEntry("y").notes).toBe("queued before close");
+    expect(fake.dump().progress.y.notes).toBe("queued before close");
+    expect(localStorage.getItem(GUEST_IDB_RECOVERY_KEY)).toBeNull();
+  });
+
+  it("replays only journaled records and keeps unrelated newer IndexedDB writes", async () => {
+    fake.seed({
+      x: entry({ notes: "newer indexeddb x" }),
+      y: entry({ notes: "old y" }),
+    });
+    localStorage.setItem(
+      LEGACY_KEY,
+      JSON.stringify({
+        x: { notes: "stale legacy x" },
+        y: { notes: "recovered y" },
+      }),
+    );
+    localStorage.setItem(
+      GUEST_IDB_RECOVERY_KEY,
+      JSON.stringify({
+        version: 1,
+        ops: [
+          {
+            id: "guest-op-y",
+            replace: false,
+            upserts: { y: entry({ notes: "recovered y" }) },
+            deletes: [],
+          },
+        ],
+      }),
+    );
+    localStorage.setItem(GUEST_IDB_STALE_KEY, "1");
+
+    const store = await openTab();
+    await settle(store);
+
+    expect(store.getEntry("x").notes).toBe("newer indexeddb x");
+    expect(store.getEntry("y").notes).toBe("recovered y");
+    expect(fake.dump().progress.x.notes).toBe("newer indexeddb x");
+    expect(fake.dump().progress.y.notes).toBe("recovered y");
   });
 
   it("still saves to IndexedDB when the legacy localStorage mirror is full", async () => {
@@ -479,6 +573,47 @@ describe("guest import on sign-in", () => {
     localStorage.setItem(LEGACY_KEY, JSON.stringify({ x: { notes: "older" } }));
     const guest = await store.readGuestProgress();
     expect(guest.x.notes).toBe("latest");
+  });
+
+  it("honors recovery authority instead of a stale in-memory snapshot", async () => {
+    const store = await openTab();
+    await settle(store);
+    store.progressRepo.setNotes("x", "pre-reset note");
+    await settle(store);
+
+    fake.control.failWrites = true;
+    store.progressRepo.resetAll();
+    await settle(store);
+    expect(legacy()).toEqual({});
+
+    const guest = await store.readGuestProgress();
+    expect(guest.x).toBeUndefined();
+    expect(Object.keys(guest)).toEqual([]);
+  });
+});
+
+describe("incremental IndexedDB verification", () => {
+  it("does not fail a write because another tab changed an unrelated record", async () => {
+    fake.seed({
+      x: entry({ notes: "tab-a x" }),
+      y: entry({ notes: "old y" }),
+    });
+
+    const db = await openGuestProgressDb(fake.factory as unknown as IDBFactory);
+    await writeGuestIndexedDb(db, {
+      base: {
+        x: entry({ notes: "stale x" }),
+        y: entry({ notes: "old y" }),
+      },
+      next: {
+        x: entry({ notes: "stale x" }),
+        y: entry({ notes: "tab-b y" }),
+      },
+    });
+
+    const stored = await readGuestIndexedDb(db);
+    expect(stored.progress.x.notes).toBe("tab-a x");
+    expect(stored.progress.y.notes).toBe("tab-b y");
   });
 });
 
