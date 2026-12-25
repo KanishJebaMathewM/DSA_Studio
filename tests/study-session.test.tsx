@@ -50,6 +50,27 @@ describe("buildStudyPlan", () => {
     ).toBe(true);
     expect(buildStudyPlan({ ...task, mode: "revision" }, {})).toEqual([]);
   });
+
+  it("includes overdue, due-today, and unscheduled flagged problems while excluding upcoming and duplicates", () => {
+    const [p1, p2, p3, p4] = Array.from(new Set(ALL_PLACEMENTS.map((p) => p.problemId)));
+    const progress = {
+      [p1]: { ...defaultEntry(), needsRevision: true, nextReviewAt: "2026-12-20" },
+      [p2]: { ...defaultEntry(), needsRevision: true, nextReviewAt: "2026-12-23" },
+      [p3]: { ...defaultEntry(), needsRevision: true, nextReviewAt: null },
+      [p4]: { ...defaultEntry(), needsRevision: true, nextReviewAt: "2026-12-24" },
+    };
+    const plan = buildStudyPlan(
+      { mode: "revision", topic: "all", difficulty: "all", size: 8 },
+      progress,
+      "2026-12-23",
+    );
+    const ids = plan.map((item) => item.problemId);
+    expect(ids).toContain(p1);
+    expect(ids).toContain(p2);
+    expect(ids).toContain(p3);
+    expect(ids).not.toContain(p4);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
 });
 
 describe("persisted study sessions", () => {
