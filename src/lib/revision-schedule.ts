@@ -78,7 +78,12 @@ export function setRevision(enabled: boolean, now = new Date()) {
 }
 
 // Four-grade SM-2 variant. A lapse restarts the interval, retaining learned ease.
-export function rateRevision(entry: ReviewSchedule, rating: Rating, now = new Date()) {
+export function rateRevision(
+  entry: ReviewSchedule,
+  rating: Rating,
+  now = new Date(),
+  reviewedAt = now,
+) {
   const previous =
     typeof entry.interval === "number" && Number.isFinite(entry.interval) && entry.interval >= 1
       ? Math.min(maxDays, Math.round(entry.interval))
@@ -95,7 +100,7 @@ export function rateRevision(entry: ReviewSchedule, rating: Rating, now = new Da
   const interval = Math.min(maxDays, { Again: 1, Hard: hard, Good: good, Easy: easy }[rating]);
   return {
     needsRevision: true,
-    lastRevisedAt: now.toISOString(),
+    lastRevisedAt: reviewedAt.toISOString(),
     nextReviewAt: reviewDay(now, interval),
     interval,
     easeFactor,

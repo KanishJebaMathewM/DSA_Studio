@@ -178,7 +178,7 @@ it("previews each interval with its absolute local calendar date and passes the 
   expect(screen.getByRole("button", { name: /Easy In 4 days · 26 December 2026/ })).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: /Good In 3 days/ }));
-  expect(onRate).toHaveBeenCalledWith("Good", expect.any(Date));
+  expect(onRate).toHaveBeenCalledWith("Good", expect.any(Date), expect.any(Date));
 
   // Crossing local midnight updates the previewed calendar dates
   vi.setSystemTime(new Date(2026, 11, 23, 0, 0, 1));
@@ -209,6 +209,12 @@ it("handles month, year, DST boundaries, repeated same-day reviews, and malforme
   const second = rateRevision(first, "Good", new Date(2026, 5, 15, 18, 0, 0));
   expect(first.nextReviewAt).toBe("2026-06-18");
   expect(second.nextReviewAt).toBe("2026-06-23");
+
+  // Separate previewedAt and click-time reviewedAt
+  const clickAt = new Date(2026, 5, 16, 0, 5, 0);
+  const split = rateRevision({}, "Good", midday, clickAt);
+  expect(split.nextReviewAt).toBe("2026-06-18");
+  expect(split.lastRevisedAt).toBe(clickAt.toISOString());
 
   // Malformed schedules fall back safely without NaN
   const fromMalformed = rateRevision({ interval: Number.NaN, easeFactor: -5 }, "Good", midday);

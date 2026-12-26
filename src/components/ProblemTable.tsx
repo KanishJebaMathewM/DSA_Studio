@@ -152,8 +152,8 @@ export function ProblemTable({
                         title={problem.title}
                         entry={entry}
                         disabled={!ready}
-                        onRate={(rating, reviewedAt) =>
-                          progressActions.markReviewed(problem.id, rating, reviewedAt)
+                        onRate={(rating, previewedAt, reviewedAt) =>
+                          progressActions.markReviewed(problem.id, rating, previewedAt, reviewedAt)
                         }
                       />
                     )}
@@ -316,8 +316,8 @@ export function ProblemTable({
                       title={problem.title}
                       entry={entry}
                       disabled={!ready}
-                      onRate={(rating, reviewedAt) =>
-                        progressActions.markReviewed(problem.id, rating, reviewedAt)
+                      onRate={(rating, previewedAt, reviewedAt) =>
+                        progressActions.markReviewed(problem.id, rating, previewedAt, reviewedAt)
                       }
                     />
                   )}

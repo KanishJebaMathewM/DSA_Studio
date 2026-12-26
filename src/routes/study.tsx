@@ -133,11 +133,16 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
     if (ready && preview.length > 0) save({ version: 1, mode: options.mode, items: preview });
   }
 
-  function advance(action: "done" | "skipped" | "flag", rating?: Rating, reviewedAt?: Date) {
+  function advance(
+    action: "done" | "skipped" | "flag",
+    rating?: Rating,
+    previewedAt?: Date,
+    reviewedAt?: Date,
+  ) {
     if (!ready || !session || !current) return;
     if (action === "done") {
       if (current.kind === "revision") {
-        if (!rating || !markReviewed(current.problemId, rating, reviewedAt)) return;
+        if (!rating || !markReviewed(current.problemId, rating, previewedAt, reviewedAt)) return;
       } else markCompleted(current.problemId);
     }
     if (action === "flag" && !flagForRevision(current.problemId)) return;
@@ -324,7 +329,9 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
                     title={problem.title}
                     entry={progress[current.problemId]}
                     disabled={!ready}
-                    onRate={(rating, reviewedAt) => advance("done", rating, reviewedAt)}
+                    onRate={(rating, previewedAt, reviewedAt) =>
+                      advance("done", rating, previewedAt, reviewedAt)
+                    }
                   />
                 ) : (
                   <Button type="button" disabled={!ready} onClick={() => advance("done")}>

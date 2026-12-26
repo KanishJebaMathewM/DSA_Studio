@@ -310,12 +310,38 @@ describe("RevisionPage queue groups and rating preview", () => {
     })[0];
 
     // Advance the clock past midnight without triggering a re-render
-    vi.setSystemTime(new Date(2026, 11, 24, 0, 0, 1));
+    const clickTime = new Date(2026, 11, 24, 0, 0, 1);
+    vi.setSystemTime(clickTime);
     act(() => {
       fireEvent.click(goodBtn);
     });
 
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
     expect(saved["p-legacy"].nextReviewAt).toBe("2026-12-26");
+    expect(saved["p-legacy"].lastRevisedAt).toBe(clickTime.toISOString());
+  });
+
+  it("records click-time lastRevisedAt for a delayed click within the same day", () => {
+    vi.setSystemTime(new Date(2026, 11, 23, 10, 0, 0));
+    seedStorage({
+      "p-legacy": { needsRevision: true, nextReviewAt: null },
+    });
+
+    render(<RevisionPage />);
+
+    const dueToday = screen.getByRole("region", { name: /Due today \(1\)/i });
+    const goodBtn = within(dueToday).getAllByRole("button", {
+      name: /Good In 3 days · 26 December 2026/,
+    })[0];
+
+    const clickTime = new Date(2026, 11, 23, 14, 30, 0);
+    vi.setSystemTime(clickTime);
+    act(() => {
+      fireEvent.click(goodBtn);
+    });
+
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    expect(saved["p-legacy"].nextReviewAt).toBe("2026-12-26");
+    expect(saved["p-legacy"].lastRevisedAt).toBe(clickTime.toISOString());
   });
 });
