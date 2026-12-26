@@ -357,6 +357,8 @@ export const TELEMETRY_DATASETS = {
       "file_name",
       "bytes",
       "updated_at",
+      "last_successful_at",
+      "newest_source_date",
       "note",
     ],
   },
@@ -404,11 +406,13 @@ export interface TelemetryManifest {
   datasets: {
     dataset: TelemetryDatasetName;
     source: string;
-    status: "ok" | "skipped" | "error";
+    status: "ok" | "skipped" | "error" | "missing";
     rowCount: number;
     fileName: string;
     bytes: number;
-    updatedAt: string;
+    updatedAt: string | null;
+    lastSuccessfulAt: string | null;
+    newestSourceDate: string | null;
     note: string;
   }[];
 }

@@ -117,7 +117,8 @@ export async function callTelemetryRpc(
     | "upsert_github_telemetry"
     | "record_referral_visit"
     | "record_referred_signup"
-    | "record_github_webhook_event",
+    | "record_github_webhook_event"
+    | "replace_community_github_scores",
   args: Record<string, unknown>,
   env: Record<string, string | undefined> = process.env,
   fetchImpl: typeof fetch = fetch,
@@ -134,13 +135,20 @@ export async function callTelemetryRpc(
     signal: AbortSignal.timeout(timeout),
   });
   if (!response.ok) {
-    const body = response.status === 404 ? await response.json().catch(() => null) : null;
+    const body =
+      response.status === 404 || name === "replace_community_github_scores"
+        ? await response.json().catch(() => null)
+        : null;
     if (body?.code === "PGRST202") {
       throw new Error(
         `Supabase RPC ${name} is unavailable. Apply the pending Supabase migrations.`,
       );
     }
-    throw new Error(`Supabase telemetry database write failed (HTTP ${response.status}).`);
+    const code =
+      typeof body?.code === "string" && /^[A-Z0-9]{5,12}$/.test(body.code)
+        ? `, code ${body.code}`
+        : "";
+    throw new Error(`Supabase telemetry database write failed (HTTP ${response.status}${code}).`);
   }
   return response.json();
 }
