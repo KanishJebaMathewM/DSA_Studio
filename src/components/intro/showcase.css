@@ -1,0 +1,286 @@
+/* Clean, unhurried cinema styling for the DSA Studio floating UI tour popup. */
+
+.intro-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+  background: rgba(5, 9, 7, 0.56);
+  backdrop-filter: blur(5px);
+  animation: intro-fade-in 450ms ease-out both;
+}
+
+@media (min-width: 640px) {
+  .intro-backdrop {
+    padding: 1.5rem;
+  }
+}
+
+.intro-stage {
+  --intro-bg: #0a110e;
+  --intro-surface: rgba(18, 26, 22, 0.92);
+  --intro-surface-soft: rgba(24, 34, 30, 0.74);
+  --intro-border: rgba(226, 239, 232, 0.14);
+  --intro-border-strong: rgba(226, 239, 232, 0.24);
+  --intro-text: #f3f7f4;
+  --intro-muted: #a3b3ab;
+  --intro-accent: color-mix(in oklab, var(--primary) 68%, #d8f8eb);
+  --intro-accent-solid: color-mix(in oklab, var(--primary) 82%, #34d399);
+  --intro-accent-soft: color-mix(in oklab, var(--intro-accent) 16%, transparent);
+  --intro-warning: #fbbf24;
+  --intro-warning-soft: rgba(251, 191, 36, 0.14);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 52rem;
+  max-height: calc(100dvh - 1.5rem);
+  overflow: hidden;
+  border-radius: 1.25rem;
+  border: 1px solid var(--intro-border-strong);
+  color: var(--intro-text);
+  background:
+    radial-gradient(
+      65% 52% at 50% 28%,
+      color-mix(in oklab, var(--intro-accent) 16%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      48% 44% at 85% 92%,
+      color-mix(in oklab, var(--intro-accent) 8%, transparent),
+      transparent 70%
+    ),
+    linear-gradient(180deg, #0b1310 0%, #070c0a 100%);
+  box-shadow:
+    0 28px 80px -16px rgba(0, 0, 0, 0.75),
+    0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  animation: intro-popup-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (min-width: 640px) {
+  .intro-stage {
+    min-height: min(37.5rem, calc(100dvh - 4rem));
+    max-height: min(44rem, calc(100dvh - 3rem));
+    border-radius: 1.5rem;
+  }
+}
+
+.intro-surface {
+  background: var(--intro-surface);
+  border: 1px solid var(--intro-border);
+  backdrop-filter: blur(14px);
+}
+
+.intro-scene-enter {
+  animation: intro-scene-in 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.intro-layer {
+  animation: intro-layer-up 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.intro-layer-left {
+  animation: intro-layer-from-left 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.intro-layer-down {
+  animation: intro-layer-from-top 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.intro-layer-delay-1 {
+  animation-delay: 140ms;
+}
+
+.intro-layer-delay-2 {
+  animation-delay: 280ms;
+}
+
+.intro-layer-delay-3 {
+  animation-delay: 420ms;
+}
+
+.intro-layer-delay-4 {
+  animation-delay: 560ms;
+}
+
+/* Miniature UI progress bar fill */
+.intro-bar-grow {
+  transform-origin: left center;
+  animation: intro-scale-x 1100ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 260ms;
+}
+
+/* Gentle animated Lab bar heights */
+.intro-lab-bar {
+  transform-origin: bottom center;
+  animation: intro-bar-breathe 3.6s ease-in-out infinite;
+}
+
+.intro-lab-bar:nth-child(2) {
+  animation-delay: 0.35s;
+}
+
+.intro-lab-bar:nth-child(3) {
+  animation-delay: 0.7s;
+}
+
+.intro-lab-bar:nth-child(4) {
+  animation-delay: 1.05s;
+}
+
+.intro-lab-bar:nth-child(5) {
+  animation-delay: 1.4s;
+}
+
+/* 3D Lab tilted deck */
+.intro-lab-deck {
+  transform: perspective(520px) rotateX(18deg) rotateZ(-8deg);
+  transition: transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.intro-lab-flat {
+  transform: perspective(520px) rotateX(0deg) rotateZ(0deg);
+  transition: transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Timeline progress fill */
+.intro-segment-fill {
+  transform-origin: left center;
+  transform: scaleX(0);
+  animation-name: intro-scale-x;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+/* Subtle arcade dots */
+.intro-arcade-dot {
+  animation: intro-dot-float 4.2s ease-in-out infinite;
+}
+
+.intro-arcade-dot:nth-child(2) {
+  animation-delay: 0.6s;
+}
+
+.intro-arcade-dot:nth-child(3) {
+  animation-delay: 1.2s;
+}
+
+.intro-arcade-dot:nth-child(4) {
+  animation-delay: 1.8s;
+}
+
+@keyframes intro-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes intro-popup-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes intro-scene-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes intro-layer-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes intro-layer-from-left {
+  from {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes intro-layer-from-top {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes intro-scale-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes intro-bar-breathe {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.84);
+  }
+}
+
+@keyframes intro-dot-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+/* Respect both OS reduced-motion preference and the runtime data attribute. */
+.intro-backdrop[data-reduced-motion="true"],
+.intro-backdrop[data-reduced-motion="true"] *,
+.intro-backdrop[data-reduced-motion="true"] *::before,
+.intro-backdrop[data-reduced-motion="true"] *::after {
+  animation: none !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro-backdrop,
+  .intro-backdrop *,
+  .intro-backdrop *::before,
+  .intro-backdrop *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+}

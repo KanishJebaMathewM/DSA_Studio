@@ -1,4 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { seedIntroSeen } from "./intro-fixture.mjs";
+
+test.beforeEach(async ({ page }) => {
+  await seedIntroSeen(page);
+});
 
 test("guests can log in or sign up from the top right and return to the current page", async ({
   page,

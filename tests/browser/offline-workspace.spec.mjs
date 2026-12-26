@@ -1,4 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { seedIntroSeen } from "./intro-fixture.mjs";
+
+test.beforeEach(async ({ page }) => {
+  await seedIntroSeen(page);
+});
 
 test("reopens the problem library offline and keeps changes across reloads", async ({
   context,

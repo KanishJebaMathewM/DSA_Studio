@@ -1,4 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { seedIntroSeen } from "./intro-fixture.mjs";
+
+test.beforeEach(async ({ page }) => {
+  await seedIntroSeen(page);
+});
 
 test("spin, zoom and harvest on a persistent Earth", async ({ page }) => {
   test.slow();

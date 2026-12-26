@@ -22,6 +22,7 @@ import { useProgress } from "@/lib/progress-store";
 import { useGlobalSearch } from "@/lib/search-context";
 import { WeeklyPracticeGoal } from "@/components/WeeklyPracticeGoal";
 import { DashboardSkeleton } from "@/components/LoadingSkeletons";
+import { IntroGate } from "@/components/intro/IntroGate";
 
 function DashboardPending() {
   return (
@@ -130,6 +131,7 @@ function Dashboard() {
 
   return (
     <AppShell title="Dashboard">
+      <IntroGate />
       {q ? (
         <div className="space-y-[clamp(0.75rem,2vh,1.5rem)]">
           <div className="flex flex-wrap items-center justify-between gap-3">

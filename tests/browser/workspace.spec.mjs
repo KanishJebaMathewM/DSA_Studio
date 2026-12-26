@@ -1,4 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { seedIntroSeen } from "./intro-fixture.mjs";
+
+test.beforeEach(async ({ page }) => {
+  await seedIntroSeen(page);
+});
 
 test("the workspace keeps a small top inset before and after hydration", async ({
   page,

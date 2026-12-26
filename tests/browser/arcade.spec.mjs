@@ -1,4 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { seedIntroSeen } from "./intro-fixture.mjs";
+
+test.beforeEach(async ({ page }) => {
+  await seedIntroSeen(page);
+});
 
 test("play and leave the arcade without losing the workspace", async ({ page }) => {
   // Software WebGL in CI can take several seconds per scene.

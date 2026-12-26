@@ -18,7 +18,12 @@ export function SoundscapeProvider({ children }: { children: ReactNode }) {
   const [isOn, setIsOn] = useState(false);
 
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(STORAGE_KEY);
+    } catch {
+      saved = null;
+    }
     // Default to off unless explicitly enabled by user
     const shouldPlay = saved === "true";
 
@@ -98,20 +103,32 @@ export function SoundscapeProvider({ children }: { children: ReactNode }) {
       cleanupGestureRef.current?.();
       audio.pause();
       setIsOn(false);
-      localStorage.setItem(STORAGE_KEY, "false");
+      try {
+        localStorage.setItem(STORAGE_KEY, "false");
+      } catch {
+        // ignore storage errors
+      }
     } else {
       userDisabledRef.current = false;
       audio
         .play()
         .then(() => {
           setIsOn(true);
-          localStorage.setItem(STORAGE_KEY, "true");
+          try {
+            localStorage.setItem(STORAGE_KEY, "true");
+          } catch {
+            // ignore storage errors
+          }
         })
         .catch((err) => {
           console.warn("Failed to play soundscape:", err);
           setIsOn(false);
           userDisabledRef.current = true;
-          localStorage.setItem(STORAGE_KEY, "false");
+          try {
+            localStorage.setItem(STORAGE_KEY, "false");
+          } catch {
+            // ignore storage errors
+          }
         });
     }
   };

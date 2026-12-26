@@ -1,4 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { seedIntroSeen } from "./intro-fixture.mjs";
+
+test.beforeEach(async ({ page }) => {
+  await seedIntroSeen(page);
+});
 
 test("play Heap Harbor without WebGL and return to the picker", async ({ page }) => {
   await page.goto("/", { waitUntil: "networkidle" });

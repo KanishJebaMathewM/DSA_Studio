@@ -24,6 +24,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/lib/auth/AuthProvider";
 import { getCurrentUser } from "@/lib/auth/auth.functions";
 import { ProgressSyncProvider } from "@/lib/progress/ProgressSyncProvider";
+import { IntroAccountReconciler } from "@/components/intro/IntroGate";
 import { OfflineWorkspaceStatus } from "@/components/OfflineWorkspaceStatus";
 import { isBrowserOffline, isOfflineStudyPath } from "@/lib/offline-workspace";
 
@@ -202,6 +203,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider initialUser={user}>
+        <IntroAccountReconciler />
         <ProgressSyncProvider>
           {(syncStatus) => (
             <ThemeProvider>

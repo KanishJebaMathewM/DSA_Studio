@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dsa-analytics"
+version = "0.2.0"
+description = "Standalone, private analytics worker, CLI, and ML evaluation scaffold for DSA Studio (Issue #200)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "AGPL-3.0-only" }
+dependencies = []
+
+[project.optional-dependencies]
+parquet = ["pyarrow>=17.0"]
+duckdb = ["duckdb>=1.1"]
+postgres = ["psycopg[binary]>=3.2"]
+ml = ["numpy>=1.26", "scikit-learn>=1.5", "statsmodels>=0.14"]
+dev = ["pytest>=8.0", "pyarrow>=17.0"]
+
+[project.scripts]
+dsa-analytics = "dsa_analytics.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
