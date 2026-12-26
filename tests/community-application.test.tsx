@@ -33,7 +33,12 @@ vi.mock("@/lib/community.functions", () => ({
   submitCommunityApplication: mocks.submit,
 }));
 
-const membership = { verifiedGithubLogin: "existing-user", referralCode: null, roles: [] };
+const membership = {
+  verifiedGithubLogin: "existing-user",
+  githubId: "202",
+  referralCode: null,
+  roles: [],
+};
 
 function renderApplication() {
   const client = new QueryClient();
@@ -85,6 +90,30 @@ describe("community application for existing accounts", () => {
     expect(screen.queryByRole("button", { name: "Submit application" })).toBeNull();
   });
 
+  it("credits the invitation when a historical contributor claims their badge", async () => {
+    mocks.search.role = "contributor";
+    mocks.membership.mockResolvedValue({
+      status: "ready",
+      membership: {
+        ...membership,
+        roles: [{ role: "contributor", acceptedAt: "2026-12-26" }],
+      },
+    });
+    renderApplication();
+    await screen.findByRole("heading", { name: /You're a DSA Studio contributor/ });
+    expect(mocks.membership).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { referral: mocks.search.ref } }),
+    );
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("img", { name: "DSA Studio Contributor badge" }).getAttribute("src"),
+    ).toBe("/community/contributor-badge.png");
+    const share = screen.getByRole("link", { name: "Share on LinkedIn" }).getAttribute("href");
+    expect(new URL(share!).searchParams.get("url")).toBe(
+      "https://dsa-studio-nine.vercel.app/community/badge/202/contributor",
+    );
+  });
+
   it("keeps the draft through role changes and a failed submit, then shows the active badge", async () => {
     const answer = "I will start a weekly DSA practice group on campus.";
     mocks.submit.mockRejectedValueOnce(new Error("Disconnected")).mockResolvedValueOnce({
@@ -113,6 +142,8 @@ describe("community application for existing accounts", () => {
     expect(response.value).toBe(answer);
     fireEvent.click(screen.getByRole("button", { name: "Submit application" }));
     await screen.findByRole("heading", { name: /You're a DSA Studio ambassador/ });
+    expect(screen.getByRole("img", { name: "DSA Studio Ambassador badge" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Share on LinkedIn" })).toBeTruthy();
     await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(2));
     expect(mocks.submit.mock.calls[1][0].data).toMatchObject({
       role: "ambassador",

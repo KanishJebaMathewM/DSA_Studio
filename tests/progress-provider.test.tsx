@@ -120,12 +120,9 @@ function Tree({ id }: { id: string | null }) {
   return (
     <AuthContext.Provider value={auth(id)}>
       <ProgressSyncProvider>
-        {(syncStatus) => (
-          <main>
-            {syncStatus}
-            <Probe />
-          </main>
-        )}
+        <main>
+          <Probe />
+        </main>
       </ProgressSyncProvider>
     </AuthContext.Provider>
   );
@@ -340,7 +337,7 @@ describe("authenticated progress integration", () => {
     });
   });
 
-  it("provides retry and sign-out options when initial cloud loading fails", async () => {
+  it("does not render a sync banner when initial cloud loading fails", async () => {
     transport.load.mockRejectedValue(new Error("Network unavailable"));
 
     render(<Tree id={USER_A} />);
@@ -420,12 +417,9 @@ describe("authenticated progress integration", () => {
     const view = render(
       <AuthContext.Provider value={auth(USER_A)}>
         <ProgressSyncProvider>
-          {(syncStatus) => (
-            <main>
-              {syncStatus}
-              <DraftGate />
-            </main>
-          )}
+          <main>
+            <DraftGate />
+          </main>
         </ProgressSyncProvider>
       </AuthContext.Provider>,
     );
@@ -460,7 +454,7 @@ describe("authenticated progress integration", () => {
   });
 
   it("renders children when progress is not yet ready", async () => {
-    // transport.load never resolves → ready stays false
+    // transport.load never resolves â†’ ready stays false
     transport.load.mockReturnValue(new Promise<never>(() => {}));
 
     render(<Tree id={USER_A} />);

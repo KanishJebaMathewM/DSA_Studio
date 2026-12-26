@@ -96,6 +96,9 @@ async function main() {
     undefined,
     20_000,
   );
+  if (typeof published !== "boolean") {
+    throw new Error("Unexpected response from the Supabase community score update.");
+  }
   console.log(
     published
       ? `Published GitHub activity for ${scores.length} contributors.`

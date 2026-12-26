@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, BadgeCheck, CodeXml, Copy, LifeBuoy, Megaphone, Trophy } from "lucide-react";
+import { ArrowRight, BadgeCheck, Copy, LifeBuoy, Trophy } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { CommunityBadgeCard } from "@/components/CommunityRecognition";
 import { CommunityGithubAccess } from "@/components/CommunityGithubAccess";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,12 +28,10 @@ import { submitCommunityApplication } from "@/lib/community.functions";
 
 const roleDetails = {
   ambassador: {
-    icon: Megaphone,
     description: "Bring your campus, club, or study group into the practice.",
     prompt: "Who would you bring together, and how would you help them get started?",
   },
   contributor: {
-    icon: CodeXml,
     description: "Improve the problems, docs, or code that learners use every day.",
     prompt: "What would you improve in DSA Studio, and what would you tackle first?",
   },
@@ -68,8 +67,8 @@ function Application() {
   const { user, isAuthenticated, isLoading } = useAuth();
   const online = useOnline();
   const client = useQueryClient();
-  const membershipKey = communityMembershipKey(user?.id);
-  const membership = useCommunityMembership();
+  const membershipKey = communityMembershipKey(user?.id, ref);
+  const membership = useCommunityMembership(ref);
   const application = useMutation({
     mutationFn: (data: CommunityApplication) =>
       submitCommunityApplication({ data, signal: AbortSignal.timeout(15_000) }),
@@ -78,7 +77,8 @@ function Application() {
       if (result.ok) {
         await client.cancelQueries({ queryKey: membershipKey });
         client.setQueryData(membershipKey, result.membership);
-        void client.invalidateQueries({ queryKey: ["community-leaderboard", user?.id] });
+        void client.invalidateQueries({ queryKey: ["community-leaderboard"] });
+        void client.invalidateQueries({ queryKey: ["community-profile", user?.id] });
       }
     },
   });
@@ -119,26 +119,25 @@ function Application() {
   return (
     <section
       aria-labelledby="community-title"
-      className="mx-auto my-1 grid w-full max-w-5xl overflow-hidden rounded-2xl border border-border/80 bg-card text-card-foreground shadow-xl md:my-3 md:grid-cols-[1fr_1.12fr]"
+      className="mx-auto my-1 grid w-full max-w-6xl overflow-hidden rounded-3xl border border-border bg-card text-card-foreground shadow-xl md:my-3 md:grid-cols-[0.95fr_1.05fr]"
     >
-      <div className="border-b border-border/70 bg-gradient-to-br from-primary/15 via-primary/5 to-transparent p-4 md:border-r md:border-b-0 md:p-6 xl:[@media(min-height:800px)]:p-8">
+      <div className="border-b border-border/70 bg-linear-to-br from-primary/20 via-primary/5 to-background p-4 md:border-r md:border-b-0 md:p-7 xl:[@media(min-height:800px)]:p-9">
         <h2
           id="community-title"
-          className="max-w-md text-2xl leading-tight font-semibold tracking-tight md:text-3xl xl:[@media(min-height:800px)]:text-4xl"
+          className="max-w-md text-2xl leading-[1.08] font-semibold tracking-tight md:text-4xl xl:[@media(min-height:800px)]:text-5xl"
         >
           Join the DSA Studio community
         </h2>
         <p className="mt-2 max-w-sm text-sm leading-snug text-muted-foreground">
-          Help more people get better at DSA. Start a practice group or make Studio better for the
-          next learner.
+          Build Studio with the open-source team, or help learners get started in your community.
         </p>
 
         <nav
           aria-label="Application role"
-          className="mt-3 grid grid-cols-2 gap-1.5 md:mt-5 md:block md:border-t md:border-border/70"
+          className="mt-3 grid grid-cols-2 gap-2 md:mt-6 md:grid-cols-1"
         >
           {communityRoles.map((value) => {
-            const { icon: Icon, description } = roleDetails[value];
+            const { description } = roleDetails[value];
             const joined = membership.data?.roles.some((entry) => entry.role === value);
             return (
               <Link
@@ -148,13 +147,18 @@ function Application() {
                 aria-current={role === value ? "page" : undefined}
                 onClick={() => setValidation("")}
                 className={cn(
-                  "group flex min-w-0 items-center gap-1.5 rounded-md border border-border/70 px-2 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring md:grid md:grid-cols-[1.25rem_1fr_auto] md:items-start md:gap-3 md:rounded-none md:border-0 md:border-b md:py-3",
-                  role === value ? "bg-primary/10" : "hover:bg-primary/5",
+                  "group flex min-w-0 items-center gap-1.5 rounded-xl border px-2 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring md:grid md:grid-cols-[3rem_1fr_auto] md:gap-3 md:px-3 md:py-2.5",
+                  role === value
+                    ? "border-primary/50 bg-primary/10"
+                    : "border-border/80 bg-card/65 hover:border-primary/35",
                 )}
               >
-                <Icon
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-primary md:mt-0.5 md:size-5"
+                <img
+                  src={`/community/${value}-emblem.png`}
+                  alt=""
+                  width={48}
+                  height={48}
+                  className="size-6 shrink-0 md:size-12"
                 />
                 <span>
                   <span className="block font-semibold">
@@ -196,7 +200,7 @@ function Application() {
         </div>
       </div>
 
-      <div className="min-w-0 space-y-3 p-4 md:p-6 xl:[@media(min-height:800px)]:p-8">
+      <div className="min-w-0 space-y-3 p-4 md:p-7 xl:[@media(min-height:800px)]:p-9">
         <div>
           <h3 className="text-xl font-semibold tracking-tight md:text-2xl">{label} application</h3>
           <p className="mt-1 text-sm leading-snug text-muted-foreground">
@@ -241,17 +245,26 @@ function Application() {
             Checking your membership…
           </p>
         ) : accepted ? (
-          <div
-            role={requestForRole && application.data?.ok ? "status" : undefined}
-            className="flex items-start gap-3 border-y border-border/70 py-4"
-          >
-            <BadgeCheck aria-hidden="true" className="size-6 shrink-0 text-primary" />
-            <div>
-              <h4 className="font-semibold">You're a DSA Studio {label.toLowerCase()}</h4>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Your badge is active on the community leaderboard.
-              </p>
+          <div className="space-y-3">
+            <div
+              role={requestForRole && application.data?.ok ? "status" : undefined}
+              className="flex items-start gap-3 rounded-xl border border-primary/25 bg-primary/5 p-3"
+            >
+              <BadgeCheck aria-hidden="true" className="size-6 shrink-0 text-primary" />
+              <div>
+                <h4 className="font-semibold">You're a DSA Studio {label.toLowerCase()}</h4>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Your badge is active on your profile and the leaderboard.
+                </p>
+              </div>
             </div>
+            <CommunityBadgeCard role={role} githubId={membership.data.githubId} share />
+            <Link
+              to="/profile"
+              className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+            >
+              View your Studio profile <ArrowRight aria-hidden="true" className="size-4" />
+            </Link>
           </div>
         ) : !github ? (
           <div className="max-w-sm space-y-3">
@@ -310,8 +323,8 @@ function Application() {
               <ArrowRight aria-hidden="true" />
             </Button>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Your name and response stay private. Members see your GitHub username, badges, and
-              score.
+              Your name and response stay private. The leaderboard shows your GitHub username,
+              badges, and score.
             </p>
           </form>
         )}

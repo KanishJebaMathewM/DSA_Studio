@@ -37,7 +37,7 @@ interface Binding {
 }
 
 interface ProgressSyncProviderProps {
-  children: (syncStatus: ReactNode) => ReactNode;
+  children: ReactNode;
 }
 
 function subscribeEmpty(): () => void {
@@ -46,100 +46,6 @@ function subscribeEmpty(): () => void {
 
 function getEmptySnapshot(): null {
   return null;
-}
-
-interface SyncStatusProps {
-  repository: BrowserProgressRepository | null;
-  state: BrowserProgressSnapshot | null;
-}
-
-function SyncStatus({ repository, state }: SyncStatusProps) {
-  const auth = useContext(AuthContext);
-
-  const [signOutError, setSignOutError] = useState<string | null>(null);
-
-  const busy = state?.status === "syncing";
-
-  const transientInitialSyncFailure =
-    !state?.ready &&
-    state?.pending === 0 &&
-    Boolean(state?.error) &&
-    !state?.storageWarning &&
-    !signOutError;
-
-  if (transientInitialSyncFailure) {
-    return null;
-  }
-
-  async function signOut() {
-    setSignOutError(null);
-
-    try {
-      await auth?.signOut();
-    } catch (error) {
-      setSignOutError(error instanceof Error ? error.message : "Unable to sign out.");
-    }
-  }
-
-  const message = !state?.ready
-    ? state?.offline
-      ? "Offline: no saved account progress is available on this device."
-      : (state?.error ?? "Loading account progress...")
-    : (state.error ??
-      (state.offline
-        ? "Offline: changes will sync when you reconnect."
-        : state.pending > 0
-          ? `${state.pending} pending progress change(s).`
-          : busy
-            ? "Synchronizing progress..."
-            : null));
-
-  if (!message && !state?.storageWarning && !signOutError) {
-    return null;
-  }
-
-  return (
-    <section
-      aria-label="Progress synchronization"
-      className="mb-3 rounded-lg border border-border/70 bg-card px-3 py-2 text-sm"
-    >
-      {message && <p role="status">{message}</p>}
-
-      {!state?.ready && (
-        <p className="mt-1 text-muted-foreground">
-          Learning pages remain available. Progress editing will become available when account
-          progress loads.
-        </p>
-      )}
-
-      {state?.storageWarning && <p role="alert">{state.storageWarning}</p>}
-
-      <div className="flex flex-wrap gap-2">
-        {(!state?.ready || state.error || state.pending > 0 || state.storageWarning) && (
-          <button
-            type="button"
-            className="mt-2 rounded border px-3 py-1"
-            disabled={!repository || busy || state?.offline}
-            onClick={() => void repository?.sync()}
-          >
-            Retry sync
-          </button>
-        )}
-
-        {!state?.ready && (
-          <button
-            type="button"
-            className="mt-2 rounded border px-3 py-1"
-            onClick={() => void signOut()}
-          >
-            Sign out
-          </button>
-        )}
-      </div>
-
-      {signOutError && <p role="alert">{signOutError}</p>}
-    </section>
-  );
 }
 
 export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
@@ -260,7 +166,7 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
         const e = entry as ProgressEntry;
         const board = typeof e.whiteboard === "string" ? parseWhiteboard(e.whiteboard) : null;
         const hasDrawing = Boolean(board?.length);
-        // Skip default/empty entries — nothing worth migrating.
+        // Skip default/empty entries â€” nothing worth migrating.
         if (!e.completed && !e.bookmarked && !e.needsRevision && !e.notes?.trim() && !hasDrawing) {
           continue;
         }
@@ -298,7 +204,7 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
         repository,
       }}
     >
-      {children(isGuest ? null : <SyncStatus key={owner} repository={repository} state={state} />)}
+      {children}
     </ProgressAccessContext.Provider>
   );
 }

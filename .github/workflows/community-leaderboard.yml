@@ -5,16 +5,16 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/community-leaderboard.yml"
-      - "supabase/migrations/20261226090000_create_community_program.sql"
-      - "supabase/migrations/20261226100000_recognize_community_contributors.sql"
-      - "supabase/migrations/20261226130000_public_community_leaderboard.sql"
+      - "scripts/deploy-telemetry-migrations.sh"
+      - "supabase/migrations/*_community_*.sql"
+      - "supabase/migrations/*_schedule_progress_reviews.sql"
       - "scripts/sync-community-leaderboard.mjs"
   schedule:
     - cron: "23,53 * * * *"
   workflow_dispatch:
     inputs:
       apply_migration:
-        description: Apply pending community program migrations before syncing
+        description: Apply pending community and progress migrations before syncing
         type: boolean
         default: false
 
@@ -39,12 +39,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Apply community program migrations
+      - name: Apply community and progress migrations
         if: github.event_name == 'push' || inputs.apply_migration
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
           npm install -g supabase@3.5.0
+          bash scripts/deploy-telemetry-migrations.sh progress
           bash scripts/deploy-telemetry-migrations.sh community
       - name: Refresh GitHub scores in Supabase
         env:
