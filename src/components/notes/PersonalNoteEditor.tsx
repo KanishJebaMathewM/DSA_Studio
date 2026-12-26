@@ -1,5 +1,5 @@
-﻿import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { Download, Paperclip, Trash2, X } from "lucide-react";
+﻿import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { Download, Paperclip, Pencil, Tag, Trash2, X } from "lucide-react";
 import { Blackboard } from "./Blackboard";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,9 +26,15 @@ import {
   deletePersonalNote,
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
+  MAX_NOTE_TAG_LENGTH,
+  MAX_NOTE_TAGS,
   MAX_NOTE_TEXT,
   MAX_NOTE_TITLE,
+  normalizeNoteTag,
+  normalizeNoteTags,
+  noteTagsEqual,
   NoteConflictError,
+  parseNoteTagInput,
   savePersonalNote,
   type NoteAttachment,
   type NoteDraft,
@@ -63,21 +69,116 @@ export function PersonalNoteEditor({
   onClose,
   restoreFocus,
 }: EditorProps) {
-  const [draft, setDraft] = useState(initial);
+  const [draft, setDraft] = useState(() => ({
+    ...initial,
+    tags: normalizeNoteTags(initial.tags),
+  }));
+  const [tagInput, setTagInput] = useState("");
+  const [editingTag, setEditingTag] = useState<string | null>(null);
+  const [tagFeedback, setTagFeedback] = useState("");
   const [busy, setBusy] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState<"discard" | "delete" | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const tagInputRef = useRef<HTMLInputElement>(null);
   const confirmationTrigger = useRef<HTMLElement | null>(null);
   const dirty =
     draft.title !== initial.title ||
     draft.text !== initial.text ||
+    !noteTagsEqual(draft.tags, initial.tags) ||
     draft.attachments !== initial.attachments ||
     draft.strokes !== initial.strokes;
   const hasContent = Boolean(
     draft.title.trim() || draft.text.trim() || draft.attachments.length || draft.strokes.length,
   );
+
+  function addOrUpdateTags(raw: string) {
+    const candidates = parseNoteTagInput(raw);
+    if (!candidates.length) {
+      setTagFeedback("");
+      return;
+    }
+
+    if (editingTag !== null) {
+      const nextTag = candidates[0];
+      const editingKey = editingTag.toLocaleLowerCase();
+      const nextKey = nextTag.toLocaleLowerCase();
+      const current = draft.tags;
+      const collision = current.some(
+        (existing) =>
+          existing.toLocaleLowerCase() === nextKey && existing.toLocaleLowerCase() !== editingKey,
+      );
+      if (collision) {
+        setTagFeedback(`Tag "${nextTag}" already exists.`);
+        return;
+      }
+      setDraft((prev) => ({
+        ...prev,
+        tags: prev.tags.map((tag) => (tag === editingTag ? nextTag : tag)),
+      }));
+      setEditingTag(null);
+      setTagInput("");
+      setTagFeedback("");
+      return;
+    }
+
+    let duplicate = "";
+    let limitHit = false;
+    const next = [...draft.tags];
+    const seen = new Set(next.map((tag) => tag.toLocaleLowerCase()));
+    for (const candidate of candidates) {
+      const key = candidate.toLocaleLowerCase();
+      if (seen.has(key)) {
+        duplicate = candidate;
+        continue;
+      }
+      if (next.length >= MAX_NOTE_TAGS) {
+        limitHit = true;
+        break;
+      }
+      seen.add(key);
+      next.push(candidate);
+    }
+    setDraft((prev) => ({ ...prev, tags: next }));
+    setTagInput("");
+    if (limitHit) {
+      setTagFeedback(`You can add up to ${MAX_NOTE_TAGS} tags.`);
+    } else if (duplicate) {
+      setTagFeedback(`Tag "${duplicate}" is already added.`);
+    } else {
+      setTagFeedback("");
+    }
+  }
+
+  function handleTagKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Enter" || event.key === ",") {
+      event.preventDefault();
+      addOrUpdateTags(tagInput);
+    } else if (event.key === "Escape" && editingTag !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      setEditingTag(null);
+      setTagInput("");
+      setTagFeedback("");
+    }
+  }
+
+  function startEditTag(tag: string) {
+    setEditingTag(tag);
+    setTagInput(tag);
+    setTagFeedback("");
+    tagInputRef.current?.focus();
+  }
+
+  function removeTag(target: string) {
+    setDraft((prev) => ({ ...prev, tags: prev.tags.filter((tag) => tag !== target) }));
+    if (editingTag === target) {
+      setEditingTag(null);
+      setTagInput("");
+    }
+    setTagFeedback("");
+  }
 
   useEffect(() => {
     if (!dirty) return;
@@ -187,6 +288,88 @@ export function PersonalNoteEditor({
             placeholder="Give it a title"
           />
         </label>
+
+        <div className="grid min-w-0 gap-1.5">
+          <label htmlFor="note-tag-input" className="text-sm font-medium">
+            Tags
+          </label>
+          <div className="flex gap-2">
+            <Input
+              id="note-tag-input"
+              ref={tagInputRef}
+              value={tagInput}
+              onChange={(event) => {
+                setTagInput(event.target.value);
+                if (tagFeedback) setTagFeedback("");
+              }}
+              onKeyDown={handleTagKeyDown}
+              maxLength={MAX_NOTE_TAG_LENGTH}
+              disabled={busy || (editingTag === null && draft.tags.length >= MAX_NOTE_TAGS)}
+              placeholder={editingTag !== null ? "Rename tag" : "Add a tag (e.g. dp, graphs)"}
+              aria-label="Note tag input"
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy || !normalizeNoteTag(tagInput)}
+              onClick={() => addOrUpdateTags(tagInput)}
+            >
+              {editingTag !== null ? "Update tag" : "Add tag"}
+            </Button>
+            {editingTag !== null && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setEditingTag(null);
+                  setTagInput("");
+                  setTagFeedback("");
+                }}
+              >
+                Cancel edit
+              </Button>
+            )}
+          </div>
+          {tagFeedback && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {tagFeedback}
+            </p>
+          )}
+          {draft.tags.length > 0 && (
+            <ul aria-label="Note tags" className="flex flex-wrap gap-1.5 pt-0.5">
+              {draft.tags.map((tag) => (
+                <li
+                  key={tag}
+                  className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-surface-muted px-2.5 py-0.5 text-xs font-medium"
+                >
+                  <Tag aria-hidden="true" className="size-3 text-muted-foreground" />
+                  <span>{tag}</span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => startEditTag(tag)}
+                    aria-label={"Edit tag " + tag}
+                    className="rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Pencil aria-hidden="true" className="size-3" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => removeTag(tag)}
+                    aria-label={"Remove tag " + tag}
+                    className="rounded p-0.5 text-muted-foreground hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <X aria-hidden="true" className="size-3" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
         <Tabs defaultValue={draft.kind === "board" || draft.strokes.length ? "board" : "text"}>
           <TabsList aria-label="Note editor" className="w-fit max-w-full">

@@ -7,6 +7,7 @@ import {
   Paperclip,
   PenTool,
   Search,
+  Tag,
   Upload,
 } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
@@ -21,7 +22,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
+  filterPersonalNotes,
   getPersonalNote,
+  listAvailableNoteTags,
   listPersonalNotes,
   restorePersonalNoteCopies,
   type NoteDraft,
@@ -39,6 +42,7 @@ export function PersonalNotesLibrary({ owner }: { owner: string }) {
   const [loadError, setLoadError] = useState("");
   const [version, setVersion] = useState(0);
   const [query, setQuery] = useState("");
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [status, setStatus] = useState("");
   const [opening, setOpening] = useState(false);
   const [backupTask, setBackupTask] = useState<"export" | "read" | "restore" | null>(null);
@@ -68,7 +72,15 @@ export function PersonalNotesLibrary({ owner }: { owner: string }) {
     setStatus("");
     trigger.current = button;
     setEditor({
-      draft: { id: crypto.randomUUID(), kind, title: "", text: "", attachments: [], strokes: [] },
+      draft: {
+        id: crypto.randomUUID(),
+        kind,
+        title: "",
+        text: "",
+        tags: [],
+        attachments: [],
+        strokes: [],
+      },
       revision: null,
     });
   }
@@ -148,10 +160,21 @@ export function PersonalNotesLibrary({ owner }: { owner: string }) {
     }
   }
 
-  const term = query.trim().toLocaleLowerCase();
-  const shown = notes?.filter((note) =>
-    (note.title + " " + note.searchText).toLocaleLowerCase().includes(term),
+  function toggleTag(tag: string) {
+    const key = tag.toLocaleLowerCase();
+    setSelectedTags((current) =>
+      current.some((item) => item.toLocaleLowerCase() === key)
+        ? current.filter((item) => item.toLocaleLowerCase() !== key)
+        : [...current, tag],
+    );
+  }
+
+  const availableTags = notes ? listAvailableNoteTags(notes) : [];
+  const activeTags = selectedTags.filter((selected) =>
+    availableTags.some((tag) => tag.toLocaleLowerCase() === selected.toLocaleLowerCase()),
   );
+  const shown = notes ? filterPersonalNotes(notes, query, activeTags) : undefined;
+  const hasActiveFilters = Boolean(query.trim()) || activeTags.length > 0;
   const ready = notes !== null && !loadError && !opening && backupTask === null;
 
   return (
@@ -249,6 +272,7 @@ export function PersonalNotesLibrary({ owner }: { owner: string }) {
                         item.attachments.length +
                         (item.attachments.length === 1 ? " attachment" : " attachments")
                       : ""}
+                    {item.tags?.length ? " · " + item.tags.join(", ") : ""}
                   </p>
                 </li>
               ))}
@@ -314,26 +338,76 @@ export function PersonalNotesLibrary({ owner }: { owner: string }) {
       )}
       {notes && notes.length > 0 && (
         <>
-          <div className="relative">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="bg-card pl-9"
-              aria-label="Search personal notes"
-              placeholder="Search notes and boards"
-            />
+          <div className="space-y-2.5">
+            <div className="relative">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="bg-card pl-9"
+                aria-label="Search personal notes"
+                placeholder="Search notes and boards"
+              />
+            </div>
+            {availableTags.length > 0 && (
+              <div
+                role="group"
+                aria-label="Filter by tag"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {availableTags.map((tag) => {
+                  const active = activeTags.some(
+                    (selected) => selected.toLocaleLowerCase() === tag.toLocaleLowerCase(),
+                  );
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => toggleTag(tag)}
+                      className={
+                        active
+                          ? "inline-flex cursor-pointer items-center gap-1 rounded-full border border-primary bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-colors"
+                          : "inline-flex cursor-pointer items-center gap-1 rounded-full border border-border/80 bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
+                      }
+                    >
+                      <Tag aria-hidden="true" className="size-3" />
+                      {tag}
+                    </button>
+                  );
+                })}
+                {activeTags.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => setSelectedTags([])}
+                  >
+                    Clear tags
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
           {shown?.length === 0 ? (
             <EmptyState
               title="No matching notes or boards"
               action={
-                <Button type="button" size="sm" variant="outline" onClick={() => setQuery("")}>
-                  Clear search
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setQuery("");
+                    setSelectedTags([]);
+                  }}
+                >
+                  {hasActiveFilters ? "Clear filters" : "Clear search"}
                 </Button>
               }
             />
@@ -369,6 +443,19 @@ export function PersonalNotesLibrary({ owner }: { owner: string }) {
                     {note.preview && (
                       <span className="line-clamp-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">
                         {note.preview}
+                      </span>
+                    )}
+                    {note.tags.length > 0 && (
+                      <span className="flex flex-wrap gap-1.5">
+                        {note.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                          >
+                            <Tag aria-hidden="true" className="size-2.5" />
+                            {tag}
+                          </span>
+                        ))}
                       </span>
                     )}
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
