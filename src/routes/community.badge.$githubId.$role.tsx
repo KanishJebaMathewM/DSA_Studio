@@ -61,8 +61,8 @@ export const Route = createFileRoute("/community/badge/$githubId/$role")({
 function PublicCommunityBadge() {
   const { member, role } = Route.useLoaderData();
   return (
-    <main className="min-h-dvh bg-background px-4 py-6 text-foreground sm:px-8 sm:py-10">
-      <div className="mx-auto max-w-2xl space-y-5">
+    <main className="min-h-dvh w-full bg-background px-4 py-6 text-foreground sm:px-8 sm:py-10">
+      <div className="mx-auto w-full max-w-2xl space-y-5">
         <Link to="/" className="inline-flex items-center gap-2 rounded-md font-semibold">
           <StudioLogo className="size-9" /> DSA Studio
         </Link>
