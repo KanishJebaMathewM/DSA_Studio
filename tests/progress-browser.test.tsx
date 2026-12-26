@@ -102,6 +102,31 @@ afterEach(() => {
 });
 
 describe("browser progress repository", () => {
+  it("reclaims a completed import after two tabs interleave their final receipts", () => {
+    const firstTab = createOfflineQueue(USER_A, localStorage);
+    const secondTab = createOfflineQueue(USER_A, localStorage);
+    firstTab.enqueueImport({ first: entry(), last: entry() });
+    const [first, last] = firstTab.read();
+    expect(secondTab.read()).toEqual([first, last]);
+
+    // Pause the first tab just before its receipt becomes visible.
+    const original = Storage.prototype.setItem;
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      secondTab.acknowledge(last.id);
+      original.call(this, key, value);
+    });
+    firstTab.acknowledge(first.id);
+    write.mockRestore();
+
+    const reloaded = createOfflineQueue(USER_A, localStorage);
+    expect(reloaded.read()).toEqual([]);
+    expect(localStorage.length).toBe(0);
+  });
+
   it("publishes the full import before another tab can drain and acknowledge a newer edit", () => {
     const importer = createOfflineQueue(USER_A, localStorage);
     const other = createOfflineQueue(USER_A, localStorage);

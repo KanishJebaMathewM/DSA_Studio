@@ -90,6 +90,12 @@ export function createOfflineQueue(
     return keys;
   }
 
+  function removeBatch(key: string, ids: string[]): void {
+    // Remove the batch first so clearing receipts cannot revive completed edits.
+    storage.removeItem(key);
+    for (const id of ids) storage.removeItem(ackPrefix + id);
+  }
+
   function read(): ProgressOperation[] {
     const keys = readStorageKeys().filter((key) => key.startsWith(prefix));
 
@@ -122,6 +128,11 @@ export function createOfflineQueue(
         const pending = entries.filter((entry) => storage.getItem(ackPrefix + entry.id) === null);
         // Another tab can finish the batch and clear receipts during this scan.
         if (storage.getItem(key) === null) continue;
+        // Two tabs can each write a final receipt before seeing the other one.
+        if (pending.length === 0) {
+          removeBatch(key, ids);
+          continue;
+        }
         for (const entry of pending) {
           batches.set(entry.id, batch);
           operations.push(entry);
@@ -229,7 +240,6 @@ export function createOfflineQueue(
     }
 
     // Independent receipts avoid concurrent tabs rewriting a stale batch.
-    // Remove the batch before its receipts so completed edits cannot reappear.
     if (storage.getItem(batch.key) === null) return;
     const remaining = batch.ids.some(
       (other) => other !== id && storage.getItem(ackPrefix + other) === null,
@@ -238,8 +248,7 @@ export function createOfflineQueue(
       storage.setItem(ackPrefix + id, "1");
       return;
     }
-    storage.removeItem(batch.key);
-    for (const member of batch.ids) storage.removeItem(ackPrefix + member);
+    removeBatch(batch.key, batch.ids);
   }
 
   function hasPending(): boolean {
