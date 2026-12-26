@@ -27,18 +27,18 @@ export function ReviewRatings({
       {ratings.map((rating) => {
         const { interval, nextReviewAt } = rateRevision(entry ?? {}, rating, previewedAt);
         const intervalLabel = interval === 1 ? "Tomorrow" : "In " + interval + " days";
+        const preview = `${intervalLabel} · ${formatReviewDay(nextReviewAt)}`;
         return (
           <button
             key={rating}
             type="button"
             disabled={disabled}
             onClick={() => onRate(rating, previewedAt, new Date())}
+            aria-label={`${rating} ${preview}`}
             className="rounded-lg border border-border bg-card px-3 py-2 text-left text-sm font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
           >
             {rating}
-            <span className="block text-xs font-normal text-muted-foreground">
-              {intervalLabel} · {formatReviewDay(nextReviewAt)}
-            </span>
+            <span className="block text-xs font-normal text-muted-foreground">{preview}</span>
           </button>
         );
       })}
