@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "source": "synthetic_traffic",
+  "synthetic": true,
+  "collected_at": "2026-12-03",
+  "rows": [
+    {
+      "day": "2026-12-01",
+      "metric": "visitors",
+      "value": 100
+    },
+    {
+      "day": "2026-12-01",
+      "metric": "pageviews",
+      "value": 240
+    },
+    {
+      "day": "2026-12-03",
+      "metric": "pageviews",
+      "value": 0
+    }
+  ]
+}
