@@ -65,12 +65,29 @@ export const gameOrder: readonly GameId[] = [
   "heap-harbor",
 ];
 
+export interface PracticeFeedback {
+  kind: "good" | "warn";
+  message: string;
+}
+
+export interface PracticeView {
+  step: number;
+  total: number;
+  crystals: number;
+  hits: number;
+  complete: boolean;
+  targetLane: -1 | 0 | 1;
+  lane: -1 | 0 | 1;
+  feedback?: PracticeFeedback;
+}
+
 export interface Stats {
   farm?: FarmView;
   score: number;
   lives?: number;
   perfect?: boolean;
   over?: boolean;
+  practice?: PracticeView;
 }
 
 export interface Player {

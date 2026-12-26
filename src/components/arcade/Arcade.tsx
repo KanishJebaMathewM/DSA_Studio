@@ -11,9 +11,12 @@ import {
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowLeft,
+  Check,
   Feather,
   Gamepad2,
+  Gem,
   Heart,
+  OctagonX,
   Pause,
   Play,
   RotateCcw,
@@ -22,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { gameOrder, games, type Game3DId, type GameId, type Player, type Stats } from "./catalog";
+import type { RushMode } from "./rush";
 import { FarmPanel } from "./farm/FarmPanel";
 import "./arcade.css";
 
@@ -102,6 +106,7 @@ class GameErrorBoundary extends Component<GameErrorBoundaryProps, GameErrorBound
 export function Arcade() {
   const [game, setGame] = useState<GameId | null>(null);
   const [round, setRound] = useState(0);
+  const [rushMode, setRushMode] = useState<RushMode | "menu">("menu");
   const [audio, setAudio] = useState(false);
   const [game2048Attempt, setGame2048Attempt] = useState(0);
   const [LazyGame2048, setLazyGame2048] = useState(createLazyGame2048);
@@ -115,6 +120,22 @@ export function Arcade() {
     setLazyGame2048(createLazyGame2048());
     setGame2048Attempt((attempt) => attempt + 1);
   }, []);
+  const backToLibrary = useCallback(() => {
+    setGame(null);
+    setRushMode("menu");
+  }, []);
+  const startRushPractice = useCallback(() => {
+    setRushMode("practice");
+    setRound((current) => current + 1);
+  }, []);
+  const startRushScored = useCallback(() => {
+    if (rushMode !== "menu") setRound((current) => current + 1);
+    setRushMode("scored");
+  }, [rushMode]);
+  const gameKey =
+    game === "rush"
+      ? `rush-${rushMode === "practice" ? "practice" : "scored"}-${round}`
+      : (game ?? "") + round;
   const retryHeapHarbor = useCallback(() => {
     setLazyHeapHarbor(createLazyHeapHarbor());
     setHeapHarborAttempt((attempt) => attempt + 1);
@@ -139,7 +160,7 @@ export function Arcade() {
             key={game2048Attempt}
             title="2048"
             onRetry={retryGame2048}
-            onBack={() => setGame(null)}
+            onBack={backToLibrary}
           >
             <Suspense
               fallback={
@@ -151,7 +172,7 @@ export function Arcade() {
               <LazyGame2048
                 audio={audio}
                 toggleAudio={() => setAudio((enabled) => !enabled)}
-                back={() => setGame(null)}
+                back={backToLibrary}
                 registerEscape={registerEscape}
               />
             </Suspense>
@@ -179,12 +200,15 @@ export function Arcade() {
           </GameErrorBoundary>
         ) : game ? (
           <Game
-            key={game + round}
+            key={gameKey}
             id={game}
             audio={audio}
             toggleAudio={() => setAudio((enabled) => !enabled)}
-            back={() => setGame(null)}
-            restart={() => setRound(round + 1)}
+            back={backToLibrary}
+            restart={() => setRound((current) => current + 1)}
+            rushMode={game === "rush" ? rushMode : undefined}
+            onStartPractice={game === "rush" ? startRushPractice : undefined}
+            onStartScored={game === "rush" ? startRushScored : undefined}
           />
         ) : (
           <div className="arcade-library">
@@ -289,15 +313,51 @@ interface GameProps {
   toggleAudio: () => void;
   back: () => void;
   restart: () => void;
+  rushMode?: RushMode | "menu";
+  onStartPractice?: () => void;
+  onStartScored?: () => void;
 }
 
-function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
+function RushLegend() {
+  return (
+    <div className="rush-legend" aria-label="Object guide">
+      <span className="rush-chip rush-chip-barrier">
+        <OctagonX size={13} aria-hidden="true" />
+        <span>Barrier · Dodge</span>
+      </span>
+      <span className="rush-chip rush-chip-crystal">
+        <Gem size={13} aria-hidden="true" />
+        <span>Crystal · Collect</span>
+      </span>
+    </div>
+  );
+}
+
+function Game({
+  id,
+  audio,
+  toggleAudio,
+  back,
+  restart,
+  rushMode,
+  onStartPractice,
+  onStartScored,
+}: GameProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const player = useRef<Player | null>(null);
   const [paused, setPaused] = useState(false);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [stats, update] = useState<Stats>({ score: 0 });
   const config = games[id];
+  const isRush = id === "rush";
+  const isRushMenu = isRush && rushMode === "menu";
+  const isRushPractice = isRush && rushMode === "practice";
+  const isRushMenuRef = useRef(isRushMenu);
+  const isOverRef = useRef(false);
+  useEffect(() => {
+    isRushMenuRef.current = isRushMenu;
+    isOverRef.current = !!stats.over;
+  }, [isRushMenu, stats.over]);
   const [expiredPop, setExpiredPop] = useState(0);
 
   // The score overlay unmounts on pause, but the last pop should still expire.
@@ -309,24 +369,35 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
 
   useEffect(() => {
     let cancelled = false;
+    let shouldLatchPause = document.hidden && !isRushMenuRef.current;
     function fail() {
       if (!cancelled) setStatus("error");
     }
     Promise.all([import("./engine"), id === "farm" ? import("./farm/farm") : null])
       .then(([{ start, scenes }, planet]) => {
         if (cancelled || !canvas.current) return;
+        const shouldPauseOnReady = !isRushMenuRef.current && (shouldLatchPause || document.hidden);
         player.current = start(
           canvas.current,
-          id === "farm" ? planet!.farm : scenes[id],
+          id === "farm"
+            ? planet!.farm
+            : id === "rush"
+              ? (world) => scenes.rush(world, { mode: isRushPractice ? "practice" : "scored" })
+              : scenes[id],
           update,
           fail,
         );
+        if (isRushMenuRef.current || shouldPauseOnReady) player.current.pause(true);
+        if (shouldPauseOnReady) setPaused(true);
         setStatus("ready");
-        canvas.current.focus({ preventScroll: true });
+        if (!isRushMenuRef.current && !shouldPauseOnReady)
+          canvas.current.focus({ preventScroll: true });
       })
       .catch(fail);
     function autoPause() {
-      if (document.hidden) setPaused(true);
+      if (!document.hidden || isRushMenuRef.current || isOverRef.current) return;
+      shouldLatchPause = true;
+      setPaused(true);
     }
     document.addEventListener("visibilitychange", autoPause);
     return () => {
@@ -335,18 +406,19 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
       player.current?.dispose();
       player.current = null;
     };
-  }, [id]);
+  }, [id, isRushPractice]);
 
   useEffect(() => {
-    player.current?.pause(paused || !!stats.over || status !== "ready");
-    if (!paused && !stats.over && status === "ready")
-      canvas.current?.focus({ preventScroll: true });
-  }, [paused, stats.over, status]);
+    const shouldPause = paused || !!stats.over || status !== "ready" || isRushMenu;
+    player.current?.pause(shouldPause);
+    if (!shouldPause) canvas.current?.focus({ preventScroll: true });
+  }, [paused, stats.over, status, isRushMenu]);
   useEffect(() => {
     player.current?.sound(audio);
   }, [audio, status]);
 
   const ready = status === "ready" && !stats.over;
+  const showOverlay = !ready || paused || isRushMenu;
   return (
     <>
       <div className="arcade-toolbar">
@@ -361,13 +433,18 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
           title={audio ? "Mute" : "Enable sound"}
           onClick={() => {
             toggleAudio();
-            if (ready && !paused) canvas.current?.focus({ preventScroll: true });
+            if (ready && !paused && !isRushMenu) canvas.current?.focus({ preventScroll: true });
           }}
         >
           {audio ? <Volume2 /> : <VolumeX />}
         </button>
-        {id !== "farm" && (
-          <button className="arcade-icon" aria-label="Restart" title="Restart" onClick={restart}>
+        {id !== "farm" && !isRushMenu && (
+          <button
+            className="arcade-icon"
+            aria-label={isRushPractice ? "Restart practice" : "Restart"}
+            title={isRushPractice ? "Restart practice" : "Restart"}
+            onClick={restart}
+          >
             <RotateCcw />
           </button>
         )}
@@ -375,7 +452,7 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
           className="arcade-icon"
           aria-label={paused ? "Resume game" : "Pause game"}
           title={paused ? "Resume" : "Pause"}
-          disabled={!ready}
+          disabled={!ready || isRushMenu}
           onClick={() => setPaused(!paused)}
         >
           {paused ? <Play /> : <Pause />}
@@ -393,61 +470,274 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
             action={(command) => player.current?.action(command)}
           />
         )}
-        {ready && !paused && !stats.farm && (
-          <div
-            className="arcade-score"
-            aria-live={id === "bloom" ? "polite" : undefined}
-            aria-atomic="true"
-          >
-            {config.unit} <b>{stats.score}</b>
-            {id === "bloom" && stats.score > expiredPop && (
-              <span key={stats.score} className="bloom-pop" aria-hidden="true">
-                +1
-              </span>
+        {ready && !paused && !isRushMenu && !stats.farm && (
+          <>
+            <div className="arcade-hud">
+              {isRushPractice && stats.practice ? (
+                <>
+                  <div
+                    className="arcade-score rush-practice-hud"
+                    data-aligned={
+                      !stats.practice.complete && stats.practice.lane === stats.practice.targetLane
+                    }
+                    role="group"
+                    aria-label="Practice progress"
+                  >
+                    <span className="rush-mode-badge">Practice</span>
+                    <span>
+                      <b>
+                        {stats.practice.step}/{stats.practice.total}
+                      </b>
+                    </span>
+                    <span className="rush-hud-stat" title="Crystals collected in practice">
+                      <Gem size={13} aria-hidden="true" />
+                      <span>{stats.practice.crystals}</span>
+                    </span>
+                    <span className="rush-hud-stat" title="Barriers bumped in practice">
+                      <OctagonX size={13} aria-hidden="true" />
+                      <span>{stats.practice.hits}</span>
+                    </span>
+                    {!stats.practice.complete &&
+                      stats.practice.lane === stats.practice.targetLane && (
+                        <span className="rush-aligned-dot" aria-label="In safe lane" role="status">
+                          <Check size={14} strokeWidth={3} aria-hidden="true" />
+                        </span>
+                      )}
+                  </div>
+                  <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+                    {`Practice progress: step ${stats.practice.step} of ${stats.practice.total}, ${stats.practice.crystals} ${stats.practice.crystals === 1 ? "crystal" : "crystals"} collected, ${stats.practice.hits} ${stats.practice.hits === 1 ? "barrier" : "barriers"} bumped`}
+                  </span>
+                </>
+              ) : (
+                <div
+                  className="arcade-score"
+                  aria-live={id === "bloom" ? "polite" : undefined}
+                  aria-atomic="true"
+                >
+                  {config.unit} <b>{stats.score}</b>
+                  {id === "bloom" && stats.score > expiredPop && (
+                    <span key={stats.score} className="bloom-pop" aria-hidden="true">
+                      +1
+                    </span>
+                  )}
+                  {stats.lives !== undefined && (
+                    <span aria-label={stats.lives + " lives"} className="flex gap-1 text-pink-300">
+                      {[1, 2, 3].map((n) => (
+                        <Heart
+                          key={n}
+                          size={15}
+                          fill={stats.lives! >= n ? "currentColor" : "none"}
+                        />
+                      ))}
+                    </span>
+                  )}
+                  {stats.perfect && (
+                    <span className="text-amber-200" key={stats.score}>
+                      Perfect!
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+            {isRushPractice && stats.practice && !stats.practice.complete && (
+              <>
+                {stats.practice.lane !== stats.practice.targetLane && (
+                  <div
+                    className="rush-guide-arrow"
+                    data-side={stats.practice.lane < stats.practice.targetLane ? "right" : "left"}
+                    data-steps={Math.abs(stats.practice.targetLane - stats.practice.lane)}
+                    role="status"
+                    aria-live="polite"
+                    aria-label={
+                      stats.practice.lane < stats.practice.targetLane
+                        ? Math.abs(stats.practice.targetLane - stats.practice.lane) === 2
+                          ? "Move two lanes right"
+                          : "Move right"
+                        : Math.abs(stats.practice.targetLane - stats.practice.lane) === 2
+                          ? "Move two lanes left"
+                          : "Move left"
+                    }
+                  >
+                    {stats.practice.lane < stats.practice.targetLane ? (
+                      <svg viewBox="0 0 120 64" aria-hidden="true" className="rush-swipe-svg">
+                        {stats.practice.targetLane - stats.practice.lane === 2 ? (
+                          <>
+                            <path className="rush-chevron-back" d="M18 12 L48 32 L18 52 L32 32 Z" />
+                            <path
+                              className="rush-chevron-front"
+                              d="M46 12 L94 32 L46 52 L60 32 Z"
+                            />
+                          </>
+                        ) : (
+                          <>
+                            <path
+                              className="rush-chevron-back"
+                              d="M14 23 H62 V10 L106 32 L62 54 V41 H14 Z"
+                            />
+                          </>
+                        )}
+                      </svg>
+                    ) : (
+                      <svg viewBox="0 0 120 64" aria-hidden="true" className="rush-swipe-svg">
+                        {stats.practice.lane - stats.practice.targetLane === 2 ? (
+                          <>
+                            <path
+                              className="rush-chevron-back"
+                              d="M102 12 L72 32 L102 52 L88 32 Z"
+                            />
+                            <path
+                              className="rush-chevron-front"
+                              d="M74 12 L26 32 L74 52 L60 32 Z"
+                            />
+                          </>
+                        ) : (
+                          <>
+                            <path
+                              className="rush-chevron-back"
+                              d="M106 23 H58 V10 L14 32 L58 54 V41 H106 Z"
+                            />
+                          </>
+                        )}
+                      </svg>
+                    )}
+                  </div>
+                )}
+                {stats.practice.feedback &&
+                  stats.practice.feedback.message !== "Aligned with safe lane" && (
+                    <div
+                      key={`${stats.practice.step}-${stats.practice.feedback.kind}-${stats.practice.feedback.message}`}
+                      className="rush-feedback-badge"
+                      data-kind={stats.practice.feedback.kind}
+                      role="status"
+                      aria-live="polite"
+                      aria-label={stats.practice.feedback.message}
+                    >
+                      {stats.practice.feedback.kind === "good" ? (
+                        <Check size={28} strokeWidth={3} aria-hidden="true" />
+                      ) : (
+                        <OctagonX size={28} strokeWidth={2.5} aria-hidden="true" />
+                      )}
+                    </div>
+                  )}
+              </>
             )}
-            {stats.lives !== undefined && (
-              <span aria-label={stats.lives + " lives"} className="flex gap-1 text-pink-300">
-                {[1, 2, 3].map((n) => (
-                  <Heart key={n} size={15} fill={stats.lives! >= n ? "currentColor" : "none"} />
-                ))}
-              </span>
-            )}
-            {stats.perfect && (
-              <span className="text-amber-200" key={stats.score}>
-                Perfect!
-              </span>
-            )}
-          </div>
+          </>
         )}
-        {(!ready || paused) && (
+        {showOverlay && (
           <div className="arcade-overlay" role="status">
             {status === "error" ? (
               <>
                 <strong>Couldn’t load the game</strong>
                 <span>Check your connection and enable WebGL 2 in your browser.</span>
-                <button onClick={restart}>Try again</button>
+                <button type="button" onClick={restart}>
+                  Try again
+                </button>
               </>
             ) : status === "loading" ? (
               "Loading game…"
-            ) : stats.over ? (
+            ) : isRushMenu ? (
               <>
-                <strong>{id === "rush" ? "Run complete" : "Tower complete"}</strong>
-                <span>
-                  {config.unit} · {stats.score}
-                </span>
-                <button onClick={restart}>Play again</button>
+                <strong>Neon Rush</strong>
+                <span>Try a steady untimed lane drill before starting a live run.</span>
+                <RushLegend />
+                <div className="arcade-actions">
+                  <button type="button" onClick={onStartScored}>
+                    Start scored run
+                  </button>
+                  <button type="button" className="arcade-secondary" onClick={onStartPractice}>
+                    Practice mode
+                  </button>
+                </div>
               </>
+            ) : stats.over ? (
+              isRushPractice && stats.practice ? (
+                <>
+                  <strong>Practice complete</strong>
+                  <span>
+                    Crystals {stats.practice.crystals}/{stats.practice.total} · Bumps{" "}
+                    {stats.practice.hits}
+                  </span>
+                  <span className="arcade-note">
+                    Practice activity stays separate from live runs.
+                  </span>
+                  <div className="arcade-actions">
+                    <button type="button" onClick={onStartScored}>
+                      Start scored run
+                    </button>
+                    <button type="button" className="arcade-secondary" onClick={restart}>
+                      Restart practice
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <strong>{id === "rush" ? "Run complete" : "Tower complete"}</strong>
+                  <span>
+                    {config.unit} · {stats.score}
+                  </span>
+                  <div className="arcade-actions">
+                    <button type="button" onClick={restart}>
+                      Play again
+                    </button>
+                    {isRush && (
+                      <button type="button" className="arcade-secondary" onClick={onStartPractice}>
+                        Practice mode
+                      </button>
+                    )}
+                  </div>
+                </>
+              )
             ) : (
               <>
                 <strong>Paused</strong>
                 {id === "farm" && <span>Ferries and crops keep going.</span>}
-                <button onClick={() => setPaused(false)}>Resume</button>
+                <div className="arcade-actions">
+                  <button type="button" onClick={() => setPaused(false)}>
+                    Resume
+                  </button>
+                  {isRushPractice && (
+                    <>
+                      <button type="button" className="arcade-secondary" onClick={restart}>
+                        Restart practice
+                      </button>
+                      <button type="button" className="arcade-secondary" onClick={onStartScored}>
+                        Start scored run
+                      </button>
+                    </>
+                  )}
+                  {isRush && !isRushPractice && (
+                    <button type="button" className="arcade-secondary" onClick={onStartPractice}>
+                      Practice mode
+                    </button>
+                  )}
+                </div>
               </>
             )}
           </div>
         )}
       </div>
-      <div className="arcade-controls">{config.controls}</div>
+      {isRush ? (
+        <div className="arcade-controls rush-controls">
+          <div className="rush-hints" aria-label="Controls">
+            <span className="rush-hint-pill">Tap left / right</span>
+            <span className="rush-hint-pill">
+              <kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd>
+            </span>
+          </div>
+          {isRushPractice && !stats.over && (
+            <div className="rush-quick-actions">
+              <button type="button" onClick={restart}>
+                Restart practice
+              </button>
+              <button type="button" className="rush-quick-primary" onClick={onStartScored}>
+                Start scored run
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="arcade-controls">{config.controls}</div>
+      )}
     </>
   );
 }

@@ -54,13 +54,36 @@ export function start(
   renderer.shadowMap.enabled = !!game.shadows;
   renderer.shadowMap.type = T.PCFShadowMap;
   let paused = false,
+    hidden = document.hidden,
     frame = 0,
     last = 0,
     elapsed = 0;
+  function isPaused() {
+    return paused || hidden;
+  }
+  function syncLoop() {
+    if (isPaused()) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      last = 0;
+    } else if (!frame) {
+      last = 0;
+      frame = requestAnimationFrame(animate);
+    }
+  }
+  function handleVisibility() {
+    hidden = document.hidden;
+    syncLoop();
+  }
   // Ease the pixel budget down on slower GPUs without resizing the canvas every frame.
   let quality = 1;
   let slowFrames = 0;
   function animate(now: number) {
+    if (isPaused()) {
+      frame = 0;
+      last = 0;
+      return;
+    }
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
     if (quality > 0.65) {
       slowFrames = dt > 0.024 ? slowFrames + 1 : Math.max(0, slowFrames - 1);
@@ -83,13 +106,13 @@ export function start(
     const scale = quality * Math.min(window.devicePixelRatio, 2, Math.sqrt(1_750_000 / (w * h)));
     renderer.setSize(Math.round(w * scale), Math.round(h * scale), false);
     game.resize(w / h);
-    game.tick(0, elapsed);
+    if (!isPaused()) game.tick(0, elapsed);
     renderer.render(scene, game.camera);
   }
   function pointer(event: PointerEvent) {
     if (game.release && !event.isPrimary) return;
     const drag = event.type === "pointermove";
-    if (paused || (drag && !canvas.hasPointerCapture(event.pointerId))) return;
+    if (isPaused() || (drag && !canvas.hasPointerCapture(event.pointerId))) return;
     const rect = canvas.getBoundingClientRect();
     const x = (2 * (event.clientX - rect.left)) / rect.width - 1;
     const y = 1 - (2 * (event.clientY - rect.top)) / rect.height;
@@ -106,7 +129,7 @@ export function start(
     game.tap(x, y, drag);
   }
   function key(event: KeyboardEvent) {
-    if (paused || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (isPaused() || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
     if (!["ArrowLeft", "ArrowRight", "KeyA", "KeyD", "Space"].includes(event.code)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -115,27 +138,24 @@ export function start(
   }
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
+  document.addEventListener("visibilitychange", handleVisibility);
   canvas.addEventListener("keydown", key);
   canvas.addEventListener("pointerdown", pointer);
   canvas.addEventListener("pointermove", pointer);
   if (game.release) canvas.addEventListener("pointerup", pointer);
   canvas.addEventListener("webglcontextlost", fail);
   resize();
-  frame = requestAnimationFrame(animate);
+  syncLoop();
   return {
     action(command) {
-      if (paused) return;
+      if (isPaused()) return;
       unlock();
       game.action?.(command);
     },
     pause(value) {
       if (value === paused) return;
       paused = value;
-      if (paused) cancelAnimationFrame(frame);
-      else {
-        last = 0;
-        frame = requestAnimationFrame(animate);
-      }
+      syncLoop();
     },
     setCalm: game.setCalm,
     setVolume(value) {
@@ -149,6 +169,7 @@ export function start(
     dispose() {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      document.removeEventListener("visibilitychange", handleVisibility);
       canvas.removeEventListener("keydown", key);
       canvas.removeEventListener("pointerdown", pointer);
       canvas.removeEventListener("pointermove", pointer);
