@@ -18,6 +18,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { PROBLEM_MAP, TOPICS, UNIQUE_PROBLEM_IDS } from "@/data/problems";
+import { buildProgressCsv, progressCsvFilename } from "@/lib/progress-csv";
 import {
   progressExportSchema,
   progressRepo,
@@ -96,6 +97,22 @@ function ProgressPage() {
     // Let the browser start consuming the blob before releasing its URL.
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast.success("Progress download started.");
+  };
+
+  const exportProgressCsv = () => {
+    const { csv, rowCount } = buildProgressCsv(progress);
+    if (rowCount === 0) {
+      toast.info("No tracked progress yet to export as CSV.");
+      return;
+    }
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = progressCsvFilename();
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success(`CSV export started (${rowCount} ${rowCount === 1 ? "problem" : "problems"}).`);
   };
 
   const importProgress = async (file?: File) => {
@@ -219,6 +236,9 @@ function ProgressPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" size="sm" onClick={exportProgress}>
               <Download aria-hidden="true" /> Export
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={exportProgressCsv}>
+              <Download aria-hidden="true" /> Export CSV
             </Button>
             {canRestore && (
               <>
