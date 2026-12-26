@@ -74,12 +74,23 @@ function ProgressPage() {
   const canRestore = ready && owner === "guest";
   const restoreAllowed = useRef(false);
   const importInput = useRef<HTMLInputElement>(null);
+  const importButton = useRef<HTMLButtonElement>(null);
+  const importRequestId = useRef(0);
   const [importMode, setImportMode] = useState<"merge" | "replace">("merge");
+  const [pendingReplaceFile, setPendingReplaceFile] = useState<{
+    file: File;
+    requestId: number;
+  } | null>(null);
 
   useEffect(() => {
     restoreAllowed.current = canRestore;
+    importRequestId.current += 1;
+
+    if (!canRestore) setPendingReplaceFile(null);
+
     return () => {
       restoreAllowed.current = false;
+      importRequestId.current += 1;
     };
   }, [canRestore]);
 
@@ -98,25 +109,81 @@ function ProgressPage() {
     toast.success("Progress download started.");
   };
 
-  const importProgress = async (file?: File) => {
+  const importProgress = async (
+    file?: File,
+    mode: "merge" | "replace" = importMode,
+    requestId = importRequestId.current,
+  ) => {
     if (!file) return;
+
     try {
       const parsed: unknown = JSON.parse(await file.text());
+
+      if (requestId !== importRequestId.current || !restoreAllowed.current) {
+        return;
+      }
+
       const result = progressExportSchema.safeParse(parsed);
+
       if (!result.success) {
         toast.error("This file is not a valid DSA progress export.");
         return;
       }
-      if (!restoreAllowed.current || !progressRepo.importProgress(result.data.progress, importMode))
+
+      if (!restoreAllowed.current) return;
+
+      if (!progressRepo.importProgress(result.data.progress, mode)) {
         return;
-      toast.success(
-        importMode === "merge" ? "Progress imported and merged." : "Progress replaced.",
-      );
+      }
+
+      toast.success(mode === "merge" ? "Progress imported and merged." : "Progress replaced.");
     } catch {
-      toast.error("Could not read this file. Choose a valid JSON progress export.");
+      if (requestId === importRequestId.current) {
+        toast.error("Could not read this file. Choose a valid JSON progress export.");
+      }
     } finally {
-      if (importInput.current) importInput.current.value = "";
+      if (requestId === importRequestId.current && importInput.current) {
+        importInput.current.value = "";
+      }
     }
+  };
+  const handleImportFile = async (file?: File) => {
+    if (!file) return;
+
+    const requestId = ++importRequestId.current;
+
+    setPendingReplaceFile(null);
+
+    if (importMode === "replace") {
+      try {
+        const parsed: unknown = JSON.parse(await file.text());
+
+        if (requestId !== importRequestId.current || !restoreAllowed.current) {
+          return;
+        }
+
+        const result = progressExportSchema.safeParse(parsed);
+
+        if (!result.success) {
+          toast.error("This file is not a valid DSA progress export.");
+          return;
+        }
+
+        setPendingReplaceFile({ file, requestId });
+      } catch {
+        if (requestId === importRequestId.current) {
+          toast.error("Could not read this file. Choose a valid JSON progress export.");
+        }
+      } finally {
+        if (requestId === importRequestId.current && importInput.current) {
+          importInput.current.value = "";
+        }
+      }
+
+      return;
+    }
+
+    void importProgress(file, "merge", requestId);
   };
 
   const total = UNIQUE_PROBLEM_IDS.length;
@@ -254,11 +321,55 @@ function ProgressPage() {
                   accept=".json,application/json"
                   hidden
                   aria-label="Choose a progress export file"
-                  onChange={(event) => void importProgress(event.target.files?.[0])}
+                  onChange={(event) => handleImportFile(event.target.files?.[0])}
                 />
-                <Button type="button" size="sm" onClick={() => importInput.current?.click()}>
+                <Button
+                  ref={importButton}
+                  type="button"
+                  size="sm"
+                  onClick={() => importInput.current?.click()}
+                >
                   <Upload aria-hidden="true" /> Import
                 </Button>
+                <AlertDialog
+                  open={!!pendingReplaceFile}
+                  onOpenChange={(open) => {
+                    if (!open) {
+                      setPendingReplaceFile(null);
+                      if (importInput.current) importInput.current.value = "";
+                    }
+                  }}
+                >
+                  <AlertDialogContent
+                    onCloseAutoFocus={(event) => {
+                      event.preventDefault();
+                      importButton.current?.focus();
+                    }}
+                  >
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Replace local progress?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        This will replace all your existing local progress with the selected backup.
+                        This action cannot be undone.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction
+                        onClick={() => {
+                          const pending = pendingReplaceFile;
+                          setPendingReplaceFile(null);
+
+                          if (pending) {
+                            void importProgress(pending.file, "replace", pending.requestId);
+                          }
+                        }}
+                      >
+                        Replace progress
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button type="button" variant="destructive" size="sm">
