@@ -23,7 +23,7 @@ for migration in supabase/migrations/*.sql; do
   name=${migration##*/}
   version=${name%%_*}
   case "$scope/$name" in
-    telemetry/*_telemetry*.sql|telemetry/*_add_vercel_speed_insights.sql|telemetry/*_create_referral_analytics.sql|community/*_community_program.sql|community/*_community_contributors.sql|community/*_community_leaderboard.sql|progress/*_add_problem_whiteboards.sql|progress/*_queue_whiteboard_saves.sql|progress/*_schedule_progress_reviews.sql)
+    telemetry/*_telemetry*.sql|telemetry/*_add_vercel_speed_insights.sql|telemetry/*_create_referral_analytics.sql|community/*_community_program.sql|community/*_community_contributors.sql|community/*_community_leaderboard.sql|progress/20261221120000_schedule_progress_reviews.sql)
       if ! compgen -G "$workdir/supabase/migrations/${version}_*.sql" > /dev/null; then
         cp "$migration" "$workdir/supabase/migrations/"
       fi

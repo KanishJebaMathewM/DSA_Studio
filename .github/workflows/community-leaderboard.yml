@@ -7,8 +7,6 @@ on:
       - ".github/workflows/community-leaderboard.yml"
       - "scripts/deploy-telemetry-migrations.sh"
       - "supabase/migrations/*_community_*.sql"
-      - "supabase/migrations/*_add_problem_whiteboards.sql"
-      - "supabase/migrations/*_queue_whiteboard_saves.sql"
       - "supabase/migrations/*_schedule_progress_reviews.sql"
       - "scripts/sync-community-leaderboard.mjs"
   schedule:
