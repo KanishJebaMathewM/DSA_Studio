@@ -194,12 +194,10 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
   const { user } = Route.useLoaderData();
-  const isStandalonePublicPage = useRouterState({
-    select: (state) =>
-      state.location.pathname.startsWith("/s/") ||
-      state.location.pathname.startsWith("/community/badge/"),
+  const isSharedSheet = useRouterState({
+    select: (state) => state.location.pathname.startsWith("/s/"),
   });
-  if (isStandalonePublicPage) return <Outlet />;
+  if (isSharedSheet) return <Outlet />;
 
   return (
     <QueryClientProvider client={queryClient}>

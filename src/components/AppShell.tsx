@@ -50,7 +50,12 @@ export function PersistentWorkspaceLayout({ children }: { children: ReactNode })
       pathname: r.location.pathname,
       hideShell:
         r.matches.length <= 1 ||
-        r.matches.some((m) => m.status === "notFound" || m.status === "error"),
+        r.matches.some(
+          (match) =>
+            match.status === "notFound" ||
+            match.status === "error" ||
+            match.routeId === "/community/badge/$githubId/$role",
+        ),
     }),
   });
 
