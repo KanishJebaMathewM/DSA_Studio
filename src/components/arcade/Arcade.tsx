@@ -27,6 +27,7 @@ import "./arcade.css";
 
 const loadGame2048 = () => import("./game2048/Game2048");
 const loadHeapHarbor = () => import("./heap-harbor/HeapHarbor");
+const loadCircuitRoutes = () => import("./circuit-routes/CircuitRoutes");
 
 function createLazyGame2048() {
   return lazy(loadGame2048);
@@ -34,6 +35,10 @@ function createLazyGame2048() {
 
 function createLazyHeapHarbor() {
   return lazy(loadHeapHarbor);
+}
+
+function createLazyCircuitRoutes() {
+  return lazy(loadCircuitRoutes);
 }
 
 interface GameErrorBoundaryProps {
@@ -107,6 +112,8 @@ export function Arcade() {
   const [LazyGame2048, setLazyGame2048] = useState(createLazyGame2048);
   const [heapHarborAttempt, setHeapHarborAttempt] = useState(0);
   const [LazyHeapHarbor, setLazyHeapHarbor] = useState(createLazyHeapHarbor);
+  const [circuitRoutesAttempt, setCircuitRoutesAttempt] = useState(0);
+  const [LazyCircuitRoutes, setLazyCircuitRoutes] = useState(createLazyCircuitRoutes);
   const escapeHandlerRef = useRef<((repeat: boolean) => boolean) | null>(null);
   const registerEscape = useCallback((handler: ((repeat: boolean) => boolean) | null) => {
     escapeHandlerRef.current = handler;
@@ -118,6 +125,10 @@ export function Arcade() {
   const retryHeapHarbor = useCallback(() => {
     setLazyHeapHarbor(createLazyHeapHarbor());
     setHeapHarborAttempt((attempt) => attempt + 1);
+  }, []);
+  const retryCircuitRoutes = useCallback(() => {
+    setLazyCircuitRoutes(createLazyCircuitRoutes());
+    setCircuitRoutesAttempt((attempt) => attempt + 1);
   }, []);
   return (
     <Dialog.Portal>
@@ -171,6 +182,27 @@ export function Arcade() {
               }
             >
               <LazyHeapHarbor
+                audio={audio}
+                toggleAudio={() => setAudio((enabled) => !enabled)}
+                back={() => setGame(null)}
+              />
+            </Suspense>
+          </GameErrorBoundary>
+        ) : game === "circuit-routes" ? (
+          <GameErrorBoundary
+            key={circuitRoutesAttempt}
+            title="Circuit Routes"
+            onRetry={retryCircuitRoutes}
+            onBack={() => setGame(null)}
+          >
+            <Suspense
+              fallback={
+                <div className="arcade-overlay" role="status">
+                  Loading game…
+                </div>
+              }
+            >
+              <LazyCircuitRoutes
                 audio={audio}
                 toggleAudio={() => setAudio((enabled) => !enabled)}
                 back={() => setGame(null)}
