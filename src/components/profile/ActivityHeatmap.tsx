@@ -55,7 +55,7 @@ export function ActivityHeatmap({ activity }: { activity: Record<string, number>
         month = { key: monthKey, label: MONTH_NAMES[date.getUTCMonth()], cells: [] };
         months.push(month);
       }
-      const count = activity[key] ?? 0;
+      const count = activity?.[key] ?? 0;
       total += count;
       const weekday = date.getUTCDay();
       const column =
