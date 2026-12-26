@@ -1,0 +1,277 @@
+/* Scoped styles for the lazy-loaded launch showcase modal.
+ * Overrides the global light-mode [role="dialog"] background rule in src/styles.css
+ * so the dark obsidian launch-trailer framing stays consistent across all themes.
+ */
+
+[role="dialog"].product-intro-dialog {
+  background-color: #0b0f17;
+  background-image:
+    radial-gradient(ellipse 72% 48% at 50% 0%, rgba(129, 161, 255, 0.14), transparent 72%),
+    radial-gradient(ellipse 55% 40% at 88% 92%, rgba(56, 189, 248, 0.08), transparent 70%);
+  color: #f1f5f9;
+}
+
+[role="dialog"].product-intro-dialog h2:focus,
+[role="dialog"].product-intro-dialog h2:focus-visible {
+  box-shadow: none;
+  outline: none;
+}
+
+.product-intro-stage-grid {
+  background-image:
+    linear-gradient(rgba(148, 163, 184, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.07) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.product-intro-primary-btn {
+  background-color: #81a1ff;
+  color: #0a0f1d;
+}
+
+.product-intro-primary-btn:hover {
+  background-color: #97b2ff;
+}
+
+.product-intro-primary-btn:focus-visible {
+  outline: 2px solid #c7d6ff;
+  outline-offset: 2px;
+}
+
+.product-intro-backdrop {
+  animation: intro-backdrop-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.product-intro-dialog {
+  animation: intro-dialog-in 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.intro-scene-enter {
+  animation: intro-scene-in 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.intro-layer-1 {
+  animation: intro-rise-in 420ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both;
+}
+
+.intro-layer-2 {
+  animation: intro-rise-in 460ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+}
+
+.intro-layer-3 {
+  animation: intro-rise-in 500ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both;
+}
+
+.intro-node-assemble {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: intro-node-snap 860ms cubic-bezier(0.22, 1, 0.36, 1) var(--node-delay, 0ms) both;
+}
+
+.intro-edge-draw {
+  stroke-dasharray: 240;
+  stroke-dashoffset: 240;
+  animation: intro-edge-draw 720ms cubic-bezier(0.16, 1, 0.3, 1) var(--edge-delay, 320ms) forwards;
+}
+
+.intro-ink-stroke {
+  stroke-dasharray: 320;
+  stroke-dashoffset: 320;
+  animation: intro-edge-draw 760ms cubic-bezier(0.2, 0.85, 0.3, 1) var(--ink-delay, 80ms) forwards;
+}
+
+.intro-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: intro-pulse 2200ms ease-out infinite;
+}
+
+.intro-logo-float {
+  animation: intro-logo-pop 680ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+}
+
+.intro-progress-fill {
+  transform-origin: left center;
+  animation: intro-progress-sweep var(--segment-duration, 6500ms) linear forwards;
+}
+
+.intro-graph-3d {
+  transform: perspective(680px) rotateX(22deg) rotateZ(-4deg);
+  transform-style: preserve-3d;
+  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.intro-graph-time {
+  transform: perspective(680px) rotateX(26deg) rotateY(-10deg) translateY(-4px);
+  transform-style: preserve-3d;
+  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.intro-graph-2d {
+  transform: none;
+  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.intro-bar-fill {
+  transition: width 460ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes intro-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes intro-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes intro-scene-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes intro-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes intro-node-snap {
+  0% {
+    opacity: 0;
+    transform: translate(var(--dx, 0px), var(--dy, 0px)) rotate(var(--rot, 0deg)) scale(0.68);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes intro-edge-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes intro-pulse {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+@keyframes intro-logo-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes intro-progress-sweep {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+[data-reduced-motion="true"] .product-intro-backdrop,
+[data-reduced-motion="true"] .product-intro-dialog,
+[data-reduced-motion="true"] .intro-scene-enter,
+[data-reduced-motion="true"] .intro-layer-1,
+[data-reduced-motion="true"] .intro-layer-2,
+[data-reduced-motion="true"] .intro-layer-3,
+[data-reduced-motion="true"] .intro-node-assemble,
+[data-reduced-motion="true"] .intro-logo-float,
+[data-reduced-motion="true"] .intro-pulse-ring,
+[data-reduced-motion="true"] .intro-progress-fill {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+[data-reduced-motion="true"] .intro-edge-draw,
+[data-reduced-motion="true"] .intro-ink-stroke {
+  animation: none !important;
+  stroke-dashoffset: 0 !important;
+}
+
+[data-reduced-motion="true"] .intro-graph-3d,
+[data-reduced-motion="true"] .intro-graph-time,
+[data-reduced-motion="true"] .intro-graph-2d,
+[data-reduced-motion="true"] .intro-bar-fill {
+  transition: none !important;
+}
+
+[data-reduced-motion="true"] .intro-pulse-ring {
+  opacity: 0 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .product-intro-backdrop,
+  .product-intro-dialog,
+  .intro-scene-enter,
+  .intro-layer-1,
+  .intro-layer-2,
+  .intro-layer-3,
+  .intro-node-assemble,
+  .intro-logo-float,
+  .intro-pulse-ring,
+  .intro-progress-fill {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .intro-edge-draw,
+  .intro-ink-stroke {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+
+  .intro-graph-3d,
+  .intro-graph-time,
+  .intro-graph-2d,
+  .intro-bar-fill {
+    transition: none !important;
+  }
+
+  .intro-pulse-ring {
+    opacity: 0 !important;
+  }
+}

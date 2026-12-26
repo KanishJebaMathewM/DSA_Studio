@@ -25,6 +25,7 @@ import { AuthProvider } from "@/lib/auth/AuthProvider";
 import { getCurrentUser } from "@/lib/auth/auth.functions";
 import { ProgressSyncProvider } from "@/lib/progress/ProgressSyncProvider";
 import { OfflineWorkspaceStatus } from "@/components/OfflineWorkspaceStatus";
+import { ProductIntroGate } from "@/components/intro/ProductIntroGate";
 import { isBrowserOffline, isOfflineStudyPath } from "@/lib/offline-workspace";
 
 function NotFoundComponent() {
@@ -213,6 +214,8 @@ function RootComponent() {
                     <OfflineWorkspaceStatus />
                     <Outlet />
                   </PersistentWorkspaceLayout>
+
+                  <ProductIntroGate />
 
                   <Toaster />
                   <Analytics />
