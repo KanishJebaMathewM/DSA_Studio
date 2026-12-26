@@ -344,4 +344,23 @@ describe("RevisionPage queue groups and rating preview", () => {
     expect(saved["p-legacy"].nextReviewAt).toBe("2026-12-26");
     expect(saved["p-legacy"].lastRevisedAt).toBe(clickTime.toISOString());
   });
+
+  it("renders and sorts safely when localStorage contains malformed or non-string nextReviewAt values", () => {
+    seedStorage({
+      "p-overdue": { needsRevision: true, nextReviewAt: 12345 },
+      "p-today": { needsRevision: true, nextReviewAt: true },
+      "p-legacy": { needsRevision: true, nextReviewAt: {} },
+      "p-upcoming": { needsRevision: true, nextReviewAt: "2026-12-26" },
+    });
+
+    render(<RevisionPage />);
+
+    const dueToday = screen.getByRole("region", { name: /Due today \(3\)/i });
+    expect(within(dueToday).getAllByText("Overdue Graph Problem").length).toBeGreaterThan(0);
+    expect(within(dueToday).getAllByText("Due Today DP Problem").length).toBeGreaterThan(0);
+    expect(within(dueToday).getAllByText("Legacy Flagged Array").length).toBeGreaterThan(0);
+
+    const upcoming = screen.getByRole("region", { name: /Upcoming \(1\)/i });
+    expect(within(upcoming).getAllByText("Upcoming Tree Problem").length).toBeGreaterThan(0);
+  });
 });

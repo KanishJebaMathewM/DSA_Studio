@@ -1,5 +1,5 @@
 import { useReviewDay } from "@/hooks/use-review-day";
-import { classifyRevision, type RevisionBucket } from "@/lib/revision-schedule";
+import { classifyRevision, isValidReviewDay, type RevisionBucket } from "@/lib/revision-schedule";
 import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
@@ -116,7 +116,7 @@ function RevisionPage() {
       },
       topicSlug: pl.topicSlug,
       topicName: pl.topicName,
-      nextReviewAt: entry?.nextReviewAt ?? "",
+      nextReviewAt: isValidReviewDay(entry?.nextReviewAt) ? entry.nextReviewAt : "",
       lastRevisedAt: Date.parse(entry?.lastRevisedAt ?? "") || 0,
       order: order++,
     });
