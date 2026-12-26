@@ -468,6 +468,65 @@ describe("personal notes tags & filtering", () => {
     expect(onSave.mock.calls[0][0].tags).toEqual(["Trees"]);
   });
 
+  it("commits pending tag text on Save and marks pending tag text as dirty on Cancel", async () => {
+    const onSave = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <PersonalNoteEditor
+        owner="guest"
+        initial={{
+          id: "edit-pending-1",
+          kind: "note",
+          title: "Pending Tag Note",
+          text: "Verify click-to-save",
+          tags: ["DP"],
+          strokes: [],
+          attachments: [],
+        }}
+        revision={1}
+        onSave={onSave}
+        onDelete={vi.fn()}
+        onClose={onClose}
+        restoreFocus={vi.fn()}
+      />,
+    );
+
+    const dbReq = indexedDB.open("dsa-studio-personal-notes", 1);
+    await new Promise<void>((resolve) => {
+      dbReq.onsuccess = () => {
+        const tx = dbReq.result.transaction("notes", "readwrite");
+        tx.objectStore("notes").put({
+          id: "edit-pending-1",
+          owner: "guest",
+          revision: 1,
+          updatedAt: 1,
+          kind: "note",
+          title: "Pending Tag Note",
+          text: "Verify click-to-save",
+          tags: ["DP"],
+          strokes: [],
+          attachments: [],
+        });
+        tx.oncomplete = () => resolve();
+      };
+    });
+
+    const input = screen.getByLabelText("Note tag input");
+    fireEvent.change(input, { target: { value: "Greedy" } });
+
+    // Closing with pending unsubmitted tag text triggers discard confirmation
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Save changes before closing?")).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+
+    // Clicking Save note commits the pending tag directly without requiring Enter
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].tags).toEqual(["DP", "Greedy"]);
+  });
+
   it("filters notes and blackboards in PersonalNotesLibrary with tags and text search", async () => {
     await savePersonalNote(
       "guest",

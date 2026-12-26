@@ -83,44 +83,46 @@ export function PersonalNoteEditor({
   const fileInput = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
   const confirmationTrigger = useRef<HTMLElement | null>(null);
+  const pendingTagText = normalizeNoteTag(tagInput);
+  const hasPendingTagChange =
+    Boolean(pendingTagText) && (editingTag === null || pendingTagText !== editingTag);
   const dirty =
     draft.title !== initial.title ||
     draft.text !== initial.text ||
     !noteTagsEqual(draft.tags, initial.tags) ||
+    hasPendingTagChange ||
     draft.attachments !== initial.attachments ||
     draft.strokes !== initial.strokes;
   const hasContent = Boolean(
     draft.title.trim() || draft.text.trim() || draft.attachments.length || draft.strokes.length,
   );
 
-  function addOrUpdateTags(raw: string) {
+  function resolvePendingTags(raw: string): {
+    tags: string[];
+    feedback: string;
+    ok: boolean;
+  } {
     const candidates = parseNoteTagInput(raw);
     if (!candidates.length) {
-      setTagFeedback("");
-      return;
+      return { tags: draft.tags, feedback: "", ok: true };
     }
 
     if (editingTag !== null) {
       const nextTag = candidates[0];
       const editingKey = editingTag.toLocaleLowerCase();
       const nextKey = nextTag.toLocaleLowerCase();
-      const current = draft.tags;
-      const collision = current.some(
+      const collision = draft.tags.some(
         (existing) =>
           existing.toLocaleLowerCase() === nextKey && existing.toLocaleLowerCase() !== editingKey,
       );
       if (collision) {
-        setTagFeedback(`Tag "${nextTag}" already exists.`);
-        return;
+        return { tags: draft.tags, feedback: `Tag "${nextTag}" already exists.`, ok: false };
       }
-      setDraft((prev) => ({
-        ...prev,
-        tags: prev.tags.map((tag) => (tag === editingTag ? nextTag : tag)),
-      }));
-      setEditingTag(null);
-      setTagInput("");
-      setTagFeedback("");
-      return;
+      return {
+        tags: draft.tags.map((tag) => (tag === editingTag ? nextTag : tag)),
+        feedback: "",
+        ok: true,
+      };
     }
 
     let duplicate = "";
@@ -140,15 +142,24 @@ export function PersonalNoteEditor({
       seen.add(key);
       next.push(candidate);
     }
-    setDraft((prev) => ({ ...prev, tags: next }));
-    setTagInput("");
-    if (limitHit) {
-      setTagFeedback(`You can add up to ${MAX_NOTE_TAGS} tags.`);
-    } else if (duplicate) {
-      setTagFeedback(`Tag "${duplicate}" is already added.`);
-    } else {
-      setTagFeedback("");
+    const feedback = limitHit
+      ? `You can add up to ${MAX_NOTE_TAGS} tags.`
+      : duplicate
+        ? `Tag "${duplicate}" is already added.`
+        : "";
+    return { tags: next, feedback, ok: !limitHit && !duplicate };
+  }
+
+  function addOrUpdateTags(raw: string) {
+    const result = resolvePendingTags(raw);
+    if (editingTag !== null && !result.ok) {
+      setTagFeedback(result.feedback);
+      return;
     }
+    setDraft((prev) => ({ ...prev, tags: result.tags }));
+    setEditingTag(null);
+    setTagInput("");
+    setTagFeedback(result.feedback);
   }
 
   function handleTagKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -222,9 +233,23 @@ export function PersonalNoteEditor({
 
   async function save() {
     setError("");
+    let nextDraft = draft;
+    if (tagInput.trim()) {
+      const resolved = resolvePendingTags(tagInput);
+      if (!resolved.ok) {
+        setTagFeedback(resolved.feedback);
+        tagInputRef.current?.focus();
+        return;
+      }
+      nextDraft = { ...draft, tags: resolved.tags };
+      setDraft(nextDraft);
+      setEditingTag(null);
+      setTagInput("");
+      setTagFeedback("");
+    }
     setBusy(true);
     try {
-      const saved = await savePersonalNote(owner, draft, revision);
+      const saved = await savePersonalNote(owner, nextDraft, revision);
       confirmationTrigger.current = null;
       onSave(saved);
     } catch (cause) {
