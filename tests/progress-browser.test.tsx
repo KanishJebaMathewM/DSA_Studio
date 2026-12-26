@@ -102,6 +102,171 @@ afterEach(() => {
 });
 
 describe("browser progress repository", () => {
+  it("reclaims a completed import after two tabs interleave their final receipts", () => {
+    const firstTab = createOfflineQueue(USER_A, localStorage);
+    const secondTab = createOfflineQueue(USER_A, localStorage);
+    firstTab.enqueueImport({ first: entry(), last: entry() });
+    const [first, last] = firstTab.read();
+    expect(secondTab.read()).toEqual([first, last]);
+
+    // Pause the first tab just before its receipt becomes visible.
+    const original = Storage.prototype.setItem;
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      secondTab.acknowledge(last.id);
+      original.call(this, key, value);
+    });
+    firstTab.acknowledge(first.id);
+    write.mockRestore();
+
+    const reloaded = createOfflineQueue(USER_A, localStorage);
+    expect(reloaded.read()).toEqual([]);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("publishes the full import before another tab can drain and acknowledge a newer edit", () => {
+    const importer = createOfflineQueue(USER_A, localStorage);
+    const other = createOfflineQueue(USER_A, localStorage);
+    const original = Storage.prototype.setItem;
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      original.call(this, key, value);
+      const edit = other.enqueuePatch("last", { notes: "newer" });
+      const pending = other.read();
+      expect(pending).toHaveLength(3);
+      expect(pending.at(-1)).toEqual(edit);
+      other.acknowledge(pending[0].id);
+      const resumed = createOfflineQueue(USER_A, localStorage);
+      expect(resumed.read()).toEqual(pending.slice(1));
+      resumed.acknowledge(pending[1].id);
+      resumed.acknowledge(edit.id);
+    });
+    importer.enqueueImport({ first: entry(), last: entry({ notes: "backup" }) });
+    write.mockRestore();
+    expect(importer.read()).toEqual([]);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("orders a concurrent edit after the whole visible import", async () => {
+    const { repository, server } = setup();
+    await repository.sync();
+    const secondTab = createOfflineQueue(USER_A, localStorage);
+    const original = Storage.prototype.setItem;
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      original.call(this, key, value);
+      secondTab.enqueuePatch("last", { notes: "newer" });
+    });
+    expect(
+      repository.importProgress({
+        first: entry(),
+        middle: entry(),
+        last: entry({ notes: "backup" }),
+      }),
+    ).toBe(true);
+    write.mockRestore();
+    expect(repository.getSnapshot().progress.last.notes).toBe("newer");
+    const operations = secondTab.read();
+    expect(operations[3].sequence).toBeGreaterThan(operations[2].sequence);
+    expect(await repository.sync()).toBe(true);
+    expect(server.get("last")?.notes).toBe("newer");
+    expect(secondTab.read()).toEqual([]);
+  });
+
+  it("coalesces a burst of account storage events and reads the last write", async () => {
+    vi.useFakeTimers();
+    const { repository } = setup();
+    await repository.sync();
+    repository.start();
+    const notify = vi.fn();
+    repository.subscribe(notify);
+    const queue = createOfflineQueue(USER_A, localStorage);
+    for (let i = 0; i < 10; i++) {
+      const op = queue.enqueuePatch("item", { notes: String(i) });
+      const key = getQueuePrefix(USER_A) + op.id;
+      window.dispatchEvent(new StorageEvent("storage", { key, storageArea: localStorage }));
+    }
+    expect(notify).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(40);
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(repository.getSnapshot().progress.item.notes).toBe("9");
+  });
+
+  it("rejects oversized imports atomically and clears the error on a valid retry", async () => {
+    const { repository } = setup();
+    await repository.sync();
+    const invalid = { good: entry(), ["\u20ac".repeat(342)]: entry() };
+    expect(repository.importProgress(invalid)).toBe(false);
+    expect(repository.getSnapshot().pending).toBe(0);
+    expect(repository.importProgress({ good: entry() })).toBe(true);
+    expect(repository.getSnapshot().error).toBeNull();
+  });
+
+  it("preserves old oversized operations for recovery without blocking sync", async () => {
+    const queue = createOfflineQueue(USER_A, localStorage);
+    const op = queue.enqueuePatch("old", { notes: "keep this" });
+    const key = getQueuePrefix(USER_A) + op.id;
+    const legacy = { ...op, problemId: "x".repeat(4000) };
+    localStorage.setItem(key, JSON.stringify(legacy));
+    queue.enqueuePatch("valid", { completed: true });
+    const { repository, save, server } = setup();
+    expect(await repository.sync()).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(server.get("valid")?.completed).toBe(true);
+    expect(repository.getSnapshot().skippedCount).toBe(1);
+    expect(repository.getSkipped()).toEqual([legacy]);
+    expect(localStorage.getItem(key)).toBe(JSON.stringify(legacy));
+    expect(setup(USER_B).repository.getSkipped()).toEqual([]);
+    expect(setup().repository.getSkipped()).toEqual([legacy]);
+  });
+
+  it("merges imports through the account queue and shares them with another tab", async () => {
+    const { repository, server } = setup(USER_A, { existing: entry({ bookmarked: true }) });
+    const backup = { imported: entry({ notes: "from backup" }) };
+    localStorage.setItem(GUEST_KEY, "{}");
+    expect(repository.importProgress(backup)).toBe(false);
+    await repository.sync();
+    const other = setup().repository;
+    other.start();
+    expect(repository.importProgress(backup)).toBe(true);
+    const [operation] = createOfflineQueue(USER_A, localStorage).read();
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: getQueuePrefix(USER_A) + operation.id,
+      }),
+    );
+    expect(other.getSnapshot().progress.imported).toEqual(backup.imported);
+    other.dispose();
+    expect(await repository.sync()).toBe(true);
+    expect(server.get("existing")?.bookmarked).toBe(true);
+    expect(server.get("imported")).toEqual(backup.imported);
+    expect(localStorage.getItem(GUEST_KEY)).toBe("{}");
+    expect(createOfflineQueue(USER_B, localStorage).read()).toEqual([]);
+  });
+
+  it("rejects invalid backups before queuing any entries and blocks disposed imports", async () => {
+    const { repository } = setup();
+    await repository.sync();
+    expect(
+      repository.importProgress({
+        valid: entry(),
+        invalid: entry({ completedAt: "invalid" }),
+      }),
+    ).toBe(false);
+    repository.dispose();
+    expect(repository.importProgress({ valid: entry() })).toBe(false);
+    expect(createOfflineQueue(USER_A, localStorage).read()).toEqual([]);
+  });
+
   it("loads and persists confirmed cloud progress", async () => {
     const { repository } = setup(USER_A, {
       "two-sum": entry({

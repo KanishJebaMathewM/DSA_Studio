@@ -3,7 +3,6 @@ import {
   scheduleFields,
   setRevision,
   type Rating,
-  type ReviewSchedule,
 } from "./revision-schedule.ts";
 import { z } from "zod";
 import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
@@ -34,17 +33,9 @@ import {
   type GuestRecoveryOp,
 } from "./progress/guest-progress-indexeddb.ts";
 
-export interface ProgressEntry extends ReviewSchedule {
-  completed: boolean;
-  needsRevision: boolean;
-  bookmarked: boolean;
-  notes: string;
-  whiteboard: string;
-  completedAt: string | null;
-  lastRevisedAt: string | null;
-}
-
-export type ProgressMap = Record<string, ProgressEntry>;
+import { fitsProblemIdLimit } from "./progress/progress.types.ts";
+import type { ProgressEntry, ProgressMap } from "./progress/progress.types";
+export type { ProgressEntry, ProgressMap } from "./progress/progress.types";
 
 const exportEntrySchema = z.object({
   ...scheduleFields,
@@ -59,6 +50,7 @@ const exportEntrySchema = z.object({
 
 const exportProblemIdSchema = z
   .string()
+  .refine(fitsProblemIdLimit, "Problem ID is too long.")
   .refine((id) => id.trim() !== "" && !id.includes("\0") && !Object.hasOwn(Object.prototype, id));
 
 export const progressExportSchema = z.object({
@@ -117,7 +109,10 @@ export function attachCloudProgress(repository: BrowserProgressRepository): () =
 
   unsubscribeCloud?.();
 
+  window.removeEventListener("storage", onStorage);
   activeCloud = repository;
+  // A failed guest write still belongs to this tab after the listener changes.
+  if (hasPending()) scheduleCommit();
 
   unsubscribeCloud = repository.subscribe(notify);
 
@@ -133,9 +128,11 @@ export function attachCloudProgress(repository: BrowserProgressRepository): () =
     unsubscribeCloud = undefined;
 
     activeCloud = null;
+    if (listeners.size) window.addEventListener("storage", onStorage);
 
-    // Reload guest progress when returning to guest mode.
+    // Retry even when no guest tab sends another storage event.
     cache = null;
+    if (hasPending()) scheduleCommit();
 
     notify();
   };
@@ -1053,7 +1050,8 @@ export const progressRepo = {
   },
 
   importProgress(imported: ProgressMap, mode: "merge" | "replace"): boolean {
-    if (cloudRepository()) return false;
+    const cloud = cloudRepository();
+    if (cloud) return mode === "merge" && cloud.importProgress(imported);
 
     if (mode === "replace") {
       pending.clear();
@@ -1122,7 +1120,7 @@ function onStorage(event: StorageEvent): void {
 }
 
 function subscribe(callback: () => void): () => void {
-  if (listeners.size === 0 && isBrowser()) {
+  if (listeners.size === 0 && isBrowser() && !activeCloud) {
     cache = null;
 
     window.addEventListener("storage", onStorage);
@@ -1144,7 +1142,7 @@ function subscribe(callback: () => void): () => void {
 // ==========================================
 
 export function useProgressActions() {
-  const { repository, ready } = useProgressAccess();
+  const { owner, repository, ready } = useProgressAccess();
 
   return useMemo(() => {
     function apply(id: string, patch: EntryPatch): boolean {
@@ -1167,6 +1165,12 @@ export function useProgressActions() {
 
       toggleNeedsRevision(id: string): void {
         apply(id, (entry) => setRevision(!entry.needsRevision));
+      },
+
+      importProgress(imported: ProgressMap, mode: "merge" | "replace"): boolean {
+        if (!ready || repository !== cloudRepository()) return false;
+        if (!repository && owner !== "guest") return false;
+        return progressRepo.importProgress(imported, mode);
       },
 
       markCompleted(id: string): void {
@@ -1209,7 +1213,7 @@ export function useProgressActions() {
         return saveGuestWhiteboard(id, whiteboard);
       },
     };
-  }, [repository, ready]);
+  }, [owner, repository, ready]);
 }
 
 export function useProgress(): ProgressMap {

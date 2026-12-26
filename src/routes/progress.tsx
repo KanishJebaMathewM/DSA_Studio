@@ -20,7 +20,7 @@ import {
 import { PROBLEM_MAP, TOPICS, UNIQUE_PROBLEM_IDS } from "@/data/problems";
 import {
   progressExportSchema,
-  progressRepo,
+  useProgressActions,
   useProgress,
   useProgressAccess,
 } from "@/lib/progress-store";
@@ -71,7 +71,9 @@ function topicStats(slug: string, progress: ReturnType<typeof useProgress>) {
 function ProgressPage() {
   const progress = useProgress();
   const { owner, ready } = useProgressAccess();
-  const canRestore = ready && owner === "guest";
+  const { importProgress: restore } = useProgressActions();
+  const isGuest = owner === "guest";
+  const canRestore = ready;
   const restoreAllowed = useRef(false);
   const importInput = useRef<HTMLInputElement>(null);
   const [importMode, setImportMode] = useState<"merge" | "replace">("merge");
@@ -81,7 +83,7 @@ function ProgressPage() {
     return () => {
       restoreAllowed.current = false;
     };
-  }, [canRestore]);
+  }, [canRestore, owner]);
 
   const exportProgress = () => {
     const payload = { version: 1 as const, progress };
@@ -107,8 +109,15 @@ function ProgressPage() {
         toast.error("This file is not a valid DSA progress export.");
         return;
       }
-      if (!restoreAllowed.current || !progressRepo.importProgress(result.data.progress, importMode))
+      if (!restoreAllowed.current) return;
+      if (!restore(result.data.progress, isGuest ? importMode : "merge")) {
+        toast.error("Could not import the full backup. Check your progress and try again.");
         return;
+      }
+      if (!isGuest) {
+        toast.success("Backup queued for account sync.");
+        return;
+      }
       toast.success(
         importMode === "merge" ? "Progress imported and merged." : "Progress replaced.",
       );
@@ -211,9 +220,9 @@ function ProgressPage() {
               Data
             </h3>
             <p className="mt-1 text-fluid-xs text-muted-foreground">
-              {canRestore
+              {isGuest
                 ? "Back up local progress or restore a backup."
-                : "Download your synced progress. Import and reset are available in guest mode."}
+                : "Import merges into your account and overwrites matching problems, including notes."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -222,31 +231,33 @@ function ProgressPage() {
             </Button>
             {canRestore && (
               <>
-                <Select
-                  value={importMode}
-                  onValueChange={(value) => setImportMode(value as "merge" | "replace")}
-                >
-                  <SelectTrigger
-                    aria-label="Import behavior"
-                    className="h-8 w-auto min-w-[165px] cursor-pointer rounded-md border border-input bg-background px-2 text-xs transition-colors hover:bg-accent hover:text-accent-foreground"
+                {isGuest && (
+                  <Select
+                    value={importMode}
+                    onValueChange={(value) => setImportMode(value as "merge" | "replace")}
                   >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem
-                      value="merge"
-                      className="cursor-pointer text-xs focus:bg-accent focus:text-accent-foreground"
+                    <SelectTrigger
+                      aria-label="Import behavior"
+                      className="h-8 w-auto min-w-[165px] cursor-pointer rounded-md border border-input bg-background px-2 text-xs transition-colors hover:bg-accent hover:text-accent-foreground"
                     >
-                      Merge
-                    </SelectItem>
-                    <SelectItem
-                      value="replace"
-                      className="cursor-pointer text-xs focus:bg-accent focus:text-accent-foreground"
-                    >
-                      Replace local progress
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem
+                        value="merge"
+                        className="cursor-pointer text-xs focus:bg-accent focus:text-accent-foreground"
+                      >
+                        Merge
+                      </SelectItem>
+                      <SelectItem
+                        value="replace"
+                        className="cursor-pointer text-xs focus:bg-accent focus:text-accent-foreground"
+                      >
+                        Replace local progress
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
 
                 <input
                   ref={importInput}
@@ -259,33 +270,35 @@ function ProgressPage() {
                 <Button type="button" size="sm" onClick={() => importInput.current?.click()}>
                   <Upload aria-hidden="true" /> Import
                 </Button>
-                <AlertDialog>
-                  <AlertDialogTrigger asChild>
-                    <Button type="button" variant="destructive" size="sm">
-                      <RotateCcw aria-hidden="true" /> Reset
-                    </Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Reset all progress?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        This removes all saved completions, bookmarks, revision flags, and notes
-                        from this browser. This action cannot be undone.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel>Cancel</AlertDialogCancel>
-                      <AlertDialogAction
-                        onClick={() => {
-                          if (restoreAllowed.current && progressRepo.importProgress({}, "replace"))
-                            toast.success("Local progress reset.");
-                        }}
-                      >
-                        Reset progress
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
+                {isGuest && (
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button type="button" variant="destructive" size="sm">
+                        <RotateCcw aria-hidden="true" /> Reset
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Reset all progress?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          This removes all saved completions, bookmarks, revision flags, and notes
+                          from this browser. This action cannot be undone.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                          onClick={() => {
+                            if (restoreAllowed.current && restore({}, "replace"))
+                              toast.success("Local progress reset.");
+                          }}
+                        >
+                          Reset progress
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                )}
               </>
             )}
           </div>

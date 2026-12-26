@@ -1,4 +1,25 @@
-import type { ProgressEntry } from "../progress-store";
+import type { ReviewSchedule } from "../revision-schedule";
+
+// Leave room for the account UUID and index overhead in the composite key.
+export const MAX_PROBLEM_ID_BYTES = 1024;
+
+const encoder = new TextEncoder();
+
+export function fitsProblemIdLimit(id: string): boolean {
+  return id.length <= MAX_PROBLEM_ID_BYTES && encoder.encode(id).length <= MAX_PROBLEM_ID_BYTES;
+}
+
+export interface ProgressEntry extends ReviewSchedule {
+  completed: boolean;
+  needsRevision: boolean;
+  bookmarked: boolean;
+  notes: string;
+  whiteboard: string;
+  completedAt: string | null;
+  lastRevisedAt: string | null;
+}
+
+export type ProgressMap = Record<string, ProgressEntry>;
 
 export type ProgressPatch = Partial<ProgressEntry>;
 

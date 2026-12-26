@@ -1,8 +1,12 @@
 import { z } from "zod";
 
-import { progressSessionSchema, saveProgressSchema } from "./progress.schemas";
+import {
+  progressSessionSchema,
+  saveProgressSchema,
+  storedProblemIdSchema,
+} from "./progress.schemas";
 
-import type { ProgressPatch } from "./progress.types";
+import { fitsProblemIdLimit, type ProgressMap, type ProgressPatch } from "./progress.types";
 
 const QUEUE_PREFIX = "dsa-studio:progress-queue:v1:";
 
@@ -23,7 +27,12 @@ const resetOperationSchema = z.strictObject({
   kind: z.literal("reset"),
 });
 
-const operationSchema = z.discriminatedUnion("kind", [patchOperationSchema, resetOperationSchema]);
+// Read older v1 entries before applying the stricter admission limit. Ownership
+// and patch validation must still run before an entry can be set aside.
+const operationSchema = z.discriminatedUnion("kind", [
+  patchOperationSchema.extend({ problemId: storedProblemIdSchema }),
+  resetOperationSchema,
+]);
 
 export type ProgressOperation = z.infer<typeof operationSchema>;
 
@@ -42,8 +51,7 @@ export function getQueuePrefix(userId: string): string {
  * Persistent queue containing only one account's
  * unsynchronized progress operations.
  *
- * Every operation has its own storage key, preventing
- * unrelated operations from overwriting each other.
+ * Each edit or complete import has its own storage key.
  */
 export function createOfflineQueue(
   userId: string,
@@ -56,7 +64,13 @@ export function createOfflineQueue(
 
   const prefix = getQueuePrefix(userId);
 
+  const batchPrefix = prefix + "import:";
+  const ackPrefix = prefix + "ack:";
+  const batchSchema = z.array(patchOperationSchema).min(1);
+  const batches = new Map<string, { key: string; ids: string[] }>();
+
   let lastSequence = 0;
+  let skipped: ProgressOperation[] = [];
   function readStorageKeys(): string[] {
     if (storage.getKeysSnapshot) {
       return storage.getKeysSnapshot();
@@ -76,16 +90,53 @@ export function createOfflineQueue(
     return keys;
   }
 
+  function removeBatch(key: string, ids: string[]): void {
+    // Remove the batch first so clearing receipts cannot revive completed edits.
+    storage.removeItem(key);
+    for (const id of ids) storage.removeItem(ackPrefix + id);
+  }
+
   function read(): ProgressOperation[] {
     const keys = readStorageKeys().filter((key) => key.startsWith(prefix));
 
     const operations: ProgressOperation[] = [];
+    const oversized: ProgressOperation[] = [];
 
+    batches.clear();
     for (const key of keys) {
+      if (key.startsWith(ackPrefix)) continue;
       const raw = storage.getItem(key);
 
       // Another tab may already have acknowledged it.
       if (raw === null) {
+        continue;
+      }
+
+      if (key.startsWith(batchPrefix)) {
+        const entries = batchSchema.parse(JSON.parse(raw));
+        const ids = entries.map((entry) => entry.id);
+        if (
+          key !== batchPrefix + ids[0] ||
+          new Set(ids).size !== ids.length ||
+          entries.some(
+            (entry) => entry.expectedUserId !== userId || entry.sequence !== entries[0].sequence,
+          )
+        ) {
+          throw new Error("Invalid progress import ownership.");
+        }
+        const batch = { key, ids };
+        const pending = entries.filter((entry) => storage.getItem(ackPrefix + entry.id) === null);
+        // Another tab can finish the batch and clear receipts during this scan.
+        if (storage.getItem(key) === null) continue;
+        // Two tabs can each write a final receipt before seeing the other one.
+        if (pending.length === 0) {
+          removeBatch(key, ids);
+          continue;
+        }
+        for (const entry of pending) {
+          batches.set(entry.id, batch);
+          operations.push(entry);
+        }
         continue;
       }
 
@@ -97,9 +148,14 @@ export function createOfflineQueue(
         throw new Error("Invalid progress queue ownership.");
       }
 
+      if (operation.kind === "patch" && !fitsProblemIdLimit(operation.problemId)) {
+        oversized.push(operation);
+        continue;
+      }
       operations.push(operation);
     }
 
+    skipped = oversized;
     return operations.sort((a, b) => a.sequence - b.sequence || a.id.localeCompare(b.id));
   }
 
@@ -116,7 +172,10 @@ export function createOfflineQueue(
   }
 
   function persist(input: ProgressOperation): ProgressOperation {
-    const operation = operationSchema.parse(input);
+    const operation =
+      input.kind === "patch"
+        ? patchOperationSchema.parse(input)
+        : resetOperationSchema.parse(input);
 
     // If persistence fails, propagate the error.
     // The caller must retain the edit and notify the UI.
@@ -140,6 +199,24 @@ export function createOfflineQueue(
     });
   }
 
+  function enqueueImport(progress: ProgressMap): void {
+    // Publish the entire backup at once so a concurrent sync sees no partial import.
+    const entries = Object.entries(progress);
+    if (!entries.length) return;
+    const sequence = nextSequence();
+    const batch = entries.map(([problemId, patch]) =>
+      patchOperationSchema.parse({
+        expectedUserId: userId,
+        problemId,
+        patch,
+        kind: "patch",
+        id: createId(),
+        sequence,
+      }),
+    );
+    storage.setItem(batchPrefix + batch[0].id, JSON.stringify(batch));
+  }
+
   function enqueueReset(): ProgressOperation {
     return persist({
       kind: "reset",
@@ -156,7 +233,22 @@ export function createOfflineQueue(
   function acknowledge(operationId: string): void {
     const id = z.uuid().parse(operationId);
 
-    storage.removeItem(`${prefix}${id}`);
+    const batch = batches.get(id);
+    if (!batch) {
+      storage.removeItem(prefix + id);
+      return;
+    }
+
+    // Independent receipts avoid concurrent tabs rewriting a stale batch.
+    if (storage.getItem(batch.key) === null) return;
+    const remaining = batch.ids.some(
+      (other) => other !== id && storage.getItem(ackPrefix + other) === null,
+    );
+    if (remaining) {
+      storage.setItem(ackPrefix + id, "1");
+      return;
+    }
+    removeBatch(batch.key, batch.ids);
   }
 
   function hasPending(): boolean {
@@ -165,8 +257,10 @@ export function createOfflineQueue(
 
   return {
     read,
+    getSkipped: (): readonly ProgressOperation[] => skipped,
     enqueuePatch,
     enqueueReset,
+    enqueueImport,
     acknowledge,
     hasPending,
   };

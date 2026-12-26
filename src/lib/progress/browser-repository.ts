@@ -11,7 +11,7 @@ import { createProgressCache, getCacheKey } from "./progress-cache";
 
 import { createProgressStorage, getBrowserStorage } from "./progress-storage";
 
-import type { ProgressPatch } from "./progress.types";
+import type { ProgressMap, ProgressPatch } from "./progress.types";
 
 const REFRESH_INTERVAL_MS = 60_000;
 const MIN_REFRESH_GAP_MS = 30_000;
@@ -20,6 +20,7 @@ const SYNC_DELAY_MS = 200;
 export interface BrowserProgressSnapshot extends CloudSnapshot {
   ready: boolean;
   hasSynced: boolean;
+  skippedCount: number;
   offline: boolean;
   storageWarning: string | null;
 }
@@ -155,6 +156,7 @@ export function createBrowserProgressRepository(options: BrowserRepositoryOption
     return {
       ...repository.getSnapshot(),
       ready,
+      skippedCount: queue.getSkipped().length,
       hasSynced: lastSuccessfulSyncAt !== undefined,
       offline: isOffline(),
       storageWarning: getStorageWarning(),
@@ -276,6 +278,14 @@ export function createBrowserProgressRepository(options: BrowserRepositoryOption
     }
   }
 
+  function importProgress(progress: ProgressMap): boolean {
+    if (disposed || !ready) return false;
+    const accepted = repository.importProgress(progress);
+    publish();
+    if (repository.getSnapshot().pending) schedule();
+    return accepted;
+  }
+
   function reset(): boolean {
     if (disposed || !ready) {
       return false;
@@ -319,6 +329,14 @@ export function createBrowserProgressRepository(options: BrowserRepositoryOption
     }
   }
 
+  let queueRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let refreshAgain = false;
+
+  function refreshQueue() {
+    repository.refreshLocal();
+    if (repository.getSnapshot().pending > 0) schedule();
+  }
+
   function onStorage(event: StorageEvent): void {
     if (disposed) return;
 
@@ -336,9 +354,17 @@ export function createBrowserProgressRepository(options: BrowserRepositoryOption
     }
 
     if (event.key.startsWith(getQueuePrefix(userId))) {
-      repository.refreshLocal();
-
-      if (repository.getSnapshot().pending > 0) schedule();
+      // One storage event per imported row can otherwise trigger hundreds of full scans.
+      if (queueRefreshTimer !== undefined) {
+        refreshAgain = true;
+        return;
+      }
+      refreshQueue();
+      queueRefreshTimer = setTimeout(() => {
+        queueRefreshTimer = undefined;
+        if (refreshAgain && !disposed) refreshQueue();
+        refreshAgain = false;
+      }, 32);
 
       return;
     }
@@ -418,6 +444,7 @@ export function createBrowserProgressRepository(options: BrowserRepositoryOption
     clearTimeout(syncTimer);
 
     clearInterval(refreshTimer);
+    clearTimeout(queueRefreshTimer);
 
     if (typeof window !== "undefined" && started) {
       window.removeEventListener("online", onOnline);
@@ -439,6 +466,7 @@ export function createBrowserProgressRepository(options: BrowserRepositoryOption
 
     snapshot = {
       ...repository.getSnapshot(),
+      skippedCount: 0,
       ready: false,
       hasSynced: false,
       offline: isOffline(),
@@ -454,6 +482,8 @@ export function createBrowserProgressRepository(options: BrowserRepositoryOption
     start,
     sync,
     patch,
+    importProgress,
+    getSkipped: () => disposed ? [] : queue.getSkipped(),
     saveNoteDraft,
     reset,
     subscribe,
