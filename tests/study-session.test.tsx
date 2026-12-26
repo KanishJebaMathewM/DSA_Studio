@@ -50,6 +50,56 @@ describe("buildStudyPlan", () => {
     ).toBe(true);
     expect(buildStudyPlan({ ...task, mode: "revision" }, {})).toEqual([]);
   });
+
+  it("includes overdue, due-today, and unscheduled flagged problems while excluding upcoming and duplicates", () => {
+    const [p1, p2, p3, p4] = Array.from(new Set(ALL_PLACEMENTS.map((p) => p.problemId)));
+    const progress = {
+      [p1]: { ...defaultEntry(), needsRevision: true, nextReviewAt: "2026-12-20" },
+      [p2]: { ...defaultEntry(), needsRevision: true, nextReviewAt: "2026-12-23" },
+      [p3]: { ...defaultEntry(), needsRevision: true, nextReviewAt: null },
+      [p4]: { ...defaultEntry(), needsRevision: true, nextReviewAt: "2026-12-24" },
+    };
+    const plan = buildStudyPlan(
+      { mode: "revision", topic: "all", difficulty: "all", size: 8 },
+      progress,
+      "2026-12-23",
+    );
+    const ids = plan.map((item) => item.problemId);
+    expect(ids).toContain(p1);
+    expect(ids).toContain(p2);
+    expect(ids).toContain(p3);
+    expect(ids).not.toContain(p4);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("sorts safely without throwing when progress has malformed, non-string, null, or missing nextReviewAt", () => {
+    const [p1, p2, p3, p4, p5, p6, p7] = Array.from(
+      new Set(ALL_PLACEMENTS.map((p) => p.problemId)),
+    );
+    const progress = {
+      [p1]: { ...defaultEntry(), needsRevision: true, nextReviewAt: 12345 as unknown as string },
+      [p2]: { ...defaultEntry(), needsRevision: true, nextReviewAt: true as unknown as string },
+      [p3]: { ...defaultEntry(), needsRevision: true, nextReviewAt: {} as unknown as string },
+      [p4]: { ...defaultEntry(), needsRevision: true, nextReviewAt: null },
+      [p5]: { ...defaultEntry(), needsRevision: true },
+      [p6]: { ...defaultEntry(), needsRevision: true, nextReviewAt: "2026-12-20" },
+      [p7]: { ...defaultEntry(), needsRevision: true, nextReviewAt: "2026-12-24" },
+    };
+    const plan = buildStudyPlan(
+      { mode: "revision", topic: "all", difficulty: "all", size: 8 },
+      progress,
+      "2026-12-23",
+    );
+    const ids = plan.map((item) => item.problemId);
+    expect(ids).toHaveLength(6);
+    expect(ids).toContain(p1);
+    expect(ids).toContain(p2);
+    expect(ids).toContain(p3);
+    expect(ids).toContain(p4);
+    expect(ids).toContain(p5);
+    expect(ids).toContain(p6);
+    expect(ids).not.toContain(p7);
+  });
 });
 
 describe("persisted study sessions", () => {

@@ -1178,8 +1178,13 @@ export function useProgressActions() {
       flagForRevision(id: string): boolean {
         return apply(id, setRevision(true));
       },
-      markReviewed(id: string, rating: Rating): boolean {
-        return apply(id, (entry) => rateRevision(entry, rating));
+      markReviewed(
+        id: string,
+        rating: Rating,
+        previewedAt = new Date(),
+        reviewedAt = previewedAt,
+      ): boolean {
+        return apply(id, (entry) => rateRevision(entry, rating, previewedAt, reviewedAt));
       },
       setNotes(id: string, notes: string): void {
         if (!ready) return;

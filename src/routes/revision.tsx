@@ -1,5 +1,5 @@
 import { useReviewDay } from "@/hooks/use-review-day";
-import { isDue } from "@/lib/revision-schedule";
+import { classifyRevision, isValidReviewDay, type RevisionBucket } from "@/lib/revision-schedule";
 import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
@@ -75,11 +75,27 @@ function RevisionPage() {
   const seenMatching = new Set<string>();
   const seenRevision = new Set<string>();
   const topics = new Map<string, string>();
-  const rows: ProblemTableRow[] = [];
-  const groups = new Map<string, { name: string; rows: ProblemTableRow[] }>();
 
+  interface BucketEntry {
+    row: ProblemTableRow;
+    topicSlug: string;
+    topicName: string;
+    nextReviewAt: string;
+    lastRevisedAt: number;
+    order: number;
+  }
+
+  const bucketEntries: Record<RevisionBucket, BucketEntry[]> = {
+    overdue: [],
+    due_today: [],
+    upcoming: [],
+  };
+
+  let order = 0;
   for (const pl of ALL_PLACEMENTS) {
-    if (!isDue(progress[pl.problemId], today)) continue;
+    const entry = progress[pl.problemId];
+    const bucket = classifyRevision(entry, today);
+    if (!bucket) continue;
     const pr = PROBLEM_MAP[pl.problemId];
     if (!pr) continue;
     seenRevision.add(pl.problemId);
@@ -87,25 +103,40 @@ function RevisionPage() {
 
     if (seenMatching.has(pl.problemId)) continue;
     if (topic !== "all" && pl.topicSlug !== topic) continue;
-    if (!matchesProblemFilters(pr, progress[pr.id], filters)) continue;
+    if (!matchesProblemFilters(pr, entry, filters)) continue;
     if (q && !pr.title.toLowerCase().includes(q) && !pl.topicName.toLowerCase().includes(q))
       continue;
 
     seenMatching.add(pl.problemId);
-    const row = {
-      problem: pr,
-      pattern: `${pl.topicName} • ${pl.levelTitle}`,
-      visualizationId: getVisualizationForProblem(pr.id)?.id,
-    };
-    rows.push(row);
-    if (view === "topic") {
-      const group = groups.get(pl.topicSlug) ?? { name: pl.topicName, rows: [] };
-      group.rows.push(row);
-      groups.set(pl.topicSlug, group);
-    }
+    bucketEntries[bucket].push({
+      row: {
+        problem: pr,
+        pattern: `${pl.topicName} • ${pl.levelTitle}`,
+        visualizationId: getVisualizationForProblem(pr.id)?.id,
+      },
+      topicSlug: pl.topicSlug,
+      topicName: pl.topicName,
+      nextReviewAt: isValidReviewDay(entry?.nextReviewAt) ? entry.nextReviewAt : "",
+      lastRevisedAt: Date.parse(entry?.lastRevisedAt ?? "") || 0,
+      order: order++,
+    });
   }
 
+  const sortBucket = (items: BucketEntry[]) =>
+    items.sort(
+      (a, b) =>
+        a.nextReviewAt.localeCompare(b.nextReviewAt) ||
+        a.lastRevisedAt - b.lastRevisedAt ||
+        a.order - b.order,
+    );
+
+  sortBucket(bucketEntries.overdue);
+  sortBucket(bucketEntries.due_today);
+  sortBucket(bucketEntries.upcoming);
+
   const totalRevisionCount = seenRevision.size;
+  const dueNowCount = bucketEntries.overdue.length + bucketEntries.due_today.length;
+  const totalMatchingCount = dueNowCount + bucketEntries.upcoming.length;
   // Keep the selected option available if its last flagged problem is removed.
   if (topic !== "all" && !topics.has(topic)) {
     const placement = ALL_PLACEMENTS.find((entry) => entry.topicSlug === topic);
@@ -143,6 +174,56 @@ function RevisionPage() {
       </AppShell>
     );
   }
+
+  const sections: Array<{
+    key: RevisionBucket;
+    title: string;
+    description: string;
+    items: BucketEntry[];
+  }> = [
+    {
+      key: "overdue",
+      title: "Overdue",
+      description: "Scheduled before today — prioritize these first.",
+      items: bucketEntries.overdue,
+    },
+    {
+      key: "due_today",
+      title: "Due today",
+      description: "Scheduled for today or newly flagged without a schedule.",
+      items: bucketEntries.due_today,
+    },
+    {
+      key: "upcoming",
+      title: "Upcoming",
+      description: "Scheduled for future dates.",
+      items: bucketEntries.upcoming,
+    },
+  ];
+
+  const renderBucketItems = (items: BucketEntry[], sectionKey: RevisionBucket) => {
+    if (view === "topic") {
+      const topicGroups = new Map<string, { name: string; rows: ProblemTableRow[] }>();
+      for (const item of items) {
+        const group = topicGroups.get(item.topicSlug) ?? { name: item.topicName, rows: [] };
+        group.rows.push(item.row);
+        topicGroups.set(item.topicSlug, group);
+      }
+      return (
+        <div className="space-y-4">
+          {[...topicGroups].map(([slug, group]) => (
+            <div key={`${sectionKey}-${slug}`}>
+              <h4 className="mb-2 text-fluid-sm font-semibold text-foreground">
+                {group.name} ({group.rows.length})
+              </h4>
+              <ProblemTable rows={group.rows} showNotes showRatings />
+            </div>
+          ))}
+        </div>
+      );
+    }
+    return <ProblemTable rows={items.map((item) => item.row)} showNotes showRatings />;
+  };
 
   return (
     <AppShell title="Revision">
@@ -190,10 +271,11 @@ function RevisionPage() {
           </Button>
         )}
         <p role="status" className="basis-full text-fluid-xs text-muted-foreground">
-          Showing {rows.length} of {totalRevisionCount} revision problems
+          Showing {totalMatchingCount} of {totalRevisionCount} revision problems ({dueNowCount} due
+          now)
         </p>
       </div>
-      {rows.length === 0 ? (
+      {totalMatchingCount === 0 ? (
         filtersActive ? (
           <EmptyState
             title="No revision problems match your filters"
@@ -201,23 +283,37 @@ function RevisionPage() {
           />
         ) : (
           <EmptyState
-            title="No reviews due today"
+            title="No revision problems"
             description="You're caught up with your revision list."
           />
         )
-      ) : view === "topic" ? (
-        <div className="space-y-5">
-          {[...groups].map(([slug, group]) => (
-            <section key={slug} aria-labelledby={`revision-topic-${slug}`}>
-              <h3 id={`revision-topic-${slug}`} className="mb-2 text-fluid-sm font-semibold">
-                {group.name} ({group.rows.length})
-              </h3>
-              <ProblemTable rows={group.rows} showNotes showRatings />
-            </section>
-          ))}
-        </div>
       ) : (
-        <ProblemTable rows={rows} showNotes showRatings />
+        <div className="space-y-6">
+          {dueNowCount === 0 && bucketEntries.upcoming.length > 0 && (
+            <div className="rounded-lg border border-border/60 bg-surface px-4 py-3 text-fluid-sm text-muted-foreground">
+              {filtersActive
+                ? "No overdue or due-today reviews match these filters. Upcoming scheduled reviews are listed below."
+                : "You're caught up for today! Upcoming scheduled reviews are listed below."}
+            </div>
+          )}
+          {sections.map(
+            ({ key, title, description, items }) =>
+              items.length > 0 && (
+                <section key={key} aria-labelledby={`revision-section-${key}`}>
+                  <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <h3
+                      id={`revision-section-${key}`}
+                      className="text-fluid-base font-semibold text-foreground"
+                    >
+                      {title} ({items.length})
+                    </h3>
+                    <span className="text-fluid-xs text-muted-foreground">{description}</span>
+                  </div>
+                  {renderBucketItems(items, key)}
+                </section>
+              ),
+          )}
+        </div>
       )}
     </AppShell>
   );
