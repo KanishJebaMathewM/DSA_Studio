@@ -10,6 +10,8 @@ Share `/apply` to invite people to either track. GitHub sign-in verifies the acc
 
 GitHub scoring includes existing and new activity in the upstream DSA Studio repository. Each repository item counts once. The sync adds eligible GitHub contributors to the leaderboard before they join DSA Studio. A contributor can sign in from either program route using the GitHub account that earned the points. The program matches GitHub’s numeric account ID, activates the contributor badge, and issues a referral link on the same Studio account. A scored profile carries only public GitHub information until it is claimed.
 
+Earned badges are available on the application page and Studio profile. Public badge links verify the role and display the member?s program score. Members can share these links on LinkedIn or download the badge artwork.
+
 Use `/apply` for ambassador enrollment or to apply as a contributor before earning GitHub points. For applications, the referral is saved when the invitee first joins by applying or claiming an earned badge. Joining a second role keeps the original referral.
 
 ## Maintainer setup
