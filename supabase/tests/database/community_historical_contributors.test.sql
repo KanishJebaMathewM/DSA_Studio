@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(21);
+select plan(28);
 
 insert into auth.users (id, email) values
   ('90000000-0000-4000-8000-000000000011', 'historical-ambassador@example.test'),
@@ -12,6 +12,11 @@ insert into auth.identities (provider_id, user_id, identity_data, provider) valu
   ('202', '90000000-0000-4000-8000-000000000012', '{"sub":"202","user_name":"renamed-contributor"}', 'github'),
   ('203', '90000000-0000-4000-8000-000000000013', '{"sub":"203","user_name":"previous-handle"}', 'github');
 
+insert into public.profiles (id, username)
+values ('90000000-0000-4000-8000-000000000012', 'historical-studio-profile');
+
+select ok(not has_table_privilege('anon', 'public.community_public_scores', 'SELECT'),
+  'the view containing Studio user IDs is private');
 select ok(not has_function_privilege('anon', 'public.claim_community_contributor()', 'EXECUTE'),
   'only an authenticated user can claim a profile');
 set local role service_role;
@@ -27,6 +32,12 @@ select is((select count(*) from public.community_members), 0::bigint,
 set local role anon;
 select is(public.get_community_leaderboard('contributor')->'entries'->0->>'githubLogin',
   'previous-handle', 'guests can read ranked public GitHub handles');
+select is(public.get_community_leaderboard('contributor')->'entries'->0->>'githubId',
+  '202', 'rankings use the stable public GitHub ID for the avatar and badge');
+select is(public.get_community_public_profile(null, 202)->'roles'->>0, 'contributor',
+  'the public badge is verifiable before the historical member signs in');
+select is(public.get_community_public_profile(null, 202)->>'profileSlug', null::text,
+  'an unclaimed GitHub identity is not associated with a Studio profile');
 select is(public.get_community_leaderboard('contributor')->>'viewer', null::text,
   'there is no personalized score for a guest');
 select ok(not has_table_privilege('anon', 'public.community_applications', 'SELECT'),
@@ -82,6 +93,16 @@ select is((public.get_community_leaderboard('contributor')->>'total')::integer, 
   'the newer snapshot removes absent unclaimed contributors');
 select is((public.get_community_leaderboard('all')->'viewer'->>'points')::integer, 10,
   'the claimed account keeps its badge and shows the updated score');
+
+reset role;
+set local role anon;
+select is(public.get_community_public_profile('90000000-0000-4000-8000-000000000012', null),
+  public.get_community_public_profile(null, 202),
+  'Studio profiles and public badge links return the same contribution totals');
+select is(public.get_community_public_profile(null, 202)->>'profileSlug',
+  'historical-studio-profile', 'a claimed badge links to the current Studio profile handle');
+select ok(not (public.get_community_public_profile(null, 202) ?| array['referralCode', 'userId', 'name', 'impact']),
+  'public badge records do not expose account IDs, application fields, or referral codes');
 
 reset role;
 select * from finish();

@@ -114,13 +114,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       meta: [
         { charSet: "utf-8" },
         { name: "viewport", content: "width=device-width, initial-scale=1" },
-        { title: "DSA Studio — Practice Tracker" },
+        { title: "DSA Studio â€” Practice Tracker" },
         {
           name: "description",
           content:
             "A clean workspace for structured DSA practice with per-topic progress and revision.",
         },
-        { property: "og:title", content: "DSA Studio — Practice Tracker" },
+        { property: "og:title", content: "DSA Studio â€” Practice Tracker" },
         {
           property: "og:description",
           content:
@@ -134,7 +134,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { property: "og:image:height", content: "630" },
         {
           property: "og:image:alt",
-          content: "DSA Studio — Track your DSA practice, topic by topic",
+          content: "DSA Studio â€” Track your DSA practice, topic by topic",
         },
         { name: "twitter:card", content: "summary_large_image" },
         { name: "twitter:image", content: imageUrl.toString() },
@@ -203,28 +203,25 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider initialUser={user}>
         <ProgressSyncProvider>
-          {(syncStatus) => (
-            <ThemeProvider>
-              <SoundscapeProvider>
-                <SearchProvider>
-                  <SidebarProvider>
-                    <MobileSidebarCloser />
+          <ThemeProvider>
+            <SoundscapeProvider>
+              <SearchProvider>
+                <SidebarProvider>
+                  <MobileSidebarCloser />
 
-                    <PersistentWorkspaceLayout>
-                      {syncStatus}
-                      <OfflineWorkspaceStatus />
-                      <Outlet />
-                    </PersistentWorkspaceLayout>
+                  <PersistentWorkspaceLayout>
+                    <OfflineWorkspaceStatus />
+                    <Outlet />
+                  </PersistentWorkspaceLayout>
 
-                    <Toaster />
-                    <Analytics />
+                  <Toaster />
+                  <Analytics />
 
-                    <SpeedInsights />
-                  </SidebarProvider>
-                </SearchProvider>
-              </SoundscapeProvider>
-            </ThemeProvider>
-          )}
+                  <SpeedInsights />
+                </SidebarProvider>
+              </SearchProvider>
+            </SoundscapeProvider>
+          </ThemeProvider>
         </ProgressSyncProvider>
       </AuthProvider>
     </QueryClientProvider>
