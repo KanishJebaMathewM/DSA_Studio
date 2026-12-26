@@ -85,6 +85,23 @@ describe("community application for existing accounts", () => {
     expect(screen.queryByRole("button", { name: "Submit application" })).toBeNull();
   });
 
+  it("credits the invitation when a historical contributor claims their badge", async () => {
+    mocks.search.role = "contributor";
+    mocks.membership.mockResolvedValue({
+      status: "ready",
+      membership: {
+        ...membership,
+        roles: [{ role: "contributor", acceptedAt: "2026-12-26" }],
+      },
+    });
+    renderApplication();
+    await screen.findByRole("heading", { name: /You're a DSA Studio contributor/ });
+    expect(mocks.membership).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { referral: mocks.search.ref } }),
+    );
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
   it("keeps the draft through role changes and a failed submit, then shows the active badge", async () => {
     const answer = "I will start a weekly DSA practice group on campus.";
     mocks.submit.mockRejectedValueOnce(new Error("Disconnected")).mockResolvedValueOnce({

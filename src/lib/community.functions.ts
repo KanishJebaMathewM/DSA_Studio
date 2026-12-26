@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseHeader } from "@tanstack/react-start/server";
 import { authMiddleware } from "@/lib/auth/auth.middleware";
@@ -7,13 +8,15 @@ import {
   communityMembership,
   leaderboardPageSize,
   leaderboardRequest,
+  referralCode,
 } from "@/lib/community";
 
 export const resolveCommunityMembership = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => {
+  .validator(z.object({ referral: referralCode.optional() }))
+  .handler(async ({ context, data: { referral } }) => {
     const { data, error } = await context.supabase
-      .rpc("claim_community_contributor")
+      .rpc("claim_community_contributor", referral ? { p_referral: referral } : {})
       .abortSignal(AbortSignal.timeout(10_000));
     if (error?.code === "PGRST202" || error?.code === "42883") {
       return { status: "unavailable" as const };
