@@ -32,6 +32,12 @@ select is((select count(*) from public.community_members), 0::bigint,
 set local role anon;
 select is(public.get_community_leaderboard('contributor')->'entries'->0->>'githubLogin',
   'previous-handle', 'guests can read ranked public GitHub handles');
+select is(public.get_community_leaderboard('contributor')->'entries'->0->>'githubId',
+  '202', 'rankings use the stable public GitHub ID for the avatar and badge');
+select is(public.get_community_public_profile(null, 202)->'roles'->>0, 'contributor',
+  'the public badge is verifiable before the historical member signs in');
+select is(public.get_community_public_profile(null, 202)->>'profileSlug', null::text,
+  'an unclaimed GitHub identity is not associated with a Studio profile');
 select is(public.get_community_leaderboard('contributor')->>'viewer', null::text,
   'there is no personalized score for a guest');
 select ok(not has_table_privilege('anon', 'public.community_applications', 'SELECT'),
