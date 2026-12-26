@@ -68,8 +68,8 @@ function Application() {
   const { user, isAuthenticated, isLoading } = useAuth();
   const online = useOnline();
   const client = useQueryClient();
-  const membershipKey = communityMembershipKey(user?.id);
-  const membership = useCommunityMembership();
+  const membershipKey = communityMembershipKey(user?.id, ref);
+  const membership = useCommunityMembership(ref);
   const application = useMutation({
     mutationFn: (data: CommunityApplication) =>
       submitCommunityApplication({ data, signal: AbortSignal.timeout(15_000) }),
@@ -310,8 +310,8 @@ function Application() {
               <ArrowRight aria-hidden="true" />
             </Button>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Your name and response stay private. Members see your GitHub username, badges, and
-              score.
+              Your name and response stay private. The leaderboard shows your GitHub username,
+              badges, and score.
             </p>
           </form>
         )}

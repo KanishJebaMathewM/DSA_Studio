@@ -62,9 +62,6 @@ function LeaderboardPage() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="max-w-xl space-y-2">
               <Trophy aria-hidden="true" className="size-7 text-primary" />
-              <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
-                Community leaderboard
-              </h2>
               <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
                 Earn 10 points per merged pull request, 3 per issue closed as completed, and 5 per
                 new member you refer. GitHub activity counts from the DSA Studio repository.

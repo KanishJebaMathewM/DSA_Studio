@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(17);
+select plan(21);
 
 insert into auth.users (id, email) values
   ('90000000-0000-4000-8000-000000000011', 'historical-ambassador@example.test'),
@@ -38,6 +38,7 @@ set local "request.jwt.claim.sub" = '90000000-0000-4000-8000-000000000011';
 select is(public.apply_to_community('ambassador', 'Ambassador', 'current-ambassador',
   'I will help learners in my community organize practice sessions.')->'roles'->0->>'role',
   'ambassador', 'new ambassadors can still apply');
+select set_config('community.test_historical_referral', public.get_community_membership()->>'referralCode', true);
 select is((public.get_community_leaderboard('contributor')->>'total')::integer, 2,
   'both historical contributors are ranked before claiming');
 select is((public.get_community_leaderboard('contributor')->'entries'->0->>'points')::integer, 23,
@@ -50,8 +51,8 @@ select is(public.claim_community_contributor()->>'referralCode', null::text,
   'a different GitHub ID cannot claim a past owner’s username');
 
 set local "request.jwt.claim.sub" = '90000000-0000-4000-8000-000000000012';
-select is(public.claim_community_contributor()->'roles'->0->>'role', 'contributor',
-  'matching the stable GitHub ID grants a badge even after a rename');
+select is(public.claim_community_contributor(current_setting('community.test_historical_referral')::uuid)->'roles'->0->>'role',
+  'contributor', 'matching the stable GitHub ID grants a badge even after a rename');
 select is(public.get_community_membership()->>'verifiedGithubLogin', 'renamed-contributor',
   'the claimed profile has the current verified login');
 select ok(public.get_community_membership()->>'referralCode' is not null,
@@ -62,6 +63,25 @@ select is((public.get_community_leaderboard('contributor')->>'total')::integer, 
   'claiming does not add a duplicate row');
 select is((public.get_community_leaderboard('contributor')->'viewer'->>'points')::integer, 23,
   'the contributor sees their historical points immediately');
+
+set local "request.jwt.claim.sub" = '90000000-0000-4000-8000-000000000011';
+select is((public.get_community_leaderboard('all')->'viewer'->>'points')::integer, 5,
+  'claiming through an invite credits the sponsor exactly once');
+
+reset role;
+set local role service_role;
+select is(public.replace_community_github_scores(
+  '[{"github_id":202,"github_login":"renamed-contributor","merged_prs":1,"completed_issues":0}]',
+  '2026-12-26T10:30:00Z'
+), true, 'a newer complete snapshot replaces the historical snapshot');
+reset role;
+
+set local role authenticated;
+set local "request.jwt.claim.sub" = '90000000-0000-4000-8000-000000000012';
+select is((public.get_community_leaderboard('contributor')->>'total')::integer, 1,
+  'the newer snapshot removes absent unclaimed contributors');
+select is((public.get_community_leaderboard('all')->'viewer'->>'points')::integer, 10,
+  'the claimed account keeps its badge and shows the updated score');
 
 reset role;
 select * from finish();
