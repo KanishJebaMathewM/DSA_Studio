@@ -3,6 +3,7 @@ import type { GameScene, World } from "../scene";
 import { makeEarth, rad } from "./earth";
 import { makeCity } from "./city";
 import {
+  initGarden,
   manage,
   newGarden,
   readGarden,
@@ -10,6 +11,7 @@ import {
   saveKey,
   sites,
   tend,
+  updateGarden,
   weather,
   yieldAt,
   type FarmAction,
@@ -37,15 +39,28 @@ export function farm({ scene, update, tone, reduced }: World): GameScene {
   mist.renderOrder = 100;
   scene.add(mist);
   let garden = readGarden() ?? newGarden(Date.now());
-  let saved = true;
-  function save() {
-    try {
-      localStorage.setItem(saveKey, JSON.stringify(garden));
-    } catch {
-      saved = false;
+  const storageEnabled = true;
+  let saved = false;
+  let disposed = false;
+  let pending = Promise.resolve();
+  pending = pending.then(() =>
+    initGarden(garden, storageEnabled).then((result) => {
+      if (disposed) return;
+      garden = result.garden;
+      saved = result.saved;
+      report(Date.now());
+    }),
+  );
+  function syncFromStorage(event: StorageEvent) {
+    if (disposed || (event.key !== null && event.key !== saveKey)) return;
+    if (!storageEnabled || !saved) return;
+    const latest = readGarden();
+    if (latest) {
+      garden = latest;
+      report(Date.now());
     }
   }
-  save();
+  window.addEventListener("storage", syncFromStorage);
 
   let index = 0,
     zoomed = false,
@@ -118,20 +133,32 @@ export function farm({ scene, update, tone, reduced }: World): GameScene {
       tab = command;
       focus();
     } else {
-      const current = saved ? (readGarden() ?? garden) : garden;
-      const next =
-        command === "dispatch" || command === "collect" || command === "build"
-          ? manage(current, index, command, now)
-          : tend(current, index, command, weather(current.epoch, now).growth);
-      garden = next;
-      if (next !== current) {
-        save();
-        if (command === "dispatch" || command === "build") {
-          zoomed = true;
-          focus();
-        }
-        tone(440, 0.55, 880);
-      }
+      const targetIndex = index;
+      pending = pending.then(() => {
+        if (disposed) return;
+        return updateGarden(
+          (current) =>
+            command === "dispatch" || command === "collect" || command === "build"
+              ? manage(current, targetIndex, command, now)
+              : tend(current, targetIndex, command, weather(current.epoch, now).growth),
+          garden,
+          storageEnabled,
+          !saved,
+        ).then((result) => {
+          if (disposed) return;
+          garden = result.garden;
+          saved = result.saved;
+          if (result.changed) {
+            if ((command === "dispatch" || command === "build") && index === targetIndex) {
+              zoomed = true;
+              focus();
+            }
+            tone(440, 0.55, 880);
+          }
+          report(Date.now());
+        });
+      });
+      return;
     }
     report(now);
   }
@@ -141,6 +168,8 @@ export function farm({ scene, update, tone, reduced }: World): GameScene {
     action,
     shadows: true,
     dispose() {
+      disposed = true;
+      window.removeEventListener("storage", syncFromStorage);
       earth.dispose();
       city.dispose();
     },
@@ -151,7 +180,7 @@ export function farm({ scene, update, tone, reduced }: World): GameScene {
     tick(dt, time) {
       const now = Date.now();
       if ((refresh -= dt) <= 0) {
-        if (saved) garden = readGarden() ?? garden;
+        if (storageEnabled && saved) garden = readGarden() ?? garden;
         refresh = 0.4;
         report(now);
       }

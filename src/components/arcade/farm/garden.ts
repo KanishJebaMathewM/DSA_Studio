@@ -19,6 +19,7 @@ interface Plot {
   planted: number;
 }
 export interface Garden {
+  version?: number;
   epoch: number;
   coins: number;
   plots: (Plot | null)[];
@@ -135,6 +136,7 @@ export function readGarden(): Garden | null {
     if (!raw) return null;
     const data: Garden = JSON.parse(raw);
     if (
+      (data.version !== undefined && (!Number.isSafeInteger(data.version) || data.version < 0)) ||
       !Number.isSafeInteger(data.epoch) ||
       !Number.isSafeInteger(data.coins) ||
       data.coins < 0 ||
@@ -167,6 +169,95 @@ export function readGarden(): Garden | null {
   } catch {
     return null;
   }
+}
+
+export function saveGarden(garden: Garden): boolean {
+  try {
+    localStorage.setItem(saveKey, JSON.stringify(garden));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface GardenUpdateResult {
+  garden: Garden;
+  changed: boolean;
+  saved: boolean;
+}
+
+/**
+ * Serialize Pocket Earth read-modify-write updates across tabs using Web Locks
+ * when available, and bump `version` on each committed change.
+ *
+ * NOTE: `localStorage` has no atomic compare-and-swap primitive. When Web Locks
+ * (`navigator.locks.request`) is unavailable, this fallback performs best-effort
+ * version checking and retries on conflict, but two tabs can still race between
+ * the final version read and `setItem`. Callers can use `hasWebLocks()` to
+ * surface the degraded cross-tab guarantee.
+ */
+export function hasWebLocks(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    typeof navigator.locks !== "undefined" &&
+    typeof navigator.locks.request === "function"
+  );
+}
+
+export async function updateGarden(
+  mutate: (current: Garden) => Garden,
+  fallback: Garden,
+  useStorage: boolean,
+  preferFallback = false,
+): Promise<GardenUpdateResult> {
+  const apply = (): GardenUpdateResult => {
+    const stored = useStorage ? readGarden() : null;
+    const storedIsNewer = stored !== null && (stored.version ?? 0) > (fallback.version ?? 0);
+    const current =
+      preferFallback && !storedIsNewer ? fallback : (stored ?? fallback);
+    const next = mutate(current);
+    if (next === current) {
+      if (preferFallback && useStorage && !storedIsNewer) {
+        return { garden: current, changed: false, saved: saveGarden(current) };
+      }
+      return { garden: current, changed: false, saved: stored !== null };
+    }
+    const versioned: Garden = { ...next, version: (current.version ?? 0) + 1 };
+    const saved = useStorage ? saveGarden(versioned) : false;
+    return { garden: versioned, changed: true, saved };
+  };
+  if (useStorage && hasWebLocks()) {
+    return navigator.locks.request(saveKey, apply);
+  }
+  if (!useStorage || preferFallback) return apply();
+  const maxRetries = 4;
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
+    const before = readGarden();
+    const expectedVersion = before?.version ?? 0;
+    const current = before ?? fallback;
+    const next = mutate(current);
+    if (next === current) {
+      return { garden: current, changed: false, saved: before !== null };
+    }
+    const latest = readGarden();
+    if ((latest?.version ?? 0) !== expectedVersion) continue;
+    const versioned: Garden = { ...next, version: expectedVersion + 1 };
+    const saved = saveGarden(versioned);
+    return { garden: versioned, changed: true, saved };
+  }
+  return apply();
+}
+
+/**
+ * Initialize a tab's Pocket Earth state through the same serialized persistence
+ * path as actions, adopting any existing save instead of overwriting it.
+ */
+export async function initGarden(fallback: Garden, useStorage = true): Promise<GardenUpdateResult> {
+  return updateGarden(
+    (current) => (current === fallback ? { ...current } : current),
+    fallback,
+    useStorage,
+  );
 }
 
 // Count the first 18 seconds of every minute twice, including while the app is closed.
