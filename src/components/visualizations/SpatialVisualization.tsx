@@ -138,7 +138,7 @@ export function SpatialVisualization({
           : [
               ["Active", traceColors.active],
               ["Completed", traceColors.complete],
-              ["Skipped", traceColors.muted],
+              ["Discarded (×)", traceColors.discarded],
             ];
 
   useEffect(() => {
@@ -593,7 +593,7 @@ export function SpatialVisualization({
                     {tone && (
                       <span className="text-muted-foreground">
                         {" "}
-                        · {tone === "complete" ? "completed" : tone === "muted" ? "skipped" : tone}
+                        · {tone === "complete" ? "completed" : tone === "discarded" ? "discarded" : tone}
                       </span>
                     )}
                   </li>

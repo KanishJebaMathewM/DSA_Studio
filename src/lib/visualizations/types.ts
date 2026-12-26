@@ -140,7 +140,7 @@ export type SortingVisualizationDefinition = VisualizationBase & {
 export interface TraceCell {
   value: string | number;
   caption?: string;
-  tone?: "active" | "complete" | "muted";
+  tone?: "active" | "complete" | "discarded";
 }
 
 export interface TraceLane {

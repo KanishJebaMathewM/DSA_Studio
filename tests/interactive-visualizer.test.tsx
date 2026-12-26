@@ -551,4 +551,63 @@ describe("InteractiveVisualizer", () => {
     );
     window.localStorage.removeItem("dsa-sheet-progress-v1");
   });
+  it("exposes non-color cell states and readable step summaries in array and matrix lessons", () => {
+    const arrayLesson = getVisualization("array-operations")!;
+    const arrayView = render(<InteractiveVisualizer definition={arrayLesson} />);
+    expect(screen.getByRole("status").textContent).toContain("Step 1 of");
+    fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+    expect(screen.getAllByRole("group", { name: /Active cell, value/ })).toHaveLength(2);
+    arrayView.unmount();
+
+    const matrixLesson = getVisualization("spiral-matrix")!;
+    render(<InteractiveVisualizer definition={matrixLesson} />);
+    fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+    expect(screen.getByRole("group", { name: /Active cell, value/ })).toBeDefined();
+    expect(screen.getByRole("group", { name: /Processed cell, value/ })).toBeDefined();
+    expect(screen.getByRole("status").textContent).toContain("Visit (0, 1)");
+
+    const matrixTimeline = screen.getByRole<HTMLInputElement>("slider", { name: "Step timeline" });
+    fireEvent.change(matrixTimeline, { target: { value: matrixTimeline.max } });
+    const traversalLane = within(screen.getByRole("region", { name: "Traversal" }));
+    expect(traversalLane.getAllByRole("group", { name: /Unmarked cell, value/ })).toHaveLength(12);
+    expect(traversalLane.queryByRole("group", { name: /Pending cell, value/ })).toBeNull();
+  });
+
+  it("keeps growth-rate chart values readable and labels discarded interval cells", () => {
+    const growthLesson = getVisualization("growth-rates")!;
+    render(<InteractiveVisualizer definition={growthLesson} />);
+    const chart = screen.getByLabelText("Operation counts on a fixed scale");
+    expect(chart.textContent).toContain("Constant");
+    expect(chart.textContent).toContain("Quadratic");
+    expect(screen.getByRole("status").textContent).toContain("Measure the first input");
+    cleanup();
+
+    const intervalLesson = getVisualization("interval-scheduling")!;
+    render(<InteractiveVisualizer definition={intervalLesson} />);
+    const timeline = screen.getByRole<HTMLInputElement>("slider", { name: "Step timeline" });
+    fireEvent.change(timeline, { target: { value: timeline.max } });
+    expect(screen.getAllByRole("group", { name: /Discarded cell, value/ })).toHaveLength(2);
+    const scheduleLane = within(screen.getByRole("region", { name: "Schedule" }));
+    expect(scheduleLane.getAllByRole("group", { name: /Unmarked cell, value/ }).length).toBeGreaterThan(0);
+    expect(scheduleLane.queryByRole("group", { name: /Pending cell, value/ })).toBeNull();
+  });
+
+  it("retains discarded interval labels when switching from 2D to 3D", () => {
+    render(<InteractiveVisualizer definition={getVisualization("interval-scheduling")!} />);
+    const timeline = screen.getByRole<HTMLInputElement>("slider", { name: "Step timeline" });
+    fireEvent.change(timeline, { target: { value: timeline.max } });
+    expect(screen.getAllByRole("group", { name: /Discarded cell, value/ })).toHaveLength(2);
+    const selectedStep = screen.getByRole("status").textContent;
+    fireEvent.click(screen.getByRole("button", { name: "3D", exact: true }));
+    expect(screen.getByRole("img", { name: /3D view/ })).toBeDefined();
+    expect(screen.getByRole("status").textContent).toBe(selectedStep);
+    expect(screen.getByLabelText("3D visual legend").textContent).toContain("Discarded");
+    const details = screen.getByText("Scene values").closest("details");
+    expect(details).toBeDefined();
+    if (details) {
+      fireEvent.click(within(details).getByText("Scene values"));
+      expect(within(details).getAllByText(/discarded/i)).toHaveLength(2);
+    }
+  });
 });

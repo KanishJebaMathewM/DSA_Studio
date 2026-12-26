@@ -24,7 +24,7 @@ export type TraceModel =
 export const traceColors = {
   active: "--warning",
   complete: "--success",
-  muted: "--muted-foreground",
+  discarded: "--muted-foreground",
   idle: "--spatial-pending",
 } as const;
 
@@ -222,5 +222,9 @@ export function drawTraceModel(
   for (const { cell, label } of models.sort((a, b) => a.label.depth - b.label.depth)) {
     const value = modelLabel(cell.value);
     drawLabel(ctx, label.x, label.y - 9, value, color, value.length > 6 ? 13 : 18);
+    // The 3D canvas needs a shape/text cue even when its palette cannot be distinguished.
+    if (cell.tone === "discarded") {
+      drawLabel(ctx, label.x, label.y + 12, "× discarded", color, 11);
+    }
   }
 }
