@@ -405,10 +405,17 @@ export function PersonalNotesLibrary({ owner }: { owner: string }) {
             if (trigger.current?.isConnected) trigger.current.focus();
             else newNote.current?.focus();
           }}
-          onSave={(saved) => {
+          onSave={(saved, savedAsCopy) => {
             setNotes((items) => [saved, ...(items ?? []).filter(({ id }) => id !== saved.id)]);
+            if (savedAsCopy) setVersion((current) => current + 1);
             setEditor(null);
-            setStatus(saved.kind === "board" ? "Board saved." : "Note saved.");
+            setStatus(
+              savedAsCopy
+                ? "Copy saved in your personal workspace as \u201c" + saved.title + "\u201d."
+                : saved.kind === "board"
+                  ? "Board saved."
+                  : "Note saved.",
+            );
           }}
           onDelete={(deletedId) => {
             setNotes((items) => items?.filter(({ id }) => id !== deletedId) ?? []);

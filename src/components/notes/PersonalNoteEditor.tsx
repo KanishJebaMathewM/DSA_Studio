@@ -30,6 +30,7 @@ import {
   MAX_NOTE_TITLE,
   NoteConflictError,
   savePersonalNote,
+  savePersonalNoteCopy,
   type NoteAttachment,
   type NoteDraft,
   type NoteSummary,
@@ -39,7 +40,7 @@ interface EditorProps {
   owner: string;
   initial: NoteDraft;
   revision: number | null;
-  onSave: (note: NoteSummary) => void;
+  onSave: (note: NoteSummary, savedAsCopy?: boolean) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
   restoreFocus: () => void;
@@ -67,6 +68,7 @@ export function PersonalNoteEditor({
   const [busy, setBusy] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [error, setError] = useState("");
+  const [conflict, setConflict] = useState(false);
   const [confirm, setConfirm] = useState<"discard" | "delete" | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const confirmationTrigger = useRef<HTMLElement | null>(null);
@@ -127,11 +129,29 @@ export function PersonalNoteEditor({
       confirmationTrigger.current = null;
       onSave(saved);
     } catch (cause) {
-      setError(
-        cause instanceof NoteConflictError
-          ? cause.message
-          : "Couldn't save this item. Your changes are still here. Try again.",
-      );
+      if (cause instanceof NoteConflictError) {
+        setConflict(true);
+        setConfirm(null);
+        setError(
+          "This item changed in another tab. Save your draft as a copy, or reopen the original to see the latest saved version.",
+        );
+      } else {
+        setError("Couldn't save this item. Your changes are still here. Try again.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveAsCopy() {
+    setError("");
+    setBusy(true);
+    try {
+      const saved = await savePersonalNoteCopy(owner, draft);
+      confirmationTrigger.current = null;
+      onSave(saved, true);
+    } catch {
+      setError("Couldn't save the copy. Your draft is still here. Try again.");
     } finally {
       setBusy(false);
     }
@@ -305,6 +325,16 @@ export function PersonalNoteEditor({
           >
             Cancel
           </Button>
+          {conflict && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!hasContent || busy || drawing}
+              onClick={saveAsCopy}
+            >
+              {busy ? "Saving\u2026" : "Save as copy"}
+            </Button>
+          )}
           <Button type="button" disabled={!hasContent || !dirty || busy || drawing} onClick={save}>
             {busy ? "Saving\u2026" : "Save " + noun}
           </Button>
