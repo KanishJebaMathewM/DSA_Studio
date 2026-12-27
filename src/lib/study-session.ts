@@ -17,11 +17,13 @@ const studyItemSchema = z.object({
 const studySessionSchema = z.union([
   z.object({
     version: z.literal(1),
+    id: z.string().min(1).max(128).optional(),
     mode: z.enum(STUDY_MODES),
     items: z.array(studyItemSchema).min(1).max(8),
   }),
   z.object({
     version: z.literal(1),
+    id: z.string().min(1).max(128).optional(),
     mode: z.literal("sheet"),
     sheetTitle: z.string().trim().min(1).max(80),
     items: z.array(studyItemSchema).min(1).max(MAX_SHEET_PROBLEMS),

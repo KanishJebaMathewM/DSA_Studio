@@ -1,7 +1,7 @@
 import { ReviewRatings } from "@/components/ReviewRatings";
 import { useReviewDay } from "@/hooks/use-review-day";
 import { isDue, type Rating } from "@/lib/revision-schedule";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ClientOnly, Link, createFileRoute } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -41,6 +41,12 @@ import {
   type StudyMode,
   type StudyOptions,
 } from "@/lib/study-session";
+import {
+  loadStudyHistory,
+  recordStudyHistoryEntry,
+  summarizeStudySession,
+  type StudyHistoryEntry,
+} from "@/lib/study-session-history";
 import { getVisualizationForProblem } from "@/lib/visualizations/registry";
 
 export const Route = createFileRoute("/study")({
@@ -106,6 +112,7 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
     mode: initialMode ?? defaultOptions.mode,
   });
   const { session: savedSession, save, storageError } = useStudySession(owner);
+  const [history, setHistory] = useState<StudyHistoryEntry[]>(() => loadStudyHistory(owner));
   // Another tab may have already reviewed or unflagged a queued problem.
   const session = useMemo(() => {
     if (!savedSession || savedSession.mode === "sheet" || !ready) return savedSession;
@@ -128,9 +135,24 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
   const problem = current ? getProblem(current.problemId) : undefined;
   const visualizer = current ? getVisualizationForProblem(current.problemId) : undefined;
 
+  useEffect(() => {
+    if (!session || current) return;
+    const entry = summarizeStudySession(session, "completed");
+    setHistory(recordStudyHistoryEntry(owner, entry));
+  }, [owner, session, current]);
+
   function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (ready && preview.length > 0) save({ version: 1, mode: options.mode, items: preview });
+    if (ready && preview.length > 0)
+      save({ version: 1, id: crypto.randomUUID(), mode: options.mode, items: preview });
+  }
+
+  function endEarly() {
+    if (session && current) {
+      const entry = summarizeStudySession(session, "ended_early");
+      setHistory(recordStudyHistoryEntry(owner, entry));
+    }
+    save(null);
   }
 
   function advance(action: "done" | "skipped" | "flag", rating?: Rating) {
@@ -457,13 +479,52 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel>Keep studying</AlertDialogCancel>
-                    <AlertDialogAction onClick={() => save(null)}>End session</AlertDialogAction>
+                    <AlertDialogAction onClick={endEarly}>End session</AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>
             )}
           </aside>
         </div>
+      )}
+      {ready && history.length > 0 && (
+        <section className={`${panelClass} space-y-3`} aria-labelledby="study-history-title">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="study-history-title" className="text-base font-semibold">
+              Recent sessions
+            </h2>
+            <span className="text-xs text-muted-foreground">
+              Last {history.length} {history.length === 1 ? "session" : "sessions"}
+            </span>
+          </div>
+          <ul aria-label="Recent study sessions" className="divide-y divide-border/70">
+            {history.map((item) => (
+              <li
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-medium [overflow-wrap:anywhere]">
+                    {item.mode === "sheet"
+                      ? (item.sheetTitle ?? "Sheet session")
+                      : modeLabels[item.mode]}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    <time dateTime={item.finishedAt}>
+                      {new Date(item.finishedAt).toLocaleDateString()}
+                    </time>{" "}
+                    · {item.outcome === "completed" ? "Completed" : "Ended early"}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums text-muted-foreground">
+                  <span>Solved {item.solved}</span>
+                  <span>Reviewed {item.reviewed}</span>
+                  <span>Skipped {item.skipped}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </>
   );
