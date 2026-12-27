@@ -259,11 +259,11 @@ npx supabase@3.5.0 test db
 | Progress operations    |         27 |
 | Sheet RLS              |         14 |
 | Share-link RLS         |         14 |
-| Sheet publication      |         10 |
+| Sheet publication      |         16 |
 | Studio cards           |          5 |
 | Public profiles        |         25 |
 | Public profile handles |         12 |
-| Total                  |        168 |
+| Total                  |        174 |
 
 The tests cover foreign keys, unique constraints, ownership restrictions, unauthorized writes, anonymous access, token hash validation, profile initialization compatibility, aggregate-only public progress, and cascading deletion.
 
@@ -297,7 +297,7 @@ Live OAuth, browser session management, and provider integration are tested sepa
 
 Apply `supabase/migrations/20261208120000_add_sheet_publication.sql` to the Supabase project used by the deployment. It adds the RPCs that publish, resolve, and revoke links.
 
-Publishing replaces the previous link and copies the saved title, description, and ordered catalog problem IDs into a separate snapshot. People who receive the full URL can open that snapshot without signing in. Guests cannot query a list of sheets or links. The database stores only a hash of the URL token. Copy the URL when it is issued. Publishing another URL disables the previous one.
+Publishing replaces the previous link and copies the saved title, description, and ordered catalog problem IDs into a separate snapshot. People who receive the full URL can open that snapshot without signing in. Guests cannot query a list of sheets or links. The database stores only a hash of the URL token. Copy the URL when it is issued. Publishing another URL disables the previous one. Deleting a sheet also deletes its links, so any active URL stops working.
 
 ### Public profiles, profile cards and Google sign-up
 

@@ -36,7 +36,8 @@ function toSheet(row: SheetRow): SavedSheet {
 }
 
 function hex(bytes: Uint8Array) {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const digits = "0123456789abcdef";
+  return Array.from(bytes, (byte) => digits[byte >> 4] + digits[byte & 15]).join("");
 }
 
 export const listSheets = createServerFn({ method: "GET" })
@@ -113,6 +114,26 @@ export const revokeSheet = createServerFn({ method: "POST" })
     });
     if (error) throw new Error("Unable to revoke the link. Reload the sheet and try again.");
     return stamp;
+  });
+
+export const deleteSheet = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(sheetVersionSchema)
+  .handler(async ({ context, data }): Promise<void> => {
+    // Share links are removed with the sheet by their cascading foreign key.
+    const { data: row, error } = await context.supabase
+      .from("sheets")
+      .delete()
+      .eq("owner_id", context.user.id)
+      .eq("id", data.id)
+      .eq("updated_at", data.updatedAt)
+      .select("id")
+      .maybeSingle();
+    if (error) throw new Error("Unable to delete the sheet. Try again.");
+    if (!row)
+      throw new Error(
+        "This sheet changed or was already deleted. Reload to see your saved sheets.",
+      );
   });
 
 export const getSharedSheet = createServerFn({ method: "POST" })

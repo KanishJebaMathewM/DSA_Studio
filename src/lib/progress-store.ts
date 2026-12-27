@@ -1,9 +1,4 @@
-import {
-  rateRevision,
-  scheduleFields,
-  setRevision,
-  type Rating,
-} from "./revision-schedule.ts";
+import { rateRevision, scheduleFields, setRevision, type Rating } from "./revision-schedule.ts";
 import { z } from "zod";
 import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 
