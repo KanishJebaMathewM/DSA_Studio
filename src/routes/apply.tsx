@@ -24,6 +24,12 @@ import {
   type CommunityGithubLinkResult,
   type CommunityRole,
 } from "@/lib/community";
+import {
+  clearCommunityDraftRole,
+  hasRoleDraft,
+  loadCommunityDraft,
+  saveCommunityDraft,
+} from "@/lib/community-application-draft";
 import { submitCommunityApplication } from "@/lib/community.functions";
 
 const roleDetails = {
@@ -69,12 +75,40 @@ function Application() {
   const client = useQueryClient();
   const membershipKey = communityMembershipKey(user?.id, ref);
   const membership = useCommunityMembership(ref);
+  const [draft, setDraft] = useState(() => loadCommunityDraft(user?.id, user?.name ?? ""));
+  const [validation, setValidation] = useState("");
+  const name = draft.name;
+  const answers = draft.answers;
+  const fallbackName = user?.name ?? "";
+
+  function updateName(nextName: string) {
+    setDraft((prev) => {
+      const next = { ...prev, name: nextName };
+      saveCommunityDraft(user?.id, next);
+      return next;
+    });
+  }
+
+  function updateAnswer(targetRole: CommunityRole, nextAnswer: string) {
+    setDraft((prev) => {
+      const next = { ...prev, answers: { ...prev.answers, [targetRole]: nextAnswer } };
+      saveCommunityDraft(user?.id, next);
+      return next;
+    });
+  }
+
+  function discardDraft() {
+    setDraft((prev) => clearCommunityDraftRole(user?.id, prev, role, fallbackName));
+    setValidation("");
+  }
+
   const application = useMutation({
     mutationFn: (data: CommunityApplication) =>
       submitCommunityApplication({ data, signal: AbortSignal.timeout(15_000) }),
     networkMode: "always",
-    onSuccess: async (result) => {
+    onSuccess: async (result, variables) => {
       if (result.ok) {
+        setDraft((prev) => clearCommunityDraftRole(user?.id, prev, variables.role, fallbackName));
         await client.cancelQueries({ queryKey: membershipKey });
         client.setQueryData(membershipKey, result.membership);
         void client.invalidateQueries({ queryKey: ["community-leaderboard"] });
@@ -82,10 +116,6 @@ function Application() {
       }
     },
   });
-
-  const [name, setName] = useState(user?.name ?? "");
-  const [answers, setAnswers] = useState({ ambassador: "", contributor: "" });
-  const [validation, setValidation] = useState("");
   const next = "/apply?" + new URLSearchParams(ref ? { role, ref } : { role });
   const accepted = membership.data?.roles.some((entry) => entry.role === role);
   const github = membership.data?.verifiedGithubLogin;
@@ -283,7 +313,7 @@ function Application() {
                 id="applicant-name"
                 autoComplete="name"
                 value={name}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) => updateName(event.target.value)}
                 minLength={2}
                 maxLength={100}
                 required
@@ -304,7 +334,7 @@ function Application() {
                 aria-describedby="impact-length"
                 placeholder="Tell us what you'd like to do."
                 value={answers[role]}
-                onChange={(event) => setAnswers({ ...answers, [role]: event.target.value })}
+                onChange={(event) => updateAnswer(role, event.target.value)}
                 minLength={30}
                 maxLength={1800}
                 required
@@ -318,10 +348,23 @@ function Application() {
                 {validation || submissionMessage}
               </p>
             )}
-            <Button type="submit" size="lg" disabled={application.isPending}>
-              {requestForRole && application.isPending ? "Submitting…" : "Submit application"}
-              <ArrowRight aria-hidden="true" />
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="submit" size="lg" disabled={application.isPending}>
+                {requestForRole && application.isPending ? "Submitting…" : "Submit application"}
+                <ArrowRight aria-hidden="true" />
+              </Button>
+              {hasRoleDraft(draft, role, fallbackName) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={application.isPending}
+                  onClick={discardDraft}
+                >
+                  Discard draft
+                </Button>
+              )}
+            </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
               Your name and response stay private. The leaderboard shows your GitHub username,
               badges, and score.
