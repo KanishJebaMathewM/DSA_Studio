@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { Download, Paperclip, Pencil, Tag, Trash2, X } from "lucide-react";
 import { Blackboard } from "./Blackboard";
 import { Button } from "@/components/ui/button";
@@ -99,45 +99,70 @@ export function PersonalNoteEditor({
 
   function resolvePendingTags(raw: string): {
     tags: string[];
+    remainingInput: string;
     feedback: string;
     ok: boolean;
   } {
-    const candidates = parseNoteTagInput(raw);
-    if (!candidates.length) {
-      return { tags: draft.tags, feedback: "", ok: true };
-    }
-
     if (editingTag !== null) {
-      const nextTag = candidates[0];
+      const normalizedRaw = normalizeNoteTag(raw);
+      if (!normalizedRaw) {
+        return { tags: draft.tags, remainingInput: "", feedback: "", ok: true };
+      }
+      // Leave an unchanged restored tag untouched (even if it contains commas like "A,B").
+      if (normalizedRaw === editingTag) {
+        return { tags: draft.tags, remainingInput: "", feedback: "", ok: true };
+      }
+      if (raw.includes(",")) {
+        return {
+          tags: draft.tags,
+          remainingInput: raw,
+          feedback: "Edit one tag at a time without commas.",
+          ok: false,
+        };
+      }
       const editingKey = editingTag.toLocaleLowerCase();
-      const nextKey = nextTag.toLocaleLowerCase();
+      const nextKey = normalizedRaw.toLocaleLowerCase();
       const collision = draft.tags.some(
         (existing) =>
           existing.toLocaleLowerCase() === nextKey && existing.toLocaleLowerCase() !== editingKey,
       );
       if (collision) {
-        return { tags: draft.tags, feedback: `Tag "${nextTag}" already exists.`, ok: false };
+        return {
+          tags: draft.tags,
+          remainingInput: raw,
+          feedback: `Tag "${normalizedRaw}" already exists.`,
+          ok: false,
+        };
       }
       return {
-        tags: draft.tags.map((tag) => (tag === editingTag ? nextTag : tag)),
+        tags: draft.tags.map((tag) => (tag === editingTag ? normalizedRaw : tag)),
+        remainingInput: "",
         feedback: "",
         ok: true,
       };
     }
 
+    const candidates = parseNoteTagInput(raw);
+    if (!candidates.length) {
+      return { tags: draft.tags, remainingInput: "", feedback: "", ok: true };
+    }
+
     let duplicate = "";
-    let limitHit = false;
+    const skipped: string[] = [];
     const next = [...draft.tags];
     const seen = new Set(next.map((tag) => tag.toLocaleLowerCase()));
+    let limitHit = false;
     for (const candidate of candidates) {
       const key = candidate.toLocaleLowerCase();
       if (seen.has(key)) {
         duplicate = candidate;
+        skipped.push(candidate);
         continue;
       }
       if (next.length >= MAX_NOTE_TAGS) {
         limitHit = true;
-        break;
+        skipped.push(candidate);
+        continue;
       }
       seen.add(key);
       next.push(candidate);
@@ -147,7 +172,12 @@ export function PersonalNoteEditor({
       : duplicate
         ? `Tag "${duplicate}" is already added.`
         : "";
-    return { tags: next, feedback, ok: !limitHit && !duplicate };
+    return {
+      tags: next,
+      remainingInput: skipped.join(", "),
+      feedback,
+      ok: !limitHit && !duplicate,
+    };
   }
 
   function addOrUpdateTags(raw: string) {
@@ -158,7 +188,7 @@ export function PersonalNoteEditor({
     }
     setDraft((prev) => ({ ...prev, tags: result.tags }));
     setEditingTag(null);
-    setTagInput("");
+    setTagInput(result.remainingInput);
     setTagFeedback(result.feedback);
   }
 
@@ -237,8 +267,15 @@ export function PersonalNoteEditor({
     if (tagInput.trim()) {
       const resolved = resolvePendingTags(tagInput);
       if (!resolved.ok) {
+        // Show feedback in the active confirmation dialog when saving from "Save and close",
+        // otherwise keep focus on the tag input with inline feedback.
         setTagFeedback(resolved.feedback);
-        tagInputRef.current?.focus();
+        setTagInput(resolved.remainingInput);
+        if (confirm === "discard") {
+          setError(resolved.feedback);
+        } else {
+          tagInputRef.current?.focus();
+        }
         return;
       }
       nextDraft = { ...draft, tags: resolved.tags };

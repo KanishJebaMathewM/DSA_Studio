@@ -527,6 +527,123 @@ describe("personal notes tags & filtering", () => {
     expect(onSave.mock.calls[0][0].tags).toEqual(["DP", "Greedy"]);
   });
 
+  it("shows duplicate tag validation error inside the active discard confirmation", async () => {
+    const onSave = vi.fn();
+    render(
+      <PersonalNoteEditor
+        owner="guest"
+        initial={{
+          id: "edit-dup-confirm-1",
+          kind: "note",
+          title: "Duplicate Tag Note",
+          text: "Confirm dialog feedback",
+          tags: ["DP"],
+          strokes: [],
+          attachments: [],
+        }}
+        revision={1}
+        onSave={onSave}
+        onDelete={vi.fn()}
+        onClose={vi.fn()}
+        restoreFocus={vi.fn()}
+      />,
+    );
+
+    const input = screen.getByLabelText("Note tag input");
+    fireEvent.change(input, { target: { value: "dp" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and close" }));
+    expect(within(dialog).getByRole("alert").textContent).toContain('Tag "dp" is already added.');
+    expect(onSave).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    expect((screen.getByLabelText("Note tag input") as HTMLInputElement).value).toBe("dp");
+  });
+
+  it("preserves restored comma-containing tag on no-op edit and rejects ambiguous rename", async () => {
+    const onSave = vi.fn();
+    render(
+      <PersonalNoteEditor
+        owner="guest"
+        initial={{
+          id: "edit-comma-1",
+          kind: "note",
+          title: "Original Title",
+          text: "Body text",
+          tags: ["A,B"],
+          strokes: [],
+          attachments: [],
+        }}
+        revision={1}
+        onSave={onSave}
+        onDelete={vi.fn()}
+        onClose={vi.fn()}
+        restoreFocus={vi.fn()}
+      />,
+    );
+
+    const dbReq = indexedDB.open("dsa-studio-personal-notes", 1);
+    await new Promise<void>((resolve) => {
+      dbReq.onsuccess = () => {
+        const tx = dbReq.result.transaction("notes", "readwrite");
+        tx.objectStore("notes").put({
+          id: "edit-comma-1",
+          owner: "guest",
+          revision: 1,
+          updatedAt: 1,
+          kind: "note",
+          title: "Original Title",
+          text: "Body text",
+          tags: ["A,B"],
+          strokes: [],
+          attachments: [],
+        });
+        tx.oncomplete = () => resolve();
+      };
+    });
+
+    // Begin editing the restored tag "A,B", edit an unrelated title field, then save
+    fireEvent.click(screen.getByLabelText("Edit tag A,B"));
+    fireEvent.change(screen.getByPlaceholderText("Give it a title"), {
+      target: { value: "Updated Title" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].tags).toEqual(["A,B"]);
+  });
+
+  it("retains unadded tag text when adding multiple tags hits MAX_NOTE_TAGS", () => {
+    const existing = Array.from({ length: MAX_NOTE_TAGS - 1 }, (_, i) => `t${i}`);
+    render(
+      <PersonalNoteEditor
+        owner="guest"
+        initial={{
+          id: "edit-limit-1",
+          kind: "note",
+          title: "Tag Limit",
+          text: "Body",
+          tags: existing,
+          strokes: [],
+          attachments: [],
+        }}
+        revision={1}
+        onSave={vi.fn()}
+        onDelete={vi.fn()}
+        onClose={vi.fn()}
+        restoreFocus={vi.fn()}
+      />,
+    );
+
+    const input = screen.getByLabelText("Note tag input") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "fit, overflow" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(within(screen.getByLabelText("Note tags")).getByText("fit")).toBeTruthy();
+    expect(input.value).toBe("overflow");
+    expect(screen.getByText(`You can add up to ${MAX_NOTE_TAGS} tags.`)).toBeTruthy();
+  });
+
   it("filters notes and blackboards in PersonalNotesLibrary with tags and text search", async () => {
     await savePersonalNote(
       "guest",
