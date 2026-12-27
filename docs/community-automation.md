@@ -17,7 +17,7 @@ The `issue-completed` job runs when an issue is closed. It posts an acknowledgem
 
 The acknowledgement thanks the issue author and includes links to claim the contributor badge and view the leaderboard.
 
-The job checks for an existing acknowledgement marker to prevent duplicate comments. Issues closed for reasons other than `completed` do not receive this acknowledgement.
+To prevent duplicate comments, the job checks for an existing acknowledgement marker before posting. Issues closed for reasons other than `completed` do not receive this acknowledgement.
 
 ## Why PR runs showed `startup_failure`
 
@@ -78,13 +78,3 @@ On GitHub:
 1. Open a PR. The **Community Automation** run should be green and the welcome comment should appear.
 2. Merge it. A second run on `closed` should post the merge acknowledgement.
 3. Open an issue with no screenshot. The proof request should still appear.
-
-### Completed issue acknowledgement
-
-The `issue-completed` job runs when an issue is closed. It posts an acknowledgement only when:
-The job checks for an existing acknowledgement marker to prevent duplicate comments. Issues closed for reasons other than `completed` do not receive this acknowledgement.
-
-- The issue's `state_reason` is `completed`.
-- The issue author is a GitHub user (`type == 'User'`).
-
-The acknowledgement thanks the issue author and includes links to claim the contributor badge and view the leaderboard.
