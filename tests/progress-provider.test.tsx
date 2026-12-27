@@ -501,6 +501,24 @@ describe("authenticated progress integration", () => {
     );
   });
 
+  it("keeps an invalid guest transfer retryable without partially filling the account", async () => {
+    const uid = "00000000-0000-4000-8000-000000000099";
+    server.set(uid, new Map());
+    const guest = JSON.stringify({
+      valid: { ...defaultEntry(), notes: "local note" },
+      ["x".repeat(1025)]: { ...defaultEntry(), completed: true },
+    });
+    localStorage.setItem(GUEST_KEY, guest);
+    render(<Tree id={uid} />);
+    await screen.findByText(/Guest progress could not be transferred/);
+    expect(JSON.parse(localStorage.getItem("dsa-studio:guest-migrated-v1") ?? "[]")).not.toContain(
+      uid,
+    );
+    expect(createOfflineQueue(uid, localStorage).read()).toEqual([]);
+    expect(localStorage.getItem(GUEST_KEY)).toBe(guest);
+    expect(transport.save).not.toHaveBeenCalled();
+  });
+
   it("skips guest migration and stays usable across remounts when localStorage.setItem fails", async () => {
     const emptyUser = "00000000-0000-4000-8000-000000000099";
     server.set(emptyUser, new Map());

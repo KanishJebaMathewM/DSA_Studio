@@ -5,7 +5,7 @@ import {
   type ProgressTransport,
 } from "./cloud-repository";
 
-import { createOfflineQueue, getQueuePrefix } from "./offline-queue";
+import { createOfflineQueue, isQueueKey } from "./offline-queue";
 
 import { createProgressCache, getCacheKey } from "./progress-cache";
 
@@ -353,7 +353,7 @@ export function createBrowserProgressRepository(options: BrowserRepositoryOption
       return;
     }
 
-    if (event.key.startsWith(getQueuePrefix(userId))) {
+    if (isQueueKey(userId, event.key)) {
       // One storage event per imported row can otherwise trigger hundreds of full scans.
       if (queueRefreshTimer !== undefined) {
         refreshAgain = true;
@@ -483,7 +483,7 @@ export function createBrowserProgressRepository(options: BrowserRepositoryOption
     sync,
     patch,
     importProgress,
-    getSkipped: () => disposed ? [] : queue.getSkipped(),
+    getSkipped: () => (disposed ? [] : queue.getSkipped()),
     saveNoteDraft,
     reset,
     subscribe,

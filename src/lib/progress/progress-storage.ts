@@ -1,4 +1,4 @@
-import { getQueuePrefix, type QueueStorage } from "./offline-queue";
+import { isQueueKey, type QueueStorage } from "./offline-queue";
 import { progressSessionSchema } from "./progress.schemas";
 
 /**
@@ -30,11 +30,10 @@ export function createProgressStorage(userId: string, backing: QueueStorage | nu
     expectedUserId: userId,
   });
 
-  const prefix = getQueuePrefix(userId);
   const volatile = new Map<string, string>();
 
   function assertKey(key: string): void {
-    if (!key.startsWith(prefix)) {
+    if (!isQueueKey(userId, key)) {
       throw new Error("Invalid progress storage key.");
     }
   }
@@ -52,7 +51,7 @@ export function createProgressStorage(userId: string, backing: QueueStorage | nu
       for (let i = 0; i < length; i++) {
         const key = backing.key(i);
 
-        if (key?.startsWith(prefix)) {
+        if (key && isQueueKey(userId, key)) {
           result.add(key);
         }
       }

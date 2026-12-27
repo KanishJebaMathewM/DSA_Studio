@@ -94,16 +94,24 @@ await test("failed guest imports retry when account ownership changes", async ()
   }
 });
 
-await test("backup keys respect the UTF-8 byte limit", async () => {
-  const { progressExportSchema } = await openTab();
+await test("guest backups retain keys beyond the cloud byte limit", async () => {
+  const { progressExportSchema, progressRepo } = await openTab();
   const accepts = (id) =>
     progressExportSchema.safeParse({
       version: 1,
       progress: { [id]: validEntry() },
     }).success;
   assert.equal(accepts("a".repeat(1024)), true);
-  assert.equal(accepts("a".repeat(1025)), false);
-  assert.equal(accepts("\u20ac".repeat(342)), false);
+  const longId = "a".repeat(1025);
+  const backup = progressExportSchema.parse({
+    version: 1,
+    progress: { [longId]: validEntry("local"), other: validEntry("also local") },
+  });
+  progressRepo.importProgress(backup.progress, "replace");
+  grantAll();
+  assert.equal(saved()[longId].notes, "local");
+  assert.equal(saved().other.notes, "also local");
+  assert.equal(accepts("\u20ac".repeat(342)), true);
 });
 
 await test("toggle flips the latest stored value, not a stale cached one", async () => {

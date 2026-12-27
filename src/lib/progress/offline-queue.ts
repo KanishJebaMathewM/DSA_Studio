@@ -47,6 +47,15 @@ export function getQueuePrefix(userId: string): string {
   return `${QUEUE_PREFIX}${userId}:`;
 }
 
+// v1 readers parse every key in their namespace as a single operation.
+export function getImportPrefix(userId: string): string {
+  return `dsa-studio:progress-imports:v1:${userId}:`;
+}
+
+export function isQueueKey(userId: string, key: string): boolean {
+  return key.startsWith(getQueuePrefix(userId)) || key.startsWith(getImportPrefix(userId));
+}
+
 /**
  * Persistent queue containing only one account's
  * unsynchronized progress operations.
@@ -64,10 +73,12 @@ export function createOfflineQueue(
 
   const prefix = getQueuePrefix(userId);
 
-  const batchPrefix = prefix + "import:";
-  const ackPrefix = prefix + "ack:";
+  const importPrefix = getImportPrefix(userId);
+  const batchPrefix = importPrefix + "import:";
+  const legacyBatchPrefix = prefix + "import:";
+  const ackPrefix = importPrefix + "ack:";
   const batchSchema = z.array(patchOperationSchema).min(1);
-  const batches = new Map<string, { key: string; ids: string[] }>();
+  const batches = new Map<string, { key: string; ids: string[]; receipts: string }>();
 
   let lastSequence = 0;
   let skipped: ProgressOperation[] = [];
@@ -90,21 +101,21 @@ export function createOfflineQueue(
     return keys;
   }
 
-  function removeBatch(key: string, ids: string[]): void {
+  function removeBatch(key: string, ids: string[], receipts: string): void {
     // Remove the batch first so clearing receipts cannot revive completed edits.
     storage.removeItem(key);
-    for (const id of ids) storage.removeItem(ackPrefix + id);
+    for (const id of ids) storage.removeItem(receipts + id);
   }
 
   function read(): ProgressOperation[] {
-    const keys = readStorageKeys().filter((key) => key.startsWith(prefix));
+    const keys = readStorageKeys().filter((key) => isQueueKey(userId, key));
 
     const operations: ProgressOperation[] = [];
     const oversized: ProgressOperation[] = [];
 
     batches.clear();
     for (const key of keys) {
-      if (key.startsWith(ackPrefix)) continue;
+      if (key.startsWith(ackPrefix) || key.startsWith(prefix + "ack:")) continue;
       const raw = storage.getItem(key);
 
       // Another tab may already have acknowledged it.
@@ -112,11 +123,13 @@ export function createOfflineQueue(
         continue;
       }
 
-      if (key.startsWith(batchPrefix)) {
+      const legacy = key.startsWith(legacyBatchPrefix);
+      if (legacy || key.startsWith(batchPrefix)) {
+        const receipts = legacy ? prefix + "ack:" : ackPrefix;
         const entries = batchSchema.parse(JSON.parse(raw));
         const ids = entries.map((entry) => entry.id);
         if (
-          key !== batchPrefix + ids[0] ||
+          key !== (legacy ? legacyBatchPrefix : batchPrefix) + ids[0] ||
           new Set(ids).size !== ids.length ||
           entries.some(
             (entry) => entry.expectedUserId !== userId || entry.sequence !== entries[0].sequence,
@@ -124,13 +137,13 @@ export function createOfflineQueue(
         ) {
           throw new Error("Invalid progress import ownership.");
         }
-        const batch = { key, ids };
-        const pending = entries.filter((entry) => storage.getItem(ackPrefix + entry.id) === null);
+        const batch = { key, ids, receipts };
+        const pending = entries.filter((entry) => storage.getItem(receipts + entry.id) === null);
         // Another tab can finish the batch and clear receipts during this scan.
         if (storage.getItem(key) === null) continue;
         // Two tabs can each write a final receipt before seeing the other one.
         if (pending.length === 0) {
-          removeBatch(key, ids);
+          removeBatch(key, ids, receipts);
           continue;
         }
         for (const entry of pending) {
@@ -242,13 +255,15 @@ export function createOfflineQueue(
     // Independent receipts avoid concurrent tabs rewriting a stale batch.
     if (storage.getItem(batch.key) === null) return;
     const remaining = batch.ids.some(
-      (other) => other !== id && storage.getItem(ackPrefix + other) === null,
+      (other) => other !== id && storage.getItem(batch.receipts + other) === null,
     );
     if (remaining) {
-      storage.setItem(ackPrefix + id, "1");
+      const receipt = batch.receipts + id;
+      storage.setItem(receipt, "1");
+      if (storage.getItem(batch.key) === null) storage.removeItem(receipt);
       return;
     }
-    removeBatch(batch.key, batch.ids);
+    removeBatch(batch.key, batch.ids, batch.receipts);
   }
 
   function hasPending(): boolean {

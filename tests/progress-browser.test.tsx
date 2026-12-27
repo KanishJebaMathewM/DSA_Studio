@@ -7,7 +7,11 @@ import {
 
 import { createProgressCache, getCacheKey } from "../src/lib/progress/progress-cache";
 
-import { createOfflineQueue, getQueuePrefix } from "../src/lib/progress/offline-queue";
+import {
+  createOfflineQueue,
+  getImportPrefix,
+  getQueuePrefix,
+} from "../src/lib/progress/offline-queue";
 
 import type { ProgressTransport } from "../src/lib/progress/cloud-repository";
 
@@ -102,6 +106,55 @@ afterEach(() => {
 });
 
 describe("browser progress repository", () => {
+  it("keeps pending imports and receipts outside the single-operation reader", () => {
+    const queue = createOfflineQueue(USER_A, localStorage);
+    queue.enqueueImport({ first: entry(), last: entry() });
+    const [first, last] = queue.read();
+    queue.acknowledge(first.id);
+    const edit = queue.enqueuePatch("other", { notes: "new" });
+    const legacyKeys = Object.keys(localStorage).filter((key) =>
+      key.startsWith(getQueuePrefix(USER_A)),
+    );
+    expect(legacyKeys).toEqual([getQueuePrefix(USER_A) + edit.id]);
+    expect(JSON.parse(localStorage.getItem(legacyKeys[0])!)).toEqual(edit);
+    expect(createOfflineQueue(USER_A, localStorage).read()).toEqual([last, edit]);
+  });
+
+  it("finishes a partially acknowledged import from the original namespace", () => {
+    const queue = createOfflineQueue(USER_A, localStorage);
+    queue.enqueueImport({ first: entry(), last: entry() });
+    const key = Object.keys(localStorage).find((key) => key.startsWith(getImportPrefix(USER_A)))!;
+    const raw = localStorage.getItem(key)!;
+    const [first, last] = JSON.parse(raw);
+    localStorage.removeItem(key);
+    const prefix = getQueuePrefix(USER_A);
+    localStorage.setItem(prefix + "import:" + first.id, raw);
+    localStorage.setItem(prefix + "ack:" + first.id, "1");
+    expect(queue.read()).toEqual([last]);
+    queue.acknowledge(last.id);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("removes a late receipt if another tab finished the batch during the write", () => {
+    const queue = createOfflineQueue(USER_A, localStorage);
+    const other = createOfflineQueue(USER_A, localStorage);
+    queue.enqueueImport({ first: entry(), last: entry() });
+    const [first, last] = queue.read();
+    other.read();
+    const original = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      other.acknowledge(first.id);
+      other.acknowledge(last.id);
+      original.call(this, key, value);
+    });
+    queue.acknowledge(first.id);
+    expect(localStorage.length).toBe(0);
+  });
+
   it("reclaims a completed import after two tabs interleave their final receipts", () => {
     const firstTab = createOfflineQueue(USER_A, localStorage);
     const secondTab = createOfflineQueue(USER_A, localStorage);
@@ -241,7 +294,7 @@ describe("browser progress repository", () => {
     const [operation] = createOfflineQueue(USER_A, localStorage).read();
     window.dispatchEvent(
       new StorageEvent("storage", {
-        key: getQueuePrefix(USER_A) + operation.id,
+        key: getImportPrefix(USER_A) + "import:" + operation.id,
       }),
     );
     expect(other.getSnapshot().progress.imported).toEqual(backup.imported);

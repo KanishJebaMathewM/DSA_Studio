@@ -28,7 +28,6 @@ import {
   type GuestRecoveryOp,
 } from "./progress/guest-progress-indexeddb.ts";
 
-import { fitsProblemIdLimit } from "./progress/progress.types.ts";
 import type { ProgressEntry, ProgressMap } from "./progress/progress.types";
 export type { ProgressEntry, ProgressMap } from "./progress/progress.types";
 
@@ -45,7 +44,6 @@ const exportEntrySchema = z.object({
 
 const exportProblemIdSchema = z
   .string()
-  .refine(fitsProblemIdLimit, "Problem ID is too long.")
   .refine((id) => id.trim() !== "" && !id.includes("\0") && !Object.hasOwn(Object.prototype, id));
 
 export const progressExportSchema = z.object({
