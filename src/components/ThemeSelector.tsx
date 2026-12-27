@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, Moon, Palette, Sparkles, Sun, ChevronRight } from "lucide-react";
-import { useTheme, THEME_PRESETS, getThemePreset, type ThemePresetId } from "@/lib/theme";
+import { useTheme, THEME_PRESETS, getThemePreset } from "@/lib/theme";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -91,7 +91,7 @@ export function ThemeSelector() {
 
         <PopoverContent
           align="end"
-          className="w-[calc(100vw-24px)] max-w-sm p-3.5 sm:p-4 shadow-xl backdrop-blur-md"
+          className="w-[calc(100vw-24px)] max-w-sm max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-3.5 sm:p-4 shadow-xl backdrop-blur-md"
         >
           {/* Header */}
           <div className="mb-3 flex items-center justify-between border-b pb-2">
@@ -128,7 +128,7 @@ export function ThemeSelector() {
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => setPreset(p.id)}
-                    className={`group relative flex flex-col overflow-hidden rounded-lg border text-left transition-all cursor-pointer ${
+                    className={`group relative flex flex-col overflow-hidden rounded-lg border text-left transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
                       isSelected
                         ? "border-primary ring-2 ring-primary/20 shadow-sm"
                         : "border-border hover:border-border/80 hover:bg-muted/30"
@@ -142,6 +142,18 @@ export function ThemeSelector() {
                           alt={p.name}
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                         />
+                      ) : p.palettePreview ? (
+                        <div
+                          aria-hidden="true"
+                          data-theme-preview={p.id}
+                          className="flex h-full w-full items-center justify-center gap-1.5 bg-[var(--canvas)] p-2"
+                        >
+                          <div className="h-8 w-1/3 rounded border border-border bg-card" />
+                          <div className="flex h-8 flex-1 flex-col gap-1 rounded border border-border bg-card p-1.5">
+                            <span className="h-1.5 w-1/2 rounded-full bg-primary" />
+                            <span className="h-1.5 w-full rounded-full bg-muted" />
+                          </div>
+                        </div>
                       ) : (
                         <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-200 to-slate-400 dark:from-slate-800 dark:to-slate-950 p-2">
                           <div className="h-6 w-full rounded border border-white/20 bg-white/40 dark:border-white/10 dark:bg-white/5" />
@@ -178,7 +190,7 @@ export function ThemeSelector() {
           </div>
 
           {/* Artwork Toggle (if current preset supports artwork) */}
-          {preset !== "clean-slate" && (
+          {currentPreset.hasArtwork && (
             <div className="mt-4 flex items-center justify-between border-t pt-3">
               <div className="space-y-0.5">
                 <Label htmlFor="artwork-toggle" className="text-xs font-medium cursor-pointer">

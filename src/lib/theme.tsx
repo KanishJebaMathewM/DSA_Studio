@@ -7,7 +7,12 @@ const STORAGE_KEY_ARTWORK = "dsa-studio-theme-artwork";
 export type ThemeMode = "light" | "dark";
 export type Theme = ThemeMode; // backward compatibility
 export type ThemePresetId =
-  "cozy-room" | "greenhouse-studio" | "mountain-observatory" | "clean-slate";
+  | "cozy-room"
+  | "greenhouse-studio"
+  | "mountain-observatory"
+  | "clean-slate"
+  | "muted-plum"
+  | "warm-paper";
 
 export interface ThemePreset {
   id: ThemePresetId;
@@ -15,6 +20,7 @@ export interface ThemePreset {
   tagline: string;
   description: string;
   hasArtwork: boolean;
+  palettePreview?: boolean;
   accentColor: {
     light: string;
     dark: string;
@@ -97,6 +103,24 @@ export const THEME_PRESETS: ThemePreset[] = [
       light: "#4F46E5",
       dark: "#6366F1",
     },
+  },
+  {
+    id: "muted-plum",
+    name: "Muted Plum",
+    tagline: "Dusty Plum & Soft Lilac",
+    description: "A muted plum accent on quiet, coordinated lavender-tinted surfaces.",
+    hasArtwork: false,
+    palettePreview: true,
+    accentColor: { light: "#79546F", dark: "#D1A9CA" },
+  },
+  {
+    id: "warm-paper",
+    name: "Warm Paper",
+    tagline: "Ivory & Quiet Amber",
+    description: "Warm ivory and paper-brown surfaces with a restrained amber accent.",
+    hasArtwork: false,
+    palettePreview: true,
+    accentColor: { light: "#8B5C27", dark: "#E4BB82" },
   },
 ];
 

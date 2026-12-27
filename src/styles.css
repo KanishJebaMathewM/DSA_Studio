@@ -296,6 +296,96 @@ html[data-theme="greenhouse-studio"].dark,
   --sidebar-ring: oklch(0.7 0.15 155);
 }
 
+/* Palette-only themes share the same tokens with their compact previews. */
+:is([data-theme="muted-plum"], [data-theme-preview="muted-plum"]) {
+  --surface-hue: 325;
+  --canvas: #f8f3f7;
+  --background: #faf6f9;
+  --card: #fffcfe;
+  --foreground: #302630;
+  --muted: #eee4ec;
+  --muted-foreground: #665363;
+  --primary: #79546f;
+  --primary-foreground: #ffffff;
+  --primary-soft: #f0e3ee;
+  --accent-foreground: #593b51;
+  --border: #ded1da;
+  --input: #937d90;
+}
+
+.dark:is([data-theme="muted-plum"]),
+.dark [data-theme-preview="muted-plum"] {
+  --canvas: #201920;
+  --background: #251e25;
+  --card: #302631;
+  --foreground: #f4eaf1;
+  --muted: #433545;
+  --muted-foreground: #c7b4c3;
+  --primary: #d1a9ca;
+  --primary-foreground: #302130;
+  --primary-soft: #4a3547;
+  --accent-foreground: #ecd7e7;
+  --border: #59495a;
+  --input: #8c788a;
+}
+
+:is([data-theme="warm-paper"], [data-theme-preview="warm-paper"]) {
+  --surface-hue: 82;
+  --canvas: #f6f0e5;
+  --background: #faf6ed;
+  --card: #fffcf5;
+  --foreground: #382d21;
+  --muted: #eee5d5;
+  --muted-foreground: #695845;
+  --primary: #8b5c27;
+  --primary-foreground: #ffffff;
+  --primary-soft: #f2e5d0;
+  --accent-foreground: #674317;
+  --border: #dfd3bf;
+  --input: #937e62;
+}
+
+.dark:is([data-theme="warm-paper"]),
+.dark [data-theme-preview="warm-paper"] {
+  --canvas: #211c16;
+  --background: #29231b;
+  --card: #332b21;
+  --foreground: #f5ecde;
+  --muted: #463a2b;
+  --muted-foreground: #cbbba3;
+  --primary: #e4bb82;
+  --primary-foreground: #302315;
+  --primary-soft: #523d25;
+  --accent-foreground: #f5dfba;
+  --border: #5c4e3b;
+  --input: #91806a;
+}
+
+:is(
+  [data-theme="muted-plum"],
+  [data-theme="warm-paper"],
+  [data-theme-preview="muted-plum"],
+  [data-theme-preview="warm-paper"]
+) {
+  --theme-panel-opacity: 1;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --hover: var(--muted);
+  --accent: var(--primary-soft);
+  --ring: var(--primary);
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
 /* Blue Hour City */
 html[data-theme="mountain-observatory"],
 [data-theme="mountain-observatory"] {
