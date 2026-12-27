@@ -95,6 +95,39 @@ beforeEach(() => {
 });
 
 describe("cloud progress repository", () => {
+  it("drains a durable import and a later edit when receipt storage fills up", async () => {
+    const { repository, queue, save, server } = setup();
+    expect(repository.importProgress({ a: entry(), b: entry(), c: entry() })).toBe(true);
+    queue.enqueuePatch("later", { notes: "unrelated" });
+    const admitted = createOfflineQueue(USER_A, localStorage).read();
+    expect(admitted).toHaveLength(4);
+
+    const original = Storage.prototype.setItem;
+    const rejected: string[] = [];
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      if (key.includes(":ack:")) {
+        rejected.push(key);
+        throw new DOMException("Storage full", "QuotaExceededError");
+      }
+      original.call(this, key, value);
+    });
+    try {
+      expect(await repository.sync()).toBe(true);
+      expect(rejected).toHaveLength(2);
+      expect(rejected[0]).toContain(admitted[0].id);
+      expect(save.mock.calls.map(([op]) => op.id)).toEqual(admitted.map((op) => op.id));
+      expect(server.get("later")?.notes).toBe("unrelated");
+      expect(createOfflineQueue(USER_A, localStorage).read()).toEqual([]);
+      expect(localStorage.length).toBe(0);
+    } finally {
+      write.mockRestore();
+    }
+  });
+
   it("loads confirmed progress from the server", async () => {
     const { repository, load } = setup({
       "two-sum": entry({

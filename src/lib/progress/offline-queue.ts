@@ -79,6 +79,14 @@ export function createOfflineQueue(
   const ackPrefix = importPrefix + "ack:";
   const batchSchema = z.array(patchOperationSchema).min(1);
   const batches = new Map<string, { key: string; ids: string[]; receipts: string }>();
+  // Keep confirmed IDs across scans if quota prevents writing a receipt. The
+  // durable batch stays intact until completion. A reload can safely replay
+  // these same operation IDs through the server's deduplication check.
+  const localReceipts = new Map<string, Set<string>>();
+
+  function hasReceipt(batch: { key: string; receipts: string }, id: string): boolean {
+    return localReceipts.get(batch.key)?.has(id) || storage.getItem(batch.receipts + id) !== null;
+  }
 
   let lastSequence = 0;
   let skipped: ProgressOperation[] = [];
@@ -104,6 +112,7 @@ export function createOfflineQueue(
   function removeBatch(key: string, ids: string[], receipts: string): void {
     // Remove the batch first so clearing receipts cannot revive completed edits.
     storage.removeItem(key);
+    localReceipts.delete(key);
     for (const id of ids) storage.removeItem(receipts + id);
   }
 
@@ -114,6 +123,9 @@ export function createOfflineQueue(
     const oversized: ProgressOperation[] = [];
 
     batches.clear();
+    for (const key of localReceipts.keys()) {
+      if (storage.getItem(key) === null) localReceipts.delete(key);
+    }
     for (const key of keys) {
       if (key.startsWith(ackPrefix) || key.startsWith(prefix + "ack:")) continue;
       const raw = storage.getItem(key);
@@ -138,7 +150,7 @@ export function createOfflineQueue(
           throw new Error("Invalid progress import ownership.");
         }
         const batch = { key, ids, receipts };
-        const pending = entries.filter((entry) => storage.getItem(receipts + entry.id) === null);
+        const pending = entries.filter((entry) => !hasReceipt(batch, entry.id));
         // Another tab can finish the batch and clear receipts during this scan.
         if (storage.getItem(key) === null) continue;
         // Two tabs can each write a final receipt before seeing the other one.
@@ -254,12 +266,26 @@ export function createOfflineQueue(
 
     // Independent receipts avoid concurrent tabs rewriting a stale batch.
     if (storage.getItem(batch.key) === null) return;
-    const remaining = batch.ids.some(
-      (other) => other !== id && storage.getItem(batch.receipts + other) === null,
-    );
+    const remaining = batch.ids.some((other) => other !== id && !hasReceipt(batch, other));
     if (remaining) {
       const receipt = batch.receipts + id;
-      storage.setItem(receipt, "1");
+      try {
+        storage.setItem(receipt, "1");
+      } catch (error) {
+        // DOMException may come from a different realm than Error.
+        if (
+          !error ||
+          typeof error !== "object" ||
+          !("name" in error) ||
+          error.name !== "QuotaExceededError"
+        ) {
+          throw error;
+        }
+        const confirmed = localReceipts.get(batch.key) ?? new Set<string>();
+        confirmed.add(id);
+        localReceipts.set(batch.key, confirmed);
+        return;
+      }
       if (storage.getItem(batch.key) === null) storage.removeItem(receipt);
       return;
     }
