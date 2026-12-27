@@ -1,4 +1,4 @@
-﻿import { createFileRoute, notFound } from "@tanstack/react-router";
+﻿import { createFileRoute, notFound, useRouter } from "@tanstack/react-router";
 import { ExternalLink } from "lucide-react";
 import { DifficultyBadge } from "@/components/DifficultyBadge";
 import { PlatformBadge } from "@/components/PlatformBadge";
@@ -7,6 +7,7 @@ import { getProblem } from "@/data/problems";
 import { shareTokenSchema } from "@/lib/sheets";
 import { getSharedSheet } from "@/lib/sheets.functions";
 import { GoProLink } from "@/components/GoProLink";
+import { MissingPageRecovery } from "@/components/MissingPageRecovery";
 
 export const Route = createFileRoute("/s/$token")({
   loader: async ({ params }) => {
@@ -30,22 +31,29 @@ export const Route = createFileRoute("/s/$token")({
   }),
   component: SharedSheet,
   notFoundComponent: () => (
-    <ShareMessage
-      title="Sheet unavailable"
-      detail="Check the link with the person who shared it."
+    <MissingPageRecovery
+      mode="not-found"
+      pathname="/s/unavailable"
+      titleOverride="Sheet unavailable"
+      descriptionOverride="Check the link with the person who shared it, or browse public practice problems below."
     />
   ),
-  errorComponent: () => (
-    <ShareMessage title="Could not load this sheet" detail="Refresh the page to try again." />
-  ),
+  errorComponent: ({ error, reset }) => <SharedSheetError error={error} reset={reset} />,
 });
 
-function ShareMessage({ title, detail }: { title: string; detail: string }) {
+function SharedSheetError({ error, reset }: { error: unknown; reset: () => void }) {
+  const router = useRouter();
   return (
-    <main className="mx-auto max-w-2xl p-8">
-      <h1 className="text-xl font-bold">{title}</h1>
-      <p className="mt-2 text-sm text-muted-foreground">{detail}</p>
-    </main>
+    <MissingPageRecovery
+      mode="error"
+      pathname="/s/error"
+      error={error}
+      onRetry={() => {
+        router.invalidate();
+        reset();
+      }}
+      titleOverride="Could not load this sheet"
+    />
   );
 }
 
