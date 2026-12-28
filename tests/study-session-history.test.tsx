@@ -130,4 +130,32 @@ describe("study session history", () => {
     localStorage.setItem(studyHistoryKey("guest"), "{broken");
     expect(loadStudyHistory("guest")).toEqual([]);
   });
+
+  it("uses a bounded stable fallback ID for long legacy sessions without id", () => {
+    const legacyItems = ALL_PLACEMENTS.slice(0, 25).map((placement, idx) => ({
+      problemId: placement.problemId,
+      topicSlug: placement.topicSlug,
+      kind: (idx % 2 === 0 ? "new" : "revision") as "new" | "revision",
+      status: "done" as const,
+    }));
+    const legacySession: StudySession = {
+      version: 1,
+      mode: "sheet",
+      sheetTitle: "Long Legacy Sheet With Many Problems",
+      items: legacyItems,
+    };
+
+    const first = summarizeStudySession(legacySession, "completed", "2026-12-28T10:00:00.000Z");
+    const second = summarizeStudySession(legacySession, "completed", "2026-12-28T10:05:00.000Z");
+
+    expect(first.id.length).toBeLessThanOrEqual(128);
+    expect(first.id).toBe(second.id);
+
+    recordStudyHistoryEntry("guest", first);
+    recordStudyHistoryEntry("guest", second);
+    const reloaded = loadStudyHistory("guest");
+    expect(reloaded).toHaveLength(1);
+    expect(reloaded[0].id).toBe(first.id);
+    expect(reloaded[0].total).toBe(25);
+  });
 });

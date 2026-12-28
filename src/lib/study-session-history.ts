@@ -25,9 +25,23 @@ export function studyHistoryKey(owner: string): string {
   return `dsa-studio:study-history:${owner}`;
 }
 
+function fnv1aHex(value: string, seed: number): string {
+  let hash = seed >>> 0;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
 export function fallbackStudySessionId(session: StudySession): string {
-  const head = session.items.map((item) => `${item.problemId}:${item.status}`).join("|");
-  return `legacy:${session.mode}:${session.mode === "sheet" ? session.sheetTitle : ""}:${head}`;
+  const payload = JSON.stringify({
+    mode: session.mode,
+    sheetTitle: session.mode === "sheet" ? session.sheetTitle : "",
+    items: session.items.map((item) => `${item.problemId}:${item.kind}:${item.status}`),
+  });
+  // Bounded deterministic 64-bit hash (<= 35 chars), safely within the 128-char schema limit.
+  return `legacy:${session.mode}:${fnv1aHex(payload, 0x811c9dc5)}${fnv1aHex(payload, 0x9e3779b1)}`;
 }
 
 export function summarizeStudySession(
