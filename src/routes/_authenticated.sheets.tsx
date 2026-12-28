@@ -90,6 +90,14 @@ function SheetUnavailable() {
   );
 }
 
+const SHEET_STATUS_FILTERS = [
+  { value: "all", label: "All" },
+  { value: "published", label: "Published" },
+  { value: "draft", label: "Draft" },
+] as const;
+
+type SheetStatusFilter = (typeof SHEET_STATUS_FILTERS)[number]["value"];
+
 function SheetsPage() {
   const data = Route.useLoaderData();
   const [sheets, setSheets] = useState(data);
@@ -97,8 +105,19 @@ function SheetsPage() {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [listQuery, setListQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<SheetStatusFilter>("all");
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const active = sheets.find((sheet) => sheet.id === selected);
+  const normalizedListQuery = listQuery.trim().toLowerCase();
+  const visibleSheets = sheets.filter((sheet) => {
+    if (statusFilter === "published" && !sheet.publishedAt) return false;
+    if (statusFilter === "draft" && sheet.publishedAt) return false;
+    if (normalizedListQuery && !sheet.title.toLowerCase().includes(normalizedListQuery)) {
+      return false;
+    }
+    return true;
+  });
 
   // Deleting removes the focused control, so move focus to the outcome.
   useEffect(() => {
@@ -162,24 +181,74 @@ function SheetsPage() {
             {sheets.length === 0 && (
               <p className="text-sm text-muted-foreground">Your saved drafts appear here.</p>
             )}
-            <div className="max-h-80 space-y-1 overflow-y-auto">
-              {sheets.map((sheet) => (
-                <button
-                  type="button"
-                  key={sheet.id}
-                  disabled={busy}
-                  aria-pressed={selected === sheet.id}
-                  onClick={() => select(sheet.id)}
-                  className="block w-full rounded-md px-2.5 py-2 text-left text-sm hover:bg-hover aria-pressed:bg-primary/10"
-                >
-                  <span className="block font-medium [overflow-wrap:anywhere]">{sheet.title}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {sheet.problemIds.length} problems ·{" "}
-                    {sheet.publishedAt ? "Link active" : "Draft"}
-                  </span>
-                </button>
-              ))}
-            </div>
+            {sheets.length > 0 && (
+              <>
+                <div className="space-y-2">
+                  <Input
+                    type="search"
+                    aria-label="Search saved sheets"
+                    placeholder="Search saved sheets"
+                    value={listQuery}
+                    onChange={(e) => setListQuery(e.target.value)}
+                  />
+                  <div
+                    role="group"
+                    aria-label="Filter saved sheets by status"
+                    className="flex flex-wrap gap-1"
+                  >
+                    {SHEET_STATUS_FILTERS.map((filter) => (
+                      <Button
+                        key={filter.value}
+                        type="button"
+                        size="sm"
+                        variant={statusFilter === filter.value ? "secondary" : "ghost"}
+                        aria-pressed={statusFilter === filter.value}
+                        onClick={() => setStatusFilter(filter.value)}
+                      >
+                        {filter.label}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+                {visibleSheets.length === 0 ? (
+                  <div className="space-y-2 rounded-lg border border-border/70 p-3 text-sm">
+                    <p className="text-muted-foreground">No saved sheets match these filters.</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setListQuery("");
+                        setStatusFilter("all");
+                      }}
+                    >
+                      Reset filters
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="max-h-80 space-y-1 overflow-y-auto">
+                    {visibleSheets.map((sheet) => (
+                      <button
+                        type="button"
+                        key={sheet.id}
+                        disabled={busy}
+                        aria-pressed={selected === sheet.id}
+                        onClick={() => select(sheet.id)}
+                        className="block w-full rounded-md px-2.5 py-2 text-left text-sm hover:bg-hover aria-pressed:bg-primary/10"
+                      >
+                        <span className="block font-medium [overflow-wrap:anywhere]">
+                          {sheet.title}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {sheet.problemIds.length} problems ·{" "}
+                          {sheet.publishedAt ? "Link active" : "Draft"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
           </aside>
           <SheetEditor
             key={selected ?? "new"}

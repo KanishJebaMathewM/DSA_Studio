@@ -26,6 +26,7 @@ import { getCurrentUser } from "@/lib/auth/auth.functions";
 import { ProgressSyncProvider } from "@/lib/progress/ProgressSyncProvider";
 import { OfflineWorkspaceStatus } from "@/components/OfflineWorkspaceStatus";
 import { isBrowserOffline, isOfflineStudyPath } from "@/lib/offline-workspace";
+import { redactShareToken } from "@/lib/redact-share-token";
 
 function NotFoundComponent() {
   return (
@@ -215,9 +216,9 @@ function RootComponent() {
                   </PersistentWorkspaceLayout>
 
                   <Toaster />
-                  <Analytics />
+                  <Analytics beforeSend={redactShareToken} />
 
-                  <SpeedInsights />
+                  <SpeedInsights beforeSend={redactShareToken} />
                 </SidebarProvider>
               </SearchProvider>
             </SoundscapeProvider>
