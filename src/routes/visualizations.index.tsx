@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useHydrated } from "@tanstack/react-router";
 import {
   ArrowRight,
   Box,
@@ -25,6 +25,14 @@ import { TOPICS } from "@/data/problems";
 import { getVisualizationsForTopic, VISUALIZATIONS } from "@/lib/visualizations/registry";
 
 export const Route = createFileRoute("/visualizations/")({
+  validateSearch: (search): { q?: string; topic?: string } => ({
+    q: typeof search.q === "string" && search.q ? search.q : undefined,
+    topic:
+      typeof search.topic === "string" &&
+      topicLessons.some(({ topic }) => topic.slug === search.topic)
+        ? search.topic
+        : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "Visualization Lab | DSA Studio" },
@@ -43,8 +51,18 @@ const topicLessons = TOPICS.map((topic) => ({
 })).filter(({ items }) => items.length > 0);
 
 function VisualizationsPage() {
-  const [query, setQuery] = useState("");
-  const [topic, setTopic] = useState("");
+  const hydrated = useHydrated();
+  const { q: query = "", topic = "" } = Route.useSearch();
+  const navigate = Route.useNavigate();
+
+  function updateFilters(q: string, slug: string, replace = false) {
+    void navigate({
+      search: { q: q || undefined, topic: slug || undefined },
+      replace,
+      resetScroll: false,
+    });
+  }
+
   const [resumed, setResumed] = useState<ResolvedLessonResume | null>(null);
 
   useEffect(() => {
@@ -197,8 +215,9 @@ function VisualizationsPage() {
               />
               <Input
                 type="search"
+                disabled={!hydrated}
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => updateFilters(event.target.value, topic, true)}
                 placeholder="Search by algorithm or topic"
                 className="h-11 bg-background pl-9 text-base sm:text-sm"
               />
@@ -207,8 +226,9 @@ function VisualizationsPage() {
           <label className="grid min-w-0 gap-1.5 text-sm font-medium">
             Topic
             <select
+              disabled={!hydrated}
               value={topic}
-              onChange={(event) => setTopic(event.target.value)}
+              onChange={(event) => updateFilters(query, event.target.value)}
               className="h-11 min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="">All topics</option>
@@ -221,24 +241,26 @@ function VisualizationsPage() {
           </label>
         </div>
 
-        <p role="status" className="text-sm text-muted-foreground">
-          {resultCount} {resultCount === 1 ? "lesson" : "lessons"}
-        </p>
+        <div className="flex items-center justify-between gap-3">
+          <p role="status" className="text-sm text-muted-foreground">
+            {resultCount} {resultCount === 1 ? "lesson" : "lessons"}
+          </p>
+          {(query || topic) && (
+            <Button
+              type="button"
+              disabled={!hydrated}
+              size="sm"
+              variant="outline"
+              onClick={() => updateFilters("", "")}
+            >
+              Clear filters
+            </Button>
+          )}
+        </div>
         {results.length === 0 && (
           <EmptyState
             title="No matching visualizations"
             description="Try another search or choose All topics."
-            action={
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setQuery("");
-                  setTopic("");
-                }}
-              >
-                Clear filters
-              </Button>
-            }
           />
         )}
         <ul

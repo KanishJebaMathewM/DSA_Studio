@@ -192,6 +192,8 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
 
   const ready = isGuest || Boolean(repository && state?.ready);
 
+  const failed = Boolean(!ready && repository && state?.status === "error");
+
   const owner = isGuest ? "guest" : userId ? `account:${userId}` : "loading";
 
   return (
@@ -199,6 +201,7 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
       value={{
         owner,
         ready,
+        failed,
         repository,
       }}
     >

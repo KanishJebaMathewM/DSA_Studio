@@ -125,6 +125,9 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
     return items.length ? { ...savedSession, items } : null;
   }, [savedSession, ready, progress, today]);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [actionError, setActionError] = useState<{ problemId: string; message: string } | null>(
+    null,
+  );
   const notesTrigger = useRef<HTMLButtonElement>(null);
   const preview = useMemo(
     () => (ready && !session ? buildStudyPlan(options, progress, today) : []),
@@ -134,6 +137,14 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
   const position = session && current ? session.items.indexOf(current) + 1 : 0;
   const problem = current ? getProblem(current.problemId) : undefined;
   const visualizer = current ? getVisualizationForProblem(current.problemId) : undefined;
+  const visibleActionError =
+    actionError && current?.problemId === actionError.problemId ? actionError.message : "";
+
+  useEffect(() => {
+    if (actionError && current?.problemId !== actionError.problemId) {
+      setActionError(null);
+    }
+  }, [actionError, current?.problemId]);
 
   useEffect(() => {
     if (!session || current) return;
@@ -143,11 +154,13 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
 
   function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setActionError(null);
     if (ready && preview.length > 0)
       save({ version: 1, id: crypto.randomUUID(), mode: options.mode, items: preview });
   }
 
   function endEarly() {
+    setActionError(null);
     if (session && current) {
       const entry = summarizeStudySession(session, "ended_early");
       setHistory(recordStudyHistoryEntry(owner, entry));
@@ -157,12 +170,32 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
 
   function advance(action: "done" | "skipped" | "flag", rating?: Rating) {
     if (!ready || !session || !current) return;
+    setActionError(null);
     if (action === "done") {
       if (current.kind === "revision") {
-        if (!rating || !markReviewed(current.problemId, rating)) return;
-      } else markCompleted(current.problemId);
+        if (!rating) return;
+        if (!markReviewed(current.problemId, rating)) {
+          setActionError({
+            problemId: current.problemId,
+            message: "Could not save your review. Try again.",
+          });
+          return;
+        }
+      } else if (!markCompleted(current.problemId)) {
+        setActionError({
+          problemId: current.problemId,
+          message: "Could not mark this problem solved. Try again.",
+        });
+        return;
+      }
     }
-    if (action === "flag" && !flagForRevision(current.problemId)) return;
+    if (action === "flag" && !flagForRevision(current.problemId)) {
+      setActionError({
+        problemId: current.problemId,
+        message: "Could not save this problem for revision. Try again.",
+      });
+      return;
+    }
     const status = action === "done" ? "done" : "skipped";
     save({
       ...session,
@@ -372,6 +405,11 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
                   </Button>
                 )}
               </div>
+              {visibleActionError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {visibleActionError}
+                </p>
+              )}
               <ProblemNotesDialog
                 problemId={problem.id}
                 problemTitle={problem.title}
@@ -400,7 +438,13 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
                   </div>
                 ))}
               </dl>
-              <Button type="button" onClick={() => save(null)}>
+              <Button
+                type="button"
+                onClick={() => {
+                  setActionError(null);
+                  save(null);
+                }}
+              >
                 Plan another session <ArrowRight aria-hidden="true" />
               </Button>
               {session.mode === "sheet" && (
