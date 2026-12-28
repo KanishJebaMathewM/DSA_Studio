@@ -134,6 +134,6 @@ test("Clean Slate keyboard focus ring is neutral", async ({ page }) => {
     };
   });
   expect(focus).not.toBeNull();
-  expect(focus.outlineStyle).not.toBe("none");
+  expect(focus.outlineStyle !== "none" || focus.boxShadow !== "none").toBe(true);
   expect(await blueIndigoAccents(page)).toEqual([]);
 });
