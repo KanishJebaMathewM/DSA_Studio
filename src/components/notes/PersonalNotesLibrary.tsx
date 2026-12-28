@@ -41,6 +41,8 @@ export function PersonalNotesLibrary({ owner }: { owner: string }) {
   const [notes, setNotes] = useState<NoteSummary[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [version, setVersion] = useState(0);
+  const [kindFilter, setKindFilter] = useState<NoteDraft["kind"] | "all">("all");
+  const [hasAttachments, setHasAttachments] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [status, setStatus] = useState("");
@@ -173,8 +175,15 @@ export function PersonalNotesLibrary({ owner }: { owner: string }) {
   const activeTags = selectedTags.filter((selected) =>
     availableTags.some((tag) => tag.toLocaleLowerCase() === selected.toLocaleLowerCase()),
   );
-  const shown = notes ? filterPersonalNotes(notes, query, activeTags) : undefined;
-  const hasActiveFilters = Boolean(query.trim()) || activeTags.length > 0;
+  const shown = notes
+    ? filterPersonalNotes(notes, query, activeTags).filter(
+        (note) =>
+          (kindFilter === "all" || note.kind === kindFilter) &&
+          (!hasAttachments || note.attachmentCount > 0),
+      )
+    : undefined;
+  const hasActiveFilters =
+    Boolean(query.trim()) || kindFilter !== "all" || hasAttachments || activeTags.length > 0;
   const ready = notes !== null && !loadError && !opening && backupTask === null;
 
   return (
@@ -394,21 +403,67 @@ export function PersonalNotesLibrary({ owner }: { owner: string }) {
               </div>
             )}
           </div>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <div role="group" aria-label="Item type" className="flex gap-1">
+              {(["all", "note", "board"] as const).map((kind) => (
+                <Button
+                  key={kind}
+                  type="button"
+                  size="sm"
+                  variant={kindFilter === kind ? "default" : "outline"}
+                  aria-pressed={kindFilter === kind}
+                  onClick={() => setKindFilter(kind)}
+                >
+                  {{ all: "All", note: "Notes", board: "Blackboards" }[kind]}
+                </Button>
+              ))}
+            </div>
+            <label className="flex min-h-9 items-center gap-2">
+              <input
+                type="checkbox"
+                checked={hasAttachments}
+                onChange={(e) => setHasAttachments(e.target.checked)}
+              />
+              Has attachments
+            </label>
+            <p aria-live="polite" className="text-muted-foreground sm:ml-auto">
+              {shown?.length} of {notes.length} {notes.length === 1 ? "item" : "items"}
+            </p>
+            {hasActiveFilters && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setKindFilter("all");
+                  setHasAttachments(false);
+                  setQuery("");
+                  setSelectedTags([]);
+                }}
+              >
+                Clear filters
+              </Button>
+            )}
+          </div>
           {shown?.length === 0 ? (
             <EmptyState
               title="No matching notes or boards"
               action={
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setQuery("");
-                    setSelectedTags([]);
-                  }}
-                >
-                  {hasActiveFilters ? "Clear filters" : "Clear search"}
-                </Button>
+                hasActiveFilters ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setKindFilter("all");
+                      setHasAttachments(false);
+                      setQuery("");
+                      setSelectedTags([]);
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                ) : undefined
               }
             />
           ) : (

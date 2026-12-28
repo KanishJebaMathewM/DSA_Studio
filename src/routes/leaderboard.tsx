@@ -166,6 +166,17 @@ function LeaderboardPage() {
             </p>
           ) : (
             <>
+              {board.isError && (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-warning/10 px-4 py-2.5 text-sm"
+                >
+                  <span>Rankings couldn’t refresh. Showing the last loaded leaderboard.</span>
+                  <Button variant="outline" size="sm" onClick={() => void board.refetch()}>
+                    Try again
+                  </Button>
+                </div>
+              )}
               {board.data.entries.length === 0 ? (
                 <p className="p-5 text-sm text-muted-foreground">
                   {page > pages

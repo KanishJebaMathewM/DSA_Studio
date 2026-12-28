@@ -63,6 +63,15 @@ function ProblemLibraryPage() {
     ready && !search.problem && matches.some(({ problem }) => !progress[problem.id]?.completed);
   const selectedProblem = search.problem ? getProblem(search.problem) : undefined;
 
+  // The single picked row always renders on page one. Only progress filters
+  // can change the size of the original result set while the pick is open.
+  const returnPage = useMemo(() => {
+    if (!search.problem || !search.page || !search.status || !ready) return search.page;
+    const results = findLibraryProblems({ ...search, problem: undefined }, progress);
+    const lastPage = Math.ceil(results.length / LIBRARY_PAGE_SIZE);
+    return lastPage > 1 ? Math.min(search.page, lastPage) : undefined;
+  }, [search, progress, ready]);
+
   function update(changes: Partial<LibrarySearch>) {
     void navigate({
       search: (previous) => ({ ...previous, ...changes, page: undefined, problem: undefined }),
@@ -81,7 +90,7 @@ function ProblemLibraryPage() {
     if (!pool.length) return;
     const picked = pool[Math.floor(Math.random() * pool.length)];
     void navigate({
-      search: { ...search, problem: picked.problem.id, page: undefined },
+      search: { ...search, problem: picked.problem.id, page: page > 1 ? page : undefined },
       resetScroll: false,
     });
   }
@@ -198,7 +207,7 @@ function ProblemLibraryPage() {
               <Button asChild variant="outline" size="sm">
                 <Link
                   to="/problems"
-                  search={{ ...search, problem: undefined, page: undefined }}
+                  search={{ ...search, problem: undefined, page: returnPage }}
                   resetScroll={false}
                 >
                   Back to results
