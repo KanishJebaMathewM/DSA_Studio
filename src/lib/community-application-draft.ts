@@ -55,7 +55,7 @@ export function loadCommunityDraft(
     if (!saved) return emptyCommunityDraft(fallbackName);
     return {
       version: 1,
-      name: saved.name || fallbackName.slice(0, 100),
+      name: saved.name,
       answers: saved.answers,
     };
   } catch {

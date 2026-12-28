@@ -140,4 +140,24 @@ describe("community application draft persistence (#249)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Discard draft" }));
     expect(sessionStorage.getItem(communityDraftKey("user-a"))).toBeNull();
   });
+
+  it("preserves a deliberately cleared name on reload when an answer draft is saved", async () => {
+    const view = renderApply();
+    const answer = "I will run weekly problem-solving clinics for first-year students.";
+    const nameInput = (await screen.findByLabelText("Name")) as HTMLInputElement;
+    const answerInput = screen.getByLabelText(
+      /Who would you bring together/,
+    ) as HTMLTextAreaElement;
+
+    expect(nameInput.value).toBe("User A");
+    fireEvent.change(nameInput, { target: { value: "" } });
+    fireEvent.change(answerInput, { target: { value: answer } });
+
+    view.unmount();
+    renderApply();
+    expect(((await screen.findByLabelText("Name")) as HTMLInputElement).value).toBe("");
+    expect(
+      (screen.getByLabelText(/Who would you bring together/) as HTMLTextAreaElement).value,
+    ).toBe(answer);
+  });
 });
