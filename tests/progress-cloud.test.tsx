@@ -128,6 +128,39 @@ describe("cloud progress repository", () => {
     }
   });
 
+  it("replays only import rows without durable receipts after a reload", async () => {
+    const { repository, queue, transport, server, save } = setup();
+    const backup = { a: entry({ notes: "first" }), b: entry({ completed: true }), c: entry() };
+    expect(repository.importProgress(backup)).toBe(true);
+    const [first, second, last] = queue.read();
+    if (first.kind !== "patch" || second.kind !== "patch") throw new Error("Expected patches");
+
+    await transport.save(first);
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      throw new DOMException("Storage full", "QuotaExceededError");
+    });
+    try {
+      queue.acknowledge(first.id);
+      expect(write).toHaveBeenCalledWith(expect.stringContaining(":ack:" + first.id), "1");
+    } finally {
+      write.mockRestore();
+    }
+    await transport.save(second);
+    queue.acknowledge(second.id);
+    expect(queue.read()).toEqual([last]);
+    repository.dispose();
+
+    const reloaded = createOfflineQueue(USER_A, localStorage);
+    expect(reloaded.read()).toEqual([first, last]);
+    const resumed = createCloudRepository({ userId: USER_A, queue: reloaded, transport });
+    save.mockClear();
+    expect(await resumed.sync()).toBe(true);
+    expect(save.mock.calls.map(([op]) => op.id)).toEqual([first.id, last.id]);
+    expect(Object.fromEntries(server)).toEqual(backup);
+    expect(reloaded.read()).toEqual([]);
+    expect(localStorage.length).toBe(0);
+  });
+
   it("loads confirmed progress from the server", async () => {
     const { repository, load } = setup({
       "two-sum": entry({
