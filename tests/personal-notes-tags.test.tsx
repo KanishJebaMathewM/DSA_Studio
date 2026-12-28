@@ -562,6 +562,48 @@ describe("personal notes tags & filtering", () => {
     expect((screen.getByLabelText("Note tag input") as HTMLInputElement).value).toBe("dp");
   });
 
+  it("preserves full pending text when saving mixed valid and duplicate tags via Save note and Save and close", async () => {
+    const onSave = vi.fn();
+    render(
+      <PersonalNoteEditor
+        owner="guest"
+        initial={{
+          id: "edit-mixed-dup-1",
+          kind: "note",
+          title: "Mixed Dup Note",
+          text: "Verify full input preserved",
+          tags: ["DP"],
+          strokes: [],
+          attachments: [],
+        }}
+        revision={1}
+        onSave={onSave}
+        onDelete={vi.fn()}
+        onClose={vi.fn()}
+        restoreFocus={vi.fn()}
+      />,
+    );
+
+    const input = screen.getByLabelText("Note tag input") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Graphs, dp" } });
+
+    // Direct Save note path
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    expect(input.value).toBe("Graphs, dp");
+    expect(screen.getByText('Tag "dp" is already added.')).toBeTruthy();
+    expect(onSave).not.toHaveBeenCalled();
+
+    // Cancel -> Save and close path
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and close" }));
+    expect(within(dialog).getByRole("alert").textContent).toContain('Tag "dp" is already added.');
+    expect(onSave).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    expect((screen.getByLabelText("Note tag input") as HTMLInputElement).value).toBe("Graphs, dp");
+  });
+
   it("preserves restored comma-containing tag on no-op edit and rejects ambiguous rename", async () => {
     const onSave = vi.fn();
     render(

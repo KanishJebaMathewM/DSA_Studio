@@ -267,10 +267,8 @@ export function PersonalNoteEditor({
     if (tagInput.trim()) {
       const resolved = resolvePendingTags(tagInput);
       if (!resolved.ok) {
-        // Show feedback in the active confirmation dialog when saving from "Save and close",
-        // otherwise keep focus on the tag input with inline feedback.
+        // Preserve the complete pending input on rejection so valid entries alongside a duplicate aren't lost.
         setTagFeedback(resolved.feedback);
-        setTagInput(resolved.remainingInput);
         if (confirm === "discard") {
           setError(resolved.feedback);
         } else {
