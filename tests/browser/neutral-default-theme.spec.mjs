@@ -23,17 +23,31 @@ async function openWithCleanSlate(page, path, mode) {
 
 async function blueIndigoAccents(page) {
   return page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
     const parse = (value) => {
-      const match = value.match(/rgba?\(([^)]+)\)/);
-      if (!match) return null;
-      const parts = match[1].split(/[ ,/]+/).filter(Boolean).map(Number);
-      if (parts.length < 3 || parts.some(Number.isNaN)) return null;
-      return { r: parts[0], g: parts[1], b: parts[2], a: parts[3] ?? 1 };
+      if (!context || !value || value === "none") return null;
+      const sample = (sentinel) => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = sentinel;
+        context.fillStyle = value;
+        context.fillRect(0, 0, 1, 1);
+        return [...context.getImageData(0, 0, 1, 1).data];
+      };
+      const first = sample("#000000");
+      const second = sample("#ffffff");
+      if (first.some((channel, index) => channel !== second[index])) {
+        return { unsupported: true };
+      }
+      const [r, g, b, alpha] = first;
+      return { r, g, b, a: alpha / 255 };
     };
     const isBlueIndigo = ({ r, g, b, a }) =>
       a > 0.05 && b > r + 24 && b > g + 12 && b - Math.min(r, g) > 32;
     const selector =
-      "a, button, input, select, textarea, [role='button'], [aria-current], header, nav, aside";
+      "a, button, input, select, textarea, [role='button'], [aria-current], header, nav, aside, main section, main article, [class~='bg-card'], [class~='bg-surface'], [class~='bg-background'], [data-slot='card'], [class*='chart' i], svg, canvas";
     const findings = [];
     for (const element of document.querySelectorAll(selector)) {
       const rect = element.getBoundingClientRect();
@@ -51,7 +65,17 @@ async function blueIndigoAccents(page) {
       ];
       for (const property of properties) {
         const color = parse(style[property]);
-        if (color && isBlueIndigo(color)) {
+        if (color?.unsupported) {
+          findings.push({
+            element: element.tagName.toLowerCase(),
+            label: (element.getAttribute("aria-label") || element.textContent || "")
+              .trim()
+              .replace(/\s+/g, " ")
+              .slice(0, 80),
+            property,
+            value: `unsupported color format: ${style[property]}`,
+          });
+        } else if (color && isBlueIndigo(color)) {
           findings.push({
             element: element.tagName.toLowerCase(),
             label: (element.getAttribute("aria-label") || element.textContent || "")
@@ -123,17 +147,38 @@ test("Clean Slate keyboard focus ring is neutral", async ({ page }) => {
     const element = document.activeElement;
     if (!element || element === document.body) return null;
     const style = getComputedStyle(element);
+    const alphaOf = (value) => {
+      if (!value || value.includes("transparent")) return 0;
+      const slash = value.match(/\/\s*([\d.]+)(%?)/);
+      if (slash) return Number(slash[1]) / (slash[2] ? 100 : 1);
+      const rgba = value.match(/rgba\([^)]*,\s*([\d.]+)(%?)\)/);
+      if (rgba) return Number(rgba[1]) / (rgba[2] ? 100 : 1);
+      return 1;
+    };
+    const outlineVisible =
+      style.outlineStyle !== "none" &&
+      Number.parseFloat(style.outlineWidth) > 0 &&
+      alphaOf(style.outlineColor) > 0;
+    const shadowLengths = [...style.boxShadow.matchAll(/-?[\d.]+px/g)].map(
+      (match) => Number.parseFloat(match[0]),
+    );
+    const shadowVisible =
+      style.boxShadow !== "none" &&
+      shadowLengths.some((length) => length !== 0) &&
+      alphaOf(style.boxShadow) > 0;
     return {
       label: (element.getAttribute("aria-label") || element.textContent || "")
         .trim()
         .replace(/\s+/g, " ")
         .slice(0, 80),
-      outlineColor: style.outlineColor,
       outlineStyle: style.outlineStyle,
+      outlineWidth: style.outlineWidth,
+      outlineColor: style.outlineColor,
       boxShadow: style.boxShadow,
+      focusVisible: outlineVisible || shadowVisible,
     };
   });
   expect(focus).not.toBeNull();
-  expect(focus.outlineStyle !== "none" || focus.boxShadow !== "none").toBe(true);
+  expect(focus.focusVisible).toBe(true);
   expect(await blueIndigoAccents(page)).toEqual([]);
 });
