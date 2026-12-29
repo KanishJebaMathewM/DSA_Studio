@@ -133,7 +133,7 @@ export function PersonalNoteEditor({
         setConflict(true);
         setConfirm(null);
         setError(
-          "This item changed in another tab. Save your draft as a copy, or reopen the original to see the latest saved version.",
+          "This item changed in another tab. Save your draft as a copy to keep your changes.",
         );
       } else {
         setError("Couldn't save this item. Your changes are still here. Try again.");

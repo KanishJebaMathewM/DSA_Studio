@@ -321,53 +321,6 @@ test("rejects oversized backups before preview and recovers with a valid file", 
   );
 });
 
-test("export rejects an oversized combined payload before encoding attachments", async ({
-  page,
-}) => {
-  await openNotes(page);
-  const original = { format: "dsa-studio-personal-notes", version: 1 };
-  const preview = page.getByRole("dialog", { name: "Review notes backup" });
-  const note: BackupNote = {
-    id: "file-note",
-    kind: "note",
-    title: "Full-size attachment",
-    text: "A note with Unicode: 多字节",
-    strokes: [],
-    attachments: [
-      {
-        id: "attachment",
-        name: "full-size.txt",
-        type: "text/plain",
-        data: Buffer.alloc(10 * 1024 * 1024, 97).toString("base64"),
-      },
-    ],
-  };
-
-  // Send each backup separately. Each import fits, but the combined export does not.
-  for (const title of ["First attachment", "Second attachment"]) {
-    await selectBackup(page, { ...original, notes: [{ ...note, title }] });
-    await preview.getByRole("button", { name: "Restore copies" }).click();
-    await expect(page.getByRole("status")).toHaveText("Restored 1 copy.");
-    if (title === "First attachment") {
-      expect((await downloadBackup(page)).notes[0].attachments[0].data).toBe(
-        note.attachments[0].data,
-      );
-    }
-  }
-
-  await page.evaluate(() => {
-    Blob.prototype.arrayBuffer = () => {
-      throw new Error("Attachments must not be encoded when the combined backup is too large");
-    };
-  });
-  await page.getByRole("button", { name: "Export backup" }).click();
-  await expect(page.getByRole("status")).toHaveText(
-    "Notes backups are limited to 24 MiB per file.",
-  );
-  await expect(page.getByRole("button", { name: /First attachment/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Second attachment/ })).toBeVisible();
-});
-
 test("saves a conflicting draft as a copy and reopens both versions", async ({ page, context }) => {
   await openNotes(page);
   const dialog = page.getByRole("dialog");
@@ -454,4 +407,51 @@ test("saves a conflicting draft as a copy and reopens both versions", async ({ p
       }),
     )
     .toBe(true);
+});
+
+test("export rejects an oversized combined payload before encoding attachments", async ({
+  page,
+}) => {
+  await openNotes(page);
+  const original = { format: "dsa-studio-personal-notes", version: 1 };
+  const preview = page.getByRole("dialog", { name: "Review notes backup" });
+  const note: BackupNote = {
+    id: "file-note",
+    kind: "note",
+    title: "Full-size attachment",
+    text: "A note with Unicode: 多字节",
+    strokes: [],
+    attachments: [
+      {
+        id: "attachment",
+        name: "full-size.txt",
+        type: "text/plain",
+        data: Buffer.alloc(10 * 1024 * 1024, 97).toString("base64"),
+      },
+    ],
+  };
+
+  // Send each backup separately. Each import fits, but the combined export does not.
+  for (const title of ["First attachment", "Second attachment"]) {
+    await selectBackup(page, { ...original, notes: [{ ...note, title }] });
+    await preview.getByRole("button", { name: "Restore copies" }).click();
+    await expect(page.getByRole("status")).toHaveText("Restored 1 copy.");
+    if (title === "First attachment") {
+      expect((await downloadBackup(page)).notes[0].attachments[0].data).toBe(
+        note.attachments[0].data,
+      );
+    }
+  }
+
+  await page.evaluate(() => {
+    Blob.prototype.arrayBuffer = () => {
+      throw new Error("Attachments must not be encoded when the combined backup is too large");
+    };
+  });
+  await page.getByRole("button", { name: "Export backup" }).click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Notes backups are limited to 24 MiB per file.",
+  );
+  await expect(page.getByRole("button", { name: /First attachment/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Second attachment/ })).toBeVisible();
 });
