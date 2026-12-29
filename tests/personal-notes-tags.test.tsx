@@ -646,7 +646,16 @@ describe("personal notes tags & filtering", () => {
     expect(input.value).toBe("DP");
     expect(screen.getByRole("button", { name: "Update tag" })).toBeTruthy();
 
-    // 3. Invalid unsubmitted rename text is preserved when switching to edit another tag.
+    // 3. Valid pending rename text is preserved when switching to edit another tag.
+    fireEvent.change(input, { target: { value: "Trees" } });
+    fireEvent.click(screen.getByLabelText("Edit tag Graphs"));
+    expect(input.value).toBe("Trees");
+    expect(screen.getByRole("button", { name: "Update tag" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain(
+      'Finish or cancel renaming "DP" before editing "Graphs".',
+    );
+
+    // 4. Invalid unsubmitted rename text is preserved when switching to edit another tag.
     fireEvent.change(input, { target: { value: "Graphs, dp" } });
     fireEvent.click(screen.getByLabelText("Edit tag Graphs"));
     expect(input.value).toBe("Graphs, dp");
@@ -655,11 +664,13 @@ describe("personal notes tags & filtering", () => {
       'Finish or cancel renaming "DP" before editing "Graphs".',
     );
 
-    // Explicitly canceling edit clears the rename and lets the user edit another tag.
+    // Explicitly canceling edit clears the rename, and an unchanged rename allows switching freely.
     fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }));
+    fireEvent.click(screen.getByLabelText("Edit tag DP"));
     fireEvent.click(screen.getByLabelText("Edit tag Graphs"));
     expect(input.value).toBe("Graphs");
     expect(screen.getByRole("button", { name: "Update tag" })).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("preserves restored comma-containing tag on no-op edit and rejects ambiguous rename", async () => {
