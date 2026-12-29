@@ -361,11 +361,7 @@ html.dark:is(
   --muted: var(--secondary);
 }
 
-html[data-theme-artwork="true"]:is(
-    [data-theme="cozy-room"],
-    [data-theme="greenhouse-studio"],
-    [data-theme="mountain-observatory"]
-  ) {
+html[data-theme-artwork="true"] {
   --theme-panel-opacity: 0.96;
 }
 
