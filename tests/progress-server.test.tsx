@@ -1,3 +1,4 @@
+import { supabaseProgressTransport } from "../src/lib/progress/progress-transport";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -327,6 +328,27 @@ describe("authenticated progress functions", () => {
     ).rejects.toThrow("Your authentication session has changed.");
 
     expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("forwards the guest transfer guard to the database with the original operation ID", async () => {
+    mocks.rpc.mockResolvedValue({ data: row, error: null });
+    const result = await supabaseProgressTransport.save({
+      kind: "patch",
+      guestTransfer: true,
+      expectedUserId: USER_A,
+      id: OPERATION_ID,
+      sequence: 1,
+      problemId: "two-sum",
+      patch: { notes: "guest" },
+    });
+    expect(mocks.rpc).toHaveBeenCalledWith("apply_user_progress_operation", {
+      p_expected_user_id: USER_A,
+      p_operation_id: OPERATION_ID,
+      p_kind: "guest_transfer",
+      p_problem_id: "two-sum",
+      p_patch: { notes: "guest" },
+    });
+    expect(result?.entry.notes).toBe("Use a hash map");
   });
 
   it("sends the operation ID and changed fields to the RPC", async () => {

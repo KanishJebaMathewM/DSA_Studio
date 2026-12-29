@@ -98,7 +98,7 @@ export const saveUserProgress = createServerFn({
     const { data: row, error } = await supabase.rpc(PROGRESS_RPC, {
       p_expected_user_id: user.id,
       p_operation_id: data.operationId,
-      p_kind: "patch",
+      p_kind: data.guestTransfer ? "guest_transfer" : "patch",
       p_problem_id: data.problemId,
       p_patch: toDatabasePatch(data.patch),
     });

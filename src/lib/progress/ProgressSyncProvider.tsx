@@ -12,7 +12,6 @@ import { AuthContext } from "../auth/auth-context";
 
 import {
   attachCloudProgress,
-  defaultEntry,
   ProgressAccessContext,
   readGuestProgress,
   STORAGE_KEY,
@@ -161,7 +160,7 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
         return;
       }
 
-      const transfer: ProgressMap = Object.create(null);
+      const transfer: Record<string, ProgressPatch> = Object.create(null);
       for (const [problemId, entry] of Object.entries(guestMap)) {
         if (!entry || typeof entry !== "object") continue;
         const e = entry as ProgressEntry;
@@ -182,12 +181,12 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
         if (e.interval !== undefined) patch.interval = e.interval;
         if (e.easeFactor !== undefined) patch.easeFactor = e.easeFactor;
         if (e.lastRevisedAt !== undefined) patch.lastRevisedAt = e.lastRevisedAt;
-        transfer[problemId] = { ...defaultEntry(), ...patch };
+        transfer[problemId] = patch;
       }
 
       // Validate and publish together. A partial transfer would make the account
       // nonempty and prevent the next sign-in from retrying the remaining rows.
-      if (Object.keys(transfer).length && !repo.importProgress(transfer)) {
+      if (Object.keys(transfer).length && !repo.importProgress(transfer, "guest_transfer")) {
         setFailedMigration(binding);
         return;
       }

@@ -84,6 +84,7 @@ export type ProgressSessionInput = z.infer<typeof progressSessionSchema>;
 
 export type SaveProgressInput = z.infer<typeof saveProgressSchema>;
 export const saveProgressMutationSchema = saveProgressSchema.extend({
+  guestTransfer: z.literal(true).optional(),
   operationId: z.uuid(),
 });
 

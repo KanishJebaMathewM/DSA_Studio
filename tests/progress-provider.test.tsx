@@ -501,6 +501,38 @@ describe("authenticated progress integration", () => {
     );
   });
 
+  it("keeps the row another device creates after the empty guest-transfer snapshot", async () => {
+    const uid = "00000000-0000-4000-8000-000000000099";
+    const records = new Map<string, ProgressEntry>();
+    server.set(uid, records);
+    localStorage.setItem(
+      GUEST_KEY,
+      JSON.stringify({
+        "two-sum": { ...defaultEntry(), notes: "guest" },
+      }),
+    );
+    const remote = { ...defaultEntry(), notes: "other device", whiteboard: DRAWING };
+    transport.save.mockImplementationOnce(async (operation) => {
+      // A second device wins the insert before this queued operation reaches the RPC.
+      records.set("two-sum", remote);
+      return { problemId: operation.problemId, entry: remote };
+    });
+
+    render(<Tree id={uid} />);
+    await screen.findByText("other device");
+    expect(transport.save).toHaveBeenCalledTimes(1);
+    const [operation] = transport.save.mock.calls[0];
+    expect(operation).toMatchObject({
+      guestTransfer: true,
+      expectedUserId: uid,
+      problemId: "two-sum",
+      patch: { notes: "guest" },
+    });
+    expect(operation.patch).not.toHaveProperty("whiteboard");
+    expect(screen.getByTestId("drawing").textContent).toBe(DRAWING);
+    expect(createOfflineQueue(uid, localStorage).read()).toEqual([]);
+  });
+
   it("keeps an invalid guest transfer retryable without partially filling the account", async () => {
     const uid = "00000000-0000-4000-8000-000000000099";
     server.set(uid, new Map());

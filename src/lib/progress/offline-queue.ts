@@ -6,7 +6,7 @@ import {
   storedProblemIdSchema,
 } from "./progress.schemas";
 
-import { fitsProblemIdLimit, type ProgressMap, type ProgressPatch } from "./progress.types";
+import { fitsProblemIdLimit, type ProgressPatch } from "./progress.types";
 
 const QUEUE_PREFIX = "dsa-studio:progress-queue:v1:";
 
@@ -18,6 +18,7 @@ const operationFields = {
 const patchOperationSchema = z.strictObject({
   ...operationFields,
   ...saveProgressSchema.shape,
+  guestTransfer: z.literal(true).optional(),
   kind: z.literal("patch"),
 });
 
@@ -224,7 +225,10 @@ export function createOfflineQueue(
     });
   }
 
-  function enqueueImport(progress: ProgressMap): void {
+  function enqueueImport(
+    progress: Record<string, ProgressPatch>,
+    source: "backup" | "guest_transfer" = "backup",
+  ): void {
     // Publish the entire backup at once so a concurrent sync sees no partial import.
     const entries = Object.entries(progress);
     if (!entries.length) return;
@@ -235,6 +239,7 @@ export function createOfflineQueue(
         problemId,
         patch,
         kind: "patch",
+        ...(source === "guest_transfer" ? { guestTransfer: true } : {}),
         id: createId(),
         sequence,
       }),

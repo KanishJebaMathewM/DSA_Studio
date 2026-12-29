@@ -6,7 +6,7 @@ with schema extensions;
 
 set local search_path = public, extensions;
 
-select plan(33);
+select plan(37);
 
 insert into auth.users (id, email)
 values
@@ -455,6 +455,30 @@ select is(public.apply_user_progress_operation(
     auth.uid(), '40000000-0000-4000-8000-000000000003',
     'patch', 'review-fixture', '{"needs_revision":false,"next_review_at":null}'::jsonb
 )->>'next_review_at', null::text, 'Unflagging clears the review date');
+
+-- Device A observed an empty account. Device B saves before A's transfer syncs.
+select ok(public.apply_user_progress_operation(
+    auth.uid(), '50000000-0000-4000-8000-000000000001',
+    'patch', 'transfer-race', '{"notes":"device B","whiteboard":"[{}]"}'::jsonb
+) is not null, 'Second device creates a row before the guest transfer');
+
+select ok(public.apply_user_progress_operation(
+    auth.uid(), '50000000-0000-4000-8000-000000000002',
+    'guest_transfer', 'transfer-race', '{"notes":"guest","whiteboard":""}'::jsonb
+) @> '{"notes":"device B","whiteboard":"[{}]"}'::jsonb,
+    'A late automatic transfer returns the existing row unchanged');
+
+select ok(public.apply_user_progress_operation(
+    auth.uid(), '50000000-0000-4000-8000-000000000003',
+    'guest_transfer', 'transfer-new', '{"notes":"guest"}'::jsonb
+) @> '{"notes":"guest","whiteboard":""}'::jsonb,
+    'A guest transfer inserts missing rows with database defaults');
+
+select ok(public.apply_user_progress_operation(
+    auth.uid(), '50000000-0000-4000-8000-000000000004',
+    'patch', 'transfer-race', '{"notes":"manual restore"}'::jsonb
+) @> '{"notes":"manual restore","whiteboard":"[{}]"}'::jsonb,
+    'Explicit patches still update the row');
 
 reset role;
 

@@ -11,7 +11,7 @@ import { createProgressCache, getCacheKey } from "./progress-cache";
 
 import { createProgressStorage, getBrowserStorage } from "./progress-storage";
 
-import type { ProgressMap, ProgressPatch } from "./progress.types";
+import type { ProgressPatch } from "./progress.types";
 
 const REFRESH_INTERVAL_MS = 60_000;
 const MIN_REFRESH_GAP_MS = 30_000;
@@ -278,9 +278,12 @@ export function createBrowserProgressRepository(options: BrowserRepositoryOption
     }
   }
 
-  function importProgress(progress: ProgressMap): boolean {
+  function importProgress(
+    progress: Record<string, ProgressPatch>,
+    source: "backup" | "guest_transfer" = "backup",
+  ): boolean {
     if (disposed || !ready) return false;
-    const accepted = repository.importProgress(progress);
+    const accepted = repository.importProgress(progress, source);
     publish();
     if (repository.getSnapshot().pending) schedule();
     return accepted;

@@ -64,6 +64,7 @@ export function applyOperations(
       continue;
     }
     const id = operation.problemId;
+    if (operation.guestTransfer && result[id]) continue;
     result[id] = { ...EMPTY_ENTRY, ...result[id], ...operation.patch };
   }
   return result;
@@ -146,10 +147,13 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
 
   const importError = "Could not queue the full backup. Check your progress before retrying.";
 
-  function importProgress(progress: ProgressMap): boolean {
+  function importProgress(
+    progress: Record<string, ProgressPatch>,
+    source: "backup" | "guest_transfer" = "backup",
+  ): boolean {
     if (disposed) return false;
     try {
-      queue.enqueueImport(progress);
+      queue.enqueueImport(progress, source);
     } catch {
       reportError(importError);
       return false;
