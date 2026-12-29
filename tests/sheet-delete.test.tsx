@@ -231,3 +231,81 @@ describe("delete a sheet", () => {
     expect(db.rows).toHaveLength(1);
   });
 });
+
+describe("sheet unsaved changes", () => {
+  it("allows navigation when the title is restored to its saved value", async () => {
+    await openSheets();
+
+    const confirm = vi.spyOn(window, "confirm");
+
+    const title = screen.getByLabelText("Title");
+
+    fireEvent.change(title, { target: { value: "Changed title" } });
+    fireEvent.change(title, { target: { value: "Graph practice" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "New sheet" }));
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "New sheet" })).toBeTruthy();
+
+    confirm.mockRestore();
+  });
+
+  it("prompts for a genuine edit and keeps the edit when navigation is cancelled", async () => {
+    await openSheets();
+
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+
+    const title = screen.getByLabelText("Title");
+
+    fireEvent.change(title, { target: { value: "Updated graph practice" } });
+    fireEvent.click(screen.getByRole("button", { name: "New sheet" }));
+
+    expect(confirm).toHaveBeenCalledWith("Discard unsaved changes to this draft?");
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe(
+      "Updated graph practice",
+    );
+    expect(screen.getByRole("heading", { name: "Edit draft" })).toBeTruthy();
+
+    confirm.mockRestore();
+  });
+  it("allows navigation when the problem order is restored", async () => {
+    db.rows = [
+      row({
+        draft_content: {
+          problemIds: ["gfg-dfs", "gfg-bfs"],
+        },
+      }),
+    ];
+
+    await openSheets();
+
+    const confirm = vi.spyOn(window, "confirm");
+
+    const moveLater = screen
+      .getAllByRole("button", { name: /^Move .* later$/ })
+      .find((button) => !button.hasAttribute("disabled"));
+
+    expect(moveLater).toBeTruthy();
+
+    const problemName = moveLater!
+      .getAttribute("aria-label")!
+      .replace(/^Move /, "")
+      .replace(/ later$/, "");
+
+    fireEvent.click(moveLater!);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Move ${problemName} earlier`,
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "New sheet" }));
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "New sheet" })).toBeTruthy();
+
+    confirm.mockRestore();
+  });
+});

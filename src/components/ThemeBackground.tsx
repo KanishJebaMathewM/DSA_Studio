@@ -1,19 +1,21 @@
 import { useTheme, getThemePreset } from "@/lib/theme";
 
 export function ThemeBackground() {
-  const { mode, preset, isArtworkEnabled, isPreferenceRestored } = useTheme();
-  const artwork =
-    isPreferenceRestored && isArtworkEnabled ? getThemePreset(preset).background : undefined;
+  const { mode, preset, isArtworkEnabled, isPreferenceRestored, customBackgroundUrl } = useTheme();
+  const artworkSrc =
+    isPreferenceRestored && isArtworkEnabled
+      ? (customBackgroundUrl ?? getThemePreset(preset).background?.[mode])
+      : undefined;
 
   return (
     <div
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[var(--canvas)] select-none"
     >
-      {artwork && (
+      {artworkSrc && (
         <>
           <img
-            src={artwork[mode]}
+            src={artworkSrc}
             alt=""
             decoding="async"
             className="absolute inset-0 h-full w-full object-cover"
