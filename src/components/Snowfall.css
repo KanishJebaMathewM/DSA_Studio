@@ -42,7 +42,6 @@
 .snow-particle--flake {
   /* Delicate small ice-crystal shape via a thin cross. */
   border-radius: 0;
-  position: relative;
 }
 
 .snow-particle--flake::before,

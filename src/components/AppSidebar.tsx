@@ -259,13 +259,13 @@ export function AppSidebar() {
               <SidebarMenu>
                 <SidebarMenuItem>
                   <SidebarMenuButton
-                    tooltip={isSnowfallEnabled ? "Stop the snow" : "Snow"}
+                    tooltip="Snow"
                     onClick={() => setIsSnowfallEnabled(!isSnowfallEnabled)}
                     aria-pressed={isSnowfallEnabled}
-                    aria-label={isSnowfallEnabled ? "Stop the snow" : "Snow"}
+                    aria-label="Snow"
                   >
                     <Snowflake />
-                    <span className="truncate">{isSnowfallEnabled ? "Stop the snow" : "Snow"}</span>
+                    <span className="truncate">Snow</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               </SidebarMenu>
