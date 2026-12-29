@@ -21,6 +21,7 @@ import {
   GitBranch,
   TrendingUp,
   TreePine,
+  Snowflake,
   Binary,
   CaseSensitive,
   Grid3x3,
@@ -37,6 +38,7 @@ import {
 } from "lucide-react";
 import { TOPICS } from "@/data/problems";
 import { StudioLogo } from "@/components/StudioLogo";
+import { useTheme } from "@/lib/theme";
 import {
   Sidebar,
   SidebarContent,
@@ -104,6 +106,7 @@ const iconMap: Record<string, LucideIcon> = {
 export function AppSidebar() {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   const { state, toggleSidebar, isMobile, setOpenMobile } = useSidebar();
+  const { isSnowfallEnabled, setIsSnowfallEnabled } = useTheme();
   const collapsed = state === "collapsed" && !isMobile;
   const isTopicActive = (slug: string) => pathname === `/topics/${slug}`;
   const isRouteActive = (to: string) =>
@@ -244,6 +247,25 @@ export function AppSidebar() {
                       <Boxes />
                       <span className="truncate">Visualization Lab</span>
                     </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </nav>
+        <nav aria-label="Snow">
+          <SidebarGroup className="p-0">
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    tooltip={isSnowfallEnabled ? "Stop the snow" : "Snow"}
+                    onClick={() => setIsSnowfallEnabled(!isSnowfallEnabled)}
+                    aria-pressed={isSnowfallEnabled}
+                    aria-label={isSnowfallEnabled ? "Stop the snow" : "Snow"}
+                  >
+                    <Snowflake />
+                    <span className="truncate">{isSnowfallEnabled ? "Stop the snow" : "Snow"}</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               </SidebarMenu>

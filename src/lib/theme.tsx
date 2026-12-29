@@ -3,6 +3,7 @@ import React, { createContext, useContext, useEffect, useState, useMemo } from "
 const STORAGE_KEY_MODE = "dsa-sheet-theme";
 const STORAGE_KEY_PRESET = "dsa-studio-theme-preset";
 const STORAGE_KEY_ARTWORK = "dsa-studio-theme-artwork";
+const STORAGE_KEY_SNOWFALL = "dsa-studio-snowfall-enabled";
 
 export type ThemeMode = "light" | "dark";
 export type Theme = ThemeMode; // backward compatibility
@@ -105,6 +106,7 @@ interface ThemeContextType {
   mode: ThemeMode;
   preset: ThemePresetId;
   isArtworkEnabled: boolean;
+  isSnowfallEnabled: boolean;
   isPreferenceRestored: boolean;
   setTheme: (m: ThemeMode) => void;
   setMode: (m: ThemeMode) => void;
@@ -112,6 +114,7 @@ interface ThemeContextType {
   setPreset: (p: ThemePresetId) => void;
   cyclePreset: () => void;
   setIsArtworkEnabled: (enabled: boolean) => void;
+  setIsSnowfallEnabled: (enabled: boolean) => void;
 }
 
 const DEFAULT_THEME_PRESET: ThemePresetId = "clean-slate";
@@ -141,6 +144,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>("light");
   const [preset, setPresetState] = useState<ThemePresetId>(DEFAULT_THEME_PRESET);
   const [isArtworkEnabled, setIsArtworkEnabledState] = useState<boolean>(true);
+  const [isSnowfallEnabled, setIsSnowfallEnabledState] = useState<boolean>(false);
   const [isPreferenceRestored, setIsPreferenceRestored] = useState<boolean>(false);
 
   useEffect(() => {
@@ -160,9 +164,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       const storedArtwork = localStorage.getItem(STORAGE_KEY_ARTWORK);
       const initialArtwork = storedArtwork !== null ? storedArtwork === "true" : true;
 
+      const storedSnowfall = localStorage.getItem(STORAGE_KEY_SNOWFALL);
+      const initialSnowfall = storedSnowfall !== null ? storedSnowfall === "true" : false;
+
       setModeState(initialMode);
       setPresetState(initialPreset);
       setIsArtworkEnabledState(initialArtwork);
+      setIsSnowfallEnabledState(initialSnowfall);
       setIsPreferenceRestored(true);
       apply(initialMode, initialPreset, initialArtwork);
     } catch {
@@ -201,6 +209,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const setIsSnowfallEnabled = (enabled: boolean) => {
+    setIsSnowfallEnabledState(enabled);
+    try {
+      localStorage.setItem(STORAGE_KEY_SNOWFALL, String(enabled));
+    } catch {
+      // ignore
+    }
+  };
+
   const toggle = () => setMode(mode === "dark" ? "light" : "dark");
 
   const cyclePreset = () => {
@@ -215,6 +232,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       mode,
       preset,
       isArtworkEnabled,
+      isSnowfallEnabled,
       isPreferenceRestored,
       setTheme: setMode,
       setMode,
@@ -222,8 +240,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setPreset,
       cyclePreset,
       setIsArtworkEnabled,
+      setIsSnowfallEnabled,
     }),
-    [mode, preset, isArtworkEnabled, isPreferenceRestored],
+    [mode, preset, isArtworkEnabled, isSnowfallEnabled, isPreferenceRestored],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
@@ -237,6 +256,7 @@ export function useTheme() {
       mode: "light" as ThemeMode,
       preset: DEFAULT_THEME_PRESET,
       isArtworkEnabled: true,
+      isSnowfallEnabled: false,
       isPreferenceRestored: false,
       setTheme: () => {},
       setMode: () => {},
@@ -244,6 +264,7 @@ export function useTheme() {
       setPreset: () => {},
       cyclePreset: () => {},
       setIsArtworkEnabled: () => {},
+      setIsSnowfallEnabled: () => {},
     };
   }
   return context;

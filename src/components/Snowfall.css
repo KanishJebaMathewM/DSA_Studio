@@ -1,0 +1,90 @@
+.snowfall-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+  contain: layout paint;
+  --snow-color: oklch(0.6 0.05 265 / 0.9);
+}
+
+.dark .snowfall-layer {
+  --snow-color: oklch(0.98 0.02 265 / 0.9);
+}
+
+.snow-particle {
+  position: absolute;
+  top: -10px;
+  left: var(--x, 0%);
+  width: var(--size, 4px);
+  height: var(--size, 4px);
+  background: var(--snow-color);
+  border-radius: 50%;
+  opacity: var(--opacity, 0.6);
+  filter: blur(var(--blur, 0px));
+  user-select: none;
+  pointer-events: none;
+  animation-name: snowfall-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-play-state: var(--play, running);
+}
+
+.snow-particle--speck {
+  /* Tiny, sharp, almost point-like specks. No blur. */
+  filter: blur(0);
+}
+
+.snow-particle--circle {
+  /* Soft circular particles with slight blur. */
+}
+
+.snow-particle--flake {
+  /* Delicate small ice-crystal shape via a thin cross. */
+  border-radius: 0;
+  position: relative;
+}
+
+.snow-particle--flake::before,
+.snow-particle--flake::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: var(--snow-color);
+  transform: translate(-50%, -50%);
+}
+
+.snow-particle--flake::before {
+  width: calc(var(--size) * 1.4);
+  height: calc(var(--size) * 0.3);
+}
+
+.snow-particle--flake::after {
+  width: calc(var(--size) * 0.3);
+  height: calc(var(--size) * 1.4);
+}
+
+@keyframes snowfall-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: var(--opacity, 0.6);
+  }
+  92% {
+    opacity: var(--opacity, 0.6);
+  }
+  100% {
+    transform: translate3d(var(--drift, 0px), 100vh, 0);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snow-particle {
+    animation: none;
+    display: none;
+  }
+}

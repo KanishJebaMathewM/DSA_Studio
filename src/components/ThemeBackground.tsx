@@ -1,7 +1,8 @@
 import { useTheme, getThemePreset } from "@/lib/theme";
+import { Snowfall } from "@/components/Snowfall";
 
 export function ThemeBackground() {
-  const { mode, preset, isArtworkEnabled, isPreferenceRestored } = useTheme();
+  const { mode, preset, isArtworkEnabled, isSnowfallEnabled, isPreferenceRestored } = useTheme();
   const artwork =
     isPreferenceRestored && isArtworkEnabled ? getThemePreset(preset).background : undefined;
 
@@ -21,6 +22,7 @@ export function ThemeBackground() {
           <div className="absolute inset-0 bg-white/10 dark:bg-black/25" />
         </>
       )}
+      {isPreferenceRestored && <Snowfall enabled={isSnowfallEnabled} />}
     </div>
   );
 }
