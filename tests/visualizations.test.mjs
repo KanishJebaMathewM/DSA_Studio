@@ -194,6 +194,39 @@ test("Graph input parser accepts valid edges and rejects malformed input", () =>
   assert.equal(parseGraphInput("AB").ok, false);
   assert.equal(parseGraphInput("A-A").ok, false);
 });
+test("Trie lookup stops at the first missing edge and only checks reachable end markers", () => {
+  const lesson = getVisualization("trie-lookup");
+  const lookup = (query) => {
+    const parsed = lesson.parseInput("cat, car | " + query);
+    assert.ok(parsed.ok);
+    return lesson.generateSteps(parsed.input);
+  };
+  const activeQuery = (step) =>
+    step.lanes[1].cells.filter((cell) => cell.tone === "active").map((cell) => cell.value);
+
+  const steps = lookup("dog");
+  for (const step of steps.filter((step) => step.line === 1)) {
+    assert.deepEqual(activeQuery(step), []);
+  }
+  for (const [query, missing] of [
+    ["dog", "d"],
+    ["coat", "o"],
+  ]) {
+    const last = lookup(query).at(-1);
+    assert.equal(last.line, 2);
+    assert.deepEqual(activeQuery(last), [missing]);
+    assert.deepEqual(last.facts, [{ label: "Result", value: "Absent" }]);
+  }
+  for (const [query, result] of [
+    ["ca", "Absent"],
+    ["cat", "Found"],
+  ]) {
+    const last = lookup(query).at(-1);
+    assert.equal(last.line, 3);
+    assert.deepEqual(last.facts, [{ label: "Result", value: result }]);
+  }
+});
+
 test("Dijkstra handles weighted shortest paths and edge cases", () => {
   const definition = getVisualization("dijkstra-shortest-path");
   assert.ok(definition, "Dijkstra lesson should be registered");

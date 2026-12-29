@@ -175,14 +175,14 @@ export function trie(raw: string) {
   const query = word(queryText, 8);
   const prefixes = new Set<string>();
   const terminals = new Set<string>();
-  const show = (active = "") => {
+  const show = (active = "", queryIndex = -1) => {
     const nodes = [...prefixes].sort();
     return [
       lane("Trie paths", nodes, {
         active: [nodes.indexOf(active)],
         captions: nodes.map((node) => (terminals.has(node) ? "word ends" : "prefix")),
       }),
-      lane("Query", [...query], { active: active ? [active.length - 1] : [] }),
+      lane("Query", [...query], { active: [queryIndex] }),
     ];
   };
   const steps = [
@@ -210,17 +210,18 @@ export function trie(raw: string) {
           ? "There is a path for " + prefix + "."
           : "No inserted word starts with " + prefix + ".",
         2,
-        show(prefix),
+        show(prefix, i - 1),
+        exists ? {} : { Result: "Absent" },
       ),
     );
-    if (!exists) break;
+    if (!exists) return steps;
   }
   steps.push(
     frame(
       "Check the end marker",
       "A full match requires the last node to mark a complete word.",
       3,
-      show(query),
+      show(query, query.length - 1),
       { Result: terminals.has(query) ? "Found" : "Absent" },
     ),
   );
