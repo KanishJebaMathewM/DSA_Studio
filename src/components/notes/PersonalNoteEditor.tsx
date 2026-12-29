@@ -206,6 +206,15 @@ export function PersonalNoteEditor({
   }
 
   function startEditTag(tag: string) {
+    if (hasPendingTagChange) {
+      setTagFeedback(
+        editingTag !== null
+          ? `Finish or cancel renaming "${editingTag}" before editing "${tag}".`
+          : `Add or clear the pending tag text before editing "${tag}".`,
+      );
+      tagInputRef.current?.focus();
+      return;
+    }
     setEditingTag(tag);
     setTagInput(tag);
     setTagFeedback("");

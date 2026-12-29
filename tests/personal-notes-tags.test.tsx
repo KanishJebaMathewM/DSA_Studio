@@ -604,6 +604,64 @@ describe("personal notes tags & filtering", () => {
     expect((screen.getByLabelText("Note tag input") as HTMLInputElement).value).toBe("Graphs, dp");
   });
 
+  it("preserves pending valid or invalid tag text when clicking another tag's edit button", () => {
+    render(
+      <PersonalNoteEditor
+        owner="guest"
+        initial={{
+          id: "edit-guard-1",
+          kind: "note",
+          title: "Tag Edit Guard",
+          text: "Body",
+          tags: ["DP", "Graphs"],
+          strokes: [],
+          attachments: [],
+        }}
+        revision={1}
+        onSave={vi.fn()}
+        onDelete={vi.fn()}
+        onClose={vi.fn()}
+        restoreFocus={vi.fn()}
+      />,
+    );
+
+    const input = screen.getByLabelText("Note tag input") as HTMLInputElement;
+
+    // 1. Valid unsubmitted add text is preserved when clicking Edit on an existing tag.
+    fireEvent.change(input, { target: { value: "Trees" } });
+    fireEvent.click(screen.getByLabelText("Edit tag DP"));
+    expect(input.value).toBe("Trees");
+    expect(screen.getByRole("button", { name: "Add tag" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("Add or clear the pending tag text");
+
+    // 2. Invalid unsubmitted add text is preserved as well.
+    fireEvent.change(input, { target: { value: "Graphs, dp" } });
+    fireEvent.click(screen.getByLabelText("Edit tag Graphs"));
+    expect(input.value).toBe("Graphs, dp");
+    expect(screen.getByRole("button", { name: "Add tag" })).toBeTruthy();
+
+    // Clearing pending text allows editing a tag normally.
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.click(screen.getByLabelText("Edit tag DP"));
+    expect(input.value).toBe("DP");
+    expect(screen.getByRole("button", { name: "Update tag" })).toBeTruthy();
+
+    // 3. Invalid unsubmitted rename text is preserved when switching to edit another tag.
+    fireEvent.change(input, { target: { value: "Graphs, dp" } });
+    fireEvent.click(screen.getByLabelText("Edit tag Graphs"));
+    expect(input.value).toBe("Graphs, dp");
+    expect(screen.getByRole("button", { name: "Update tag" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain(
+      'Finish or cancel renaming "DP" before editing "Graphs".',
+    );
+
+    // Explicitly canceling edit clears the rename and lets the user edit another tag.
+    fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }));
+    fireEvent.click(screen.getByLabelText("Edit tag Graphs"));
+    expect(input.value).toBe("Graphs");
+    expect(screen.getByRole("button", { name: "Update tag" })).toBeTruthy();
+  });
+
   it("preserves restored comma-containing tag on no-op edit and rejects ambiguous rename", async () => {
     const onSave = vi.fn();
     render(
