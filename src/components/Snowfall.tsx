@@ -14,14 +14,13 @@ function rng(seed: number) {
   };
 }
 
-const PARTICLE_COUNT_DESKTOP = 120;
-const PARTICLE_COUNT_TEST = 160; // for density testing
-
 // Deterministic particle configuration. Fixed at module level so SSR and
 // client render identically and there is no per-render regeneration.
+const PARTICLE_COUNT = 240;
+
 const PARTICLES = (() => {
   const r = rng(0x5eed1234);
-  const count = PARTICLE_COUNT_TEST;
+  const count = PARTICLE_COUNT;
   const particles: {
     x: string;
     size: string;
