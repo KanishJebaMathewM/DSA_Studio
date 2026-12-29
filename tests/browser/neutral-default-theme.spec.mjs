@@ -47,7 +47,7 @@ async function blueIndigoAccents(page) {
     const isBlueIndigo = ({ r, g, b, a }) =>
       a > 0.05 && b > r + 24 && b > g + 12 && b - Math.min(r, g) > 32;
     const selector =
-      "a, button, input, select, textarea, [role='button'], [aria-current], header, nav, aside, main section, main article, [class~='bg-card'], [class~='bg-surface'], [class~='bg-background'], [data-slot='card'], [class*='chart' i], svg, canvas";
+      "a, button, input, select, textarea, [role='button'], [aria-current], header, nav, aside, main section, main article, [class~='bg-card'], [class~='bg-surface'], [class~='bg-background'], [data-slot='card'], [class*='chart' i], svg, svg *, canvas";
     const findings = [];
     for (const element of document.querySelectorAll(selector)) {
       const rect = element.getBoundingClientRect();
@@ -61,7 +61,8 @@ async function blueIndigoAccents(page) {
         "borderRightColor",
         "borderBottomColor",
         "borderLeftColor",
-        "outlineColor",
+        "outlineColor",        
+        ...(element instanceof SVGElement ? ["fill", "stroke"] : []),
       ];
       for (const property of properties) {
         const color = parse(style[property]);
@@ -181,4 +182,30 @@ test("Clean Slate keyboard focus ring is neutral", async ({ page }) => {
   expect(focus).not.toBeNull();
   expect(focus.focusVisible).toBe(true);
   expect(await blueIndigoAccents(page)).toEqual([]);
+});
+
+
+test("Clean Slate scan reports colored SVG fill and stroke", async ({ page }) => {
+  await openWithCleanSlate(page, "/", "light");
+  await page.evaluate(() => {
+    const namespace = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(namespace, "svg");
+    svg.setAttribute("width", "24");
+    svg.setAttribute("height", "24");
+    svg.setAttribute("aria-label", "Colored chart mark");
+    const rect = document.createElementNS(namespace, "rect");
+    rect.setAttribute("width", "24");
+    rect.setAttribute("height", "24");
+    rect.setAttribute("fill", "rgb(37, 99, 235)");
+    rect.setAttribute("stroke", "rgb(79, 70, 229)");
+    rect.setAttribute("stroke-width", "2");
+    svg.append(rect);
+    document.querySelector("main").append(svg);
+  });
+  expect(await blueIndigoAccents(page)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ element: "rect", property: "fill" }),
+      expect.objectContaining({ element: "rect", property: "stroke" }),
+    ]),
+  );
 });
