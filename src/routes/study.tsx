@@ -291,11 +291,13 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
             <p className="text-sm text-muted-foreground" aria-live="polite">
               {preview.length > 0
                 ? `${preview.length} ${preview.length === 1 ? "problem" : "problems"} ready. Your session can be resumed in this tab.`
-                : options.bookmarkedOnly
-                  ? "No bookmarked problems match these filters. Bookmark some problems or adjust your filters."
-                  : options.mode === "revision"
-                    ? "No reviews are due for these filters. Newly flagged problems are due tomorrow."
-                    : "No problems match. Try another topic or difficulty."}
+                : options.bookmarkedOnly && options.mode === "revision"
+                  ? "No bookmarked reviews are due for these filters. Check back when a bookmarked review is due or adjust your filters."
+                  : options.bookmarkedOnly
+                    ? "No bookmarked problems match these filters. Bookmark some problems or adjust your filters."
+                    : options.mode === "revision"
+                      ? "No reviews are due for these filters. Newly flagged problems are due tomorrow."
+                      : "No problems match. Try another topic or difficulty."}
             </p>
             <Button type="submit" disabled={preview.length === 0}>
               Start session <ArrowRight aria-hidden="true" />
