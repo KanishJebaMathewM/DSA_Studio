@@ -28,18 +28,28 @@ jobs:
           echo "upstream main $(git rev-parse upstream/main)"
           git merge upstream/main --no-edit
           python3 - <<'PY'
-          import pathlib, re
+          import pathlib
           p = pathlib.Path('tests/browser/neutral-default-theme.spec.mjs')
           s = p.read_text()
           s2 = s.replace('rect.width === 0 || rect.height === 0', 'rect.width === 0 && rect.height === 0')
-          assert s2 != s, 'zero height guard not found'
+          assert s2 != s
           s = s2
-          s2, n = re.subn(r'const shadow =.*?;', 'const shadow = sample?.boxShadow ?? "";', s, count=1, flags=re.S)
-          assert n == 1, 'shadow line not found'
-          p.write_text(s2)
+          start = s.index('    const shadowLengths')
+          end = s.index('    return {', start)
+          replacement = '''    const shadowVisible =
+            style.boxShadow !== "none" &&
+            style.boxShadow.split(/,(?![^()]*\\))/).some((layer) => {
+              const lengths = [...layer.matchAll(/-?[\\d.]+px/g)].map((match) =>
+                Number.parseFloat(match[0]),
+              );
+              return lengths.some((length) => length !== 0) && alphaOf(layer) > 0;
+            });
+          '''
+          s = s[:start] + replacement + s[end:]
+          p.write_text(s)
           print('adapted test')
           PY
-          grep -n "rect.width\|const shadow" tests/browser/neutral-default-theme.spec.mjs
+          grep -n "rect.width\|shadowVisible" tests/browser/neutral-default-theme.spec.mjs
           npm ci
           npx prettier --write tests/browser/neutral-default-theme.spec.mjs
           npx playwright install --with-deps chromium
@@ -47,6 +57,5 @@ jobs:
           git add tests/browser/neutral-default-theme.spec.mjs
           git rm -f .github/workflows/temp-refresh-311.yml
           git commit -m "test(theme): refresh neutral default coverage on latest main"
-          echo "diff against upstream main:"
           git diff --name-only upstream/main...HEAD
           git push origin HEAD:fix/neutral-default-theme-coverage
