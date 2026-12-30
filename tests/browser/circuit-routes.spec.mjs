@@ -132,3 +132,66 @@ test("pauses countdown while tab is hidden and resumes when visible", async ({ p
   // Confirm the countdown resumes normally after visibility is restored.
   await expect(timerValue).toHaveText("0:58");
 });
+
+test("accumulates partial visible time across repeated hide and show cycles", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/", { waitUntil: "networkidle" });
+
+  await page.getByRole("button", { name: "Mini games", exact: true }).click();
+
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /Circuit Routes/ }).click();
+
+  const game = dialog.getByTestId("circuit-routes");
+  await expect(game).toBeVisible();
+  await expect(game).toHaveAttribute("data-phase", "playing");
+
+  const timerValue = dialog.getByTestId("circuit-routes-timer").locator("strong");
+  await expect(timerValue).toHaveText("1:00");
+
+  const setHidden = async (hidden) => {
+    await page.evaluate((isHidden) => {
+      Object.defineProperty(document, "hidden", {
+        configurable: true,
+        get: () => isHidden,
+      });
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => (isHidden ? "hidden" : "visible"),
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  };
+
+  // Cycle 1: 900 ms visible (not yet 1000 ms), then 50 ms hidden.
+  await page.clock.runFor(900);
+  await expect(timerValue).toHaveText("1:00");
+  await setHidden(true);
+  await page.clock.runFor(50);
+  await expect(timerValue).toHaveText("1:00");
+
+  // Cycle 2: 100 ms visible completes the first 1000 ms tick (0:59);
+  // 800 ms more visible (total 800 ms toward next tick), then 50 ms hidden.
+  await setHidden(false);
+  await page.clock.runFor(100);
+  await expect(timerValue).toHaveText("0:59");
+  await page.clock.runFor(800);
+  await expect(timerValue).toHaveText("0:59");
+  await setHidden(true);
+  await page.clock.runFor(50);
+  await expect(timerValue).toHaveText("0:59");
+
+  // Cycle 3: 200 ms visible completes the second 1000 ms tick (0:58);
+  // even a long 3000 ms hidden stretch must not deduct any time.
+  await setHidden(false);
+  await page.clock.runFor(200);
+  await expect(timerValue).toHaveText("0:58");
+  await setHidden(true);
+  await page.clock.runFor(3000);
+  await expect(timerValue).toHaveText("0:58");
+
+  // Resuming visible play for 1000 ms advances to 0:57.
+  await setHidden(false);
+  await page.clock.runFor(1000);
+  await expect(timerValue).toHaveText("0:57");
+});

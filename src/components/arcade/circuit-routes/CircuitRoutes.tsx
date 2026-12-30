@@ -108,43 +108,72 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
   useEffect(() => {
     if (!timerActive) return;
 
+    const TICK_MS = 1000;
     let timer: number | null = null;
+    let remainingMs = TICK_MS;
+    let startedAt: number | null = null;
+    let disposed = false;
 
-    const tick = () => {
-      if (document.hidden) return;
-
-      const current = stateRef.current;
-      const next = tickTimer(current);
-
-      if (next !== current) {
-        apply(next, current);
+    const clearPending = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
       }
     };
 
-    const start = () => {
-      if (timer !== null || document.hidden) return;
-      timer = window.setInterval(tick, 1000);
+    const schedule = (delayMs: number) => {
+      if (disposed || timer !== null || document.hidden) return;
+      const clampedDelay = Math.max(0, delayMs);
+      remainingMs = clampedDelay;
+      startedAt = performance.now();
+      timer = window.setTimeout(() => {
+        timer = null;
+        if (disposed || document.hidden) return;
+
+        const current = stateRef.current;
+        const next = tickTimer(current);
+
+        if (next !== current) {
+          apply(next, current);
+        }
+
+        if (!disposed && (next.phase === "playing" || next.phase === "suboptimal")) {
+          schedule(TICK_MS);
+        }
+      }, clampedDelay);
     };
 
-    const stop = () => {
-      if (timer === null) return;
-      window.clearInterval(timer);
-      timer = null;
+    const pause = () => {
+      if (startedAt !== null) {
+        const elapsed = Math.max(0, performance.now() - startedAt);
+        remainingMs = Math.max(0, remainingMs - elapsed);
+        startedAt = null;
+      }
+      clearPending();
+    };
+
+    const resume = () => {
+      if (disposed || document.hidden || timer !== null) return;
+      schedule(remainingMs);
     };
 
     const onVisibilityChange = () => {
       if (document.hidden) {
-        stop();
+        pause();
       } else {
-        start();
+        resume();
       }
     };
 
-    start();
+    if (!document.hidden) {
+      schedule(TICK_MS);
+    }
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
-      stop();
+      disposed = true;
+      clearPending();
+      startedAt = null;
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [timerActive, state.boardIndex, apply]);
