@@ -174,24 +174,32 @@ test("Clean Slate keyboard focus ring is neutral", async ({ page }) => {
       style.outlineStyle !== "none" &&
       Number.parseFloat(style.outlineWidth) > 0 &&
       alphaOf(style.outlineColor) > 0;
-    const shadowLengths = [...style.boxShadow.matchAll(/-?[\d.]+px/g)].map(
-      (match) => Number.parseFloat(match[0]),
-    );
-    const shadowAlphaMatches = [
-        ...style.boxShadow.matchAll(
-          /rgba\([^)]*,\s*([\d.]+)\)|\/\s*([\d.]+)(%?)/g,
-        ),
-      ];
-      const shadowVisible =
-          style.boxShadow !== "none" &&
-          shadowLengths.some((length) => length !== 0) &&
-          (shadowAlphaMatches.length === 0
-              ? !style.boxShadow.includes("transparent")
-              : shadowAlphaMatches.some(
+    const shadowVisible =
+      style.boxShadow !== "none" &&
+      style.boxShadow
+        .split(/,(?![^(]*\))/)
+        .some((layer) => {
+          const layerLengths = [...layer.matchAll(/-?[\d.]+px/g)].map(
+            (match) => Number.parseFloat(match[0]),
+          );
+          const layerAlphaMatches = [
+            ...layer.matchAll(
+              /rgba\([^)]*,\s*([\d.]+)\)|\/\s*([\d.]+)(%?)/g,
+            ),
+          ];
+          return (
+            layerLengths.some((length) => length !== 0) &&
+            (layerAlphaMatches.length === 0
+              ? !layer.includes("transparent")
+              : layerAlphaMatches.some(
                   (match) =>
-                    Number(match[1] ?? match[2]) / (match[3] ? 100 : 1) > 0,
-                  ));
-      return {
+                    Number(match[1] ?? match[2]) /
+                      (match[3] ? 100 : 1) >
+                    0,
+                ))
+          );
+        });
+    return {
       label: (element.getAttribute("aria-label") || element.textContent || "")
         .trim()
         .replace(/\s+/g, " ")
