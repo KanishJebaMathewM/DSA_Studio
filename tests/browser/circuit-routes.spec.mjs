@@ -78,3 +78,57 @@ test("arrow navigation moves browser focus and Enter selects the focused node", 
 
   await expect(game).toHaveAttribute("data-route", /C$/);
 });
+
+test("pauses countdown while tab is hidden and resumes when visible", async ({ page }) => {
+  await page.goto("/", { waitUntil: "networkidle" });
+
+  await page.getByRole("button", { name: "Mini games", exact: true }).click();
+
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /Circuit Routes/ }).click();
+
+  const game = dialog.getByTestId("circuit-routes");
+  await expect(game).toBeVisible();
+  await expect(game).toHaveAttribute("data-phase", "playing");
+
+  const timerValue = dialog.getByTestId("circuit-routes-timer").locator("strong");
+  await expect(timerValue).toHaveText("1:00");
+
+  // Wait for the active countdown to tick once, then record the remaining time.
+  await expect(timerValue).toHaveText("0:59");
+  const pausedAt = await timerValue.textContent();
+
+  // Simulate hiding the browser tab via the Page Visibility API.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => true,
+    });
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+
+  // Stay hidden long enough for multiple 1s ticks if the timer were not paused.
+  await page.waitForTimeout(2200);
+
+  // Restore page visibility and confirm no hidden time was deducted.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => false,
+    });
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+
+  await expect(timerValue).toHaveText(pausedAt);
+
+  // Confirm the countdown resumes normally after visibility is restored.
+  await expect(timerValue).toHaveText("0:58");
+});

@@ -108,7 +108,9 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
   useEffect(() => {
     if (!timerActive) return;
 
-    const timer = window.setInterval(() => {
+    let timer: number | null = null;
+
+    const tick = () => {
       if (document.hidden) return;
 
       const current = stateRef.current;
@@ -117,9 +119,34 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
       if (next !== current) {
         apply(next, current);
       }
-    }, 1000);
+    };
 
-    return () => window.clearInterval(timer);
+    const start = () => {
+      if (timer !== null || document.hidden) return;
+      timer = window.setInterval(tick, 1000);
+    };
+
+    const stop = () => {
+      if (timer === null) return;
+      window.clearInterval(timer);
+      timer = null;
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        stop();
+      } else {
+        start();
+      }
+    };
+
+    start();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, [timerActive, state.boardIndex, apply]);
 
   const shortest = useMemo(() => dijkstraShortestPaths(board), [board]);
