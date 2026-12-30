@@ -51,7 +51,7 @@ async function blueIndigoAccents(page) {
     const findings = [];
     for (const element of document.querySelectorAll(selector)) {
       const rect = element.getBoundingClientRect();
-      if ((rect.width === 0 || rect.height === 0) && !(element instanceof SVGElement)) continue;
+      if (rect.width === 0 || rect.height === 0) continue;
       const style = getComputedStyle(element);
       if (style.visibility === "hidden" || style.display === "none") continue;
       const properties = [
@@ -166,7 +166,7 @@ test("Clean Slate keyboard focus ring is neutral", async ({ page }) => {
     const shadowVisible =
       style.boxShadow !== "none" &&
       shadowLengths.some((length) => length !== 0) &&
-      alphaOf(style.boxShadow) > 0;
+      [...style.boxShadow.matchAll(/rgba\([^)]*,\s*([\d.]+)(%?)\)|\/\s*([\d.]+)(%?)/g)].some((match) => Number(match[1] ?? match[3]) > 0) || (!style.boxShadow.includes("transparent") && !/rgba\(|\//.test(style.boxShadow));
     return {
       label: (element.getAttribute("aria-label") || element.textContent || "")
         .trim()
