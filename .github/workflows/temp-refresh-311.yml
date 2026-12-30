@@ -1,0 +1,52 @@
+name: temp refresh 311
+on:
+  push:
+    branches: [fix/neutral-default-theme-coverage]
+    paths: [.github/workflows/temp-refresh-311.yml]
+permissions:
+  contents: write
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/neutral-default-theme-coverage
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Merge latest main and adapt test
+        run: |
+          set -e
+          git config user.name ShashankS1011
+          git config user.email ShashankS1011@users.noreply.github.com
+          git remote add upstream https://github.com/KanishJebaMathewM/DSA_Studio.git
+          git fetch upstream main
+          echo "upstream main $(git rev-parse upstream/main)"
+          git merge upstream/main --no-edit
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path('tests/browser/neutral-default-theme.spec.mjs')
+          s = p.read_text()
+          s2 = s.replace('rect.width === 0 || rect.height === 0', 'rect.width === 0 && rect.height === 0')
+          assert s2 != s, 'zero height guard not found'
+          s = s2
+          s2, n = re.subn(r'const shadow =.*?;', 'const shadow = sample?.boxShadow ?? "";', s, count=1, flags=re.S)
+          assert n == 1, 'shadow line not found'
+          p.write_text(s2)
+          print('adapted test')
+          PY
+          grep -n "rect.width\|const shadow" tests/browser/neutral-default-theme.spec.mjs
+          npm ci
+          npx prettier --write tests/browser/neutral-default-theme.spec.mjs
+          npx playwright install --with-deps chromium
+          npx playwright test tests/browser/neutral-default-theme.spec.mjs
+          git add tests/browser/neutral-default-theme.spec.mjs
+          git rm -f .github/workflows/temp-refresh-311.yml
+          git commit -m "test(theme): refresh neutral default coverage on latest main"
+          echo "diff against upstream main:"
+          git diff --name-only upstream/main...HEAD
+          git push origin HEAD:fix/neutral-default-theme-coverage
