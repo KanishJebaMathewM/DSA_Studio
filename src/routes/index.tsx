@@ -176,7 +176,7 @@ function Dashboard() {
                         key={t.slug}
                         to="/topics/$slug"
                         params={{ slug: t.slug }}
-                        className="group rounded-xl border border-border/70 bg-surface backdrop-blur-md p-4 transition-all duration-250 ease-out hover:border-primary/50 hover:shadow-md hover:-translate-y-0.5 card-glass-line"
+                        className="group rounded-xl border border-border/70 bg-surface p-4 transition-all duration-250 ease-out hover:border-primary/50"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -246,11 +246,11 @@ function Dashboard() {
           )}
         </div>
       ) : (
-        <div className="flex flex-1 flex-col gap-[clamp(0.625rem,1.6vh,1.25rem)]">
-          <div className="grid gap-3 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-            <section className="flex flex-col justify-center gap-5 rounded-xl border border-primary/25 bg-linear-to-br from-primary/12 via-card to-card p-5 shadow-sm sm:p-7">
+        <div className="flex flex-1 flex-col gap-5">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <section className="workspace-panel flex flex-col justify-center gap-5 p-5 sm:p-7">
               <div>
-                <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
+                <h2 className="text-fluid-2xl leading-tight font-semibold tracking-tight">
                   What will you practice today?
                 </h2>
                 <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
@@ -276,7 +276,7 @@ function Dashboard() {
           {ready ? (
             <>
               {/* Overall progress */}
-              <div className="md:flex-[1] flex flex-col justify-center rounded-xl border border-border/70 bg-surface px-4 sm:px-5 py-[clamp(0.75rem,1.8vh,1.5rem)] shadow-xs backdrop-blur-md card-glass-line hover-lift-glow">
+              <div className="md:flex-[1] flex flex-col justify-center rounded-xl border border-border/70 bg-surface px-4 sm:px-5 py-[clamp(0.75rem,1.8vh,1.5rem)]">
                 <div className="flex flex-wrap items-end justify-between gap-2">
                   <div>
                     <div className="text-fluid-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -334,7 +334,7 @@ function Dashboard() {
 
               <div className="md:flex-[1.85] grid gap-[clamp(0.75rem,1.8vh,1.25rem)] lg:grid-cols-3">
                 {/* Continue practicing */}
-                <div className="lg:col-span-2 h-full rounded-xl border border-border/70 bg-surface px-4 sm:px-5 py-[clamp(0.875rem,2vh,1.5rem)] flex flex-col gap-[clamp(0.625rem,1.5vh,1rem)] shadow-xs backdrop-blur-md card-glass-line hover-lift-glow">
+                <div className="lg:col-span-2 h-full rounded-xl border border-border/70 bg-surface px-4 sm:px-5 py-[clamp(0.875rem,2vh,1.5rem)] flex flex-col gap-[clamp(0.625rem,1.5vh,1rem)]">
                   <div className="flex items-center justify-between shrink-0">
                     <h3 className="text-fluid-sm font-semibold text-foreground">
                       Continue Practicing
@@ -376,7 +376,7 @@ function Dashboard() {
                 </div>
 
                 {/* Recently practiced */}
-                <div className="h-full rounded-xl border border-border/70 bg-surface px-4 sm:px-5 py-[clamp(0.875rem,2vh,1.5rem)] flex flex-col gap-[clamp(0.625rem,1.5vh,1rem)] shadow-xs backdrop-blur-md card-glass-line hover-lift-glow">
+                <div className="h-full rounded-xl border border-border/70 bg-surface px-4 sm:px-5 py-[clamp(0.875rem,2vh,1.5rem)] flex flex-col gap-[clamp(0.625rem,1.5vh,1rem)]">
                   <h3 className="text-fluid-sm font-semibold text-foreground shrink-0">
                     Recently Practiced
                   </h3>
@@ -436,12 +436,12 @@ function Dashboard() {
 
 function StatCard({ label, value, icon }: { label: string; value: number; icon: React.ReactNode }) {
   return (
-    <div className="h-full rounded-xl border border-border/70 bg-surface backdrop-blur-md px-3 sm:px-4 py-[clamp(0.75rem,1.8vh,1.35rem)] min-h-[clamp(74px,11vh,110px)] flex flex-col justify-between shadow-xs card-glass-line hover-lift-glow">
-      <div className="flex items-center justify-between text-fluid-2xs font-medium uppercase tracking-wide text-muted-foreground">
+    <div className="h-full rounded-xl border border-border/70 bg-surface px-3 sm:px-4 py-[clamp(0.75rem,1.8vh,1.35rem)] min-h-[clamp(74px,11vh,110px)] flex flex-col justify-between">
+      <div className="flex items-center justify-between text-fluid-xs font-medium text-muted-foreground">
         <span className="truncate pr-1">{label}</span>
         <span className="shrink-0">{icon}</span>
       </div>
-      <div className="mt-[clamp(0.25rem,0.8vh,0.5rem)] text-fluid-2xl font-semibold text-foreground">
+      <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
         {value}
       </div>
     </div>
@@ -467,7 +467,7 @@ function DiffProgress({
     hard: "text-hard-foreground bg-hard-bg",
   } as const;
   return (
-    <div className="h-full min-h-[clamp(7rem,15vh,9rem)] rounded-xl border border-border/70 bg-surface px-4 py-[clamp(0.875rem,1.8vh,1.35rem)] backdrop-blur-md shadow-xs card-glass-line hover-lift-glow sm:px-5">
+    <div className="h-full min-h-[clamp(7rem,15vh,9rem)] rounded-xl border border-border/70 bg-surface px-4 py-[clamp(0.875rem,1.8vh,1.35rem)] sm:px-5">
       <div className="flex items-center justify-between gap-3">
         <span className="truncate text-fluid-sm font-semibold text-foreground">{label}</span>
         <span

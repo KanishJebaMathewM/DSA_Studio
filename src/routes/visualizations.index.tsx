@@ -99,10 +99,10 @@ function VisualizationsPage() {
 
   return (
     <AppShell title="Visualization Lab">
-      <div className="mx-auto w-full max-w-7xl space-y-3 pb-8">
-        <header className="visualization-stage grid items-center gap-5 overflow-hidden rounded-2xl border border-border/70 p-5 sm:p-7 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
+      <div className="mx-auto w-full max-w-7xl space-y-5 pb-8">
+        <header className="workspace-panel grid items-center gap-5 overflow-hidden p-5 sm:p-7 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
           <div>
-            <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Visualization Lab</h2>
+            <h2 className="text-fluid-2xl font-semibold tracking-tight">Visualization Lab</h2>
             <p className="mt-2 max-w-lg text-sm leading-relaxed text-muted-foreground sm:text-base">
               Explore algorithms step by step. Try your own input and inspect the same state in 2D
               or 3D.
@@ -128,7 +128,7 @@ function VisualizationsPage() {
           <Link
             to="/visualizations/$id"
             params={{ id: ARRAY_OPERATIONS_ID }}
-            className="group grid min-w-0 gap-3 rounded-xl border border-primary/25 bg-card p-3 outline-offset-4 transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-ring sm:p-4"
+            className="group grid min-w-0 gap-3 rounded-xl border bg-surface-muted p-3 outline-offset-4 transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-ring sm:p-4"
           >
             <span className="flex items-center gap-2 text-sm font-semibold">
               <Brackets aria-hidden="true" className="size-4 text-primary" />
