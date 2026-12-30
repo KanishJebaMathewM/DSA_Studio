@@ -84,7 +84,7 @@ function Application() {
   function updateName(nextName: string) {
     setDraft((prev) => {
       const next = { ...prev, name: nextName };
-      saveCommunityDraft(user?.id, next);
+      saveCommunityDraft(user?.id, next, fallbackName);
       return next;
     });
   }
@@ -92,7 +92,7 @@ function Application() {
   function updateAnswer(targetRole: CommunityRole, nextAnswer: string) {
     setDraft((prev) => {
       const next = { ...prev, answers: { ...prev.answers, [targetRole]: nextAnswer } };
-      saveCommunityDraft(user?.id, next);
+      saveCommunityDraft(user?.id, next, fallbackName);
       return next;
     });
   }

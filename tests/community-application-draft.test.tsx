@@ -160,4 +160,24 @@ describe("community application draft persistence (#249)", () => {
       (screen.getByLabelText(/Who would you bring together/) as HTMLTextAreaElement).value,
     ).toBe(answer);
   });
+
+  it("persists a name-only clear across reload and lets Discard restore the profile name", async () => {
+    const view = renderApply();
+    const nameInput = (await screen.findByLabelText("Name")) as HTMLInputElement;
+    expect(nameInput.value).toBe("User A");
+
+    fireEvent.change(nameInput, { target: { value: "" } });
+    expect(sessionStorage.getItem(communityDraftKey("user-a"))).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Discard draft" })).toBeTruthy();
+
+    // Reload with only the name cleared -> empty name must remain cleared.
+    view.unmount();
+    renderApply();
+    expect(((await screen.findByLabelText("Name")) as HTMLInputElement).value).toBe("");
+
+    // Discard restores the profile fallback name and deletes the draft entry.
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("User A");
+    expect(sessionStorage.getItem(communityDraftKey("user-a"))).toBeNull();
+  });
 });

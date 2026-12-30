@@ -29,9 +29,7 @@ export function hasRoleDraft(
   role: CommunityRole,
   fallbackName = "",
 ): boolean {
-  return Boolean(
-    draft.answers[role].length > 0 || (draft.name.length > 0 && draft.name !== fallbackName),
-  );
+  return Boolean(draft.answers[role].length > 0 || draft.name !== fallbackName.slice(0, 100));
 }
 
 export function parseCommunityDraft(raw: string | null): CommunityApplicationDraft | null {
@@ -66,12 +64,16 @@ export function loadCommunityDraft(
 export function saveCommunityDraft(
   userId: string | undefined,
   draft: CommunityApplicationDraft,
+  fallbackName = "",
 ): void {
   if (!userId || typeof window === "undefined") return;
   try {
     const key = communityDraftKey(userId);
+    const normalizedFallback = fallbackName.slice(0, 100);
     const isEmpty =
-      !draft.name.trim() && !draft.answers.ambassador.trim() && !draft.answers.contributor.trim();
+      draft.name === normalizedFallback &&
+      !draft.answers.ambassador.trim() &&
+      !draft.answers.contributor.trim();
     if (isEmpty) {
       window.sessionStorage.removeItem(key);
     } else {
@@ -103,7 +105,7 @@ export function clearCommunityDraftRole(
       // Ignore storage failures.
     }
   } else {
-    saveCommunityDraft(userId, next);
+    saveCommunityDraft(userId, next, fallbackName);
   }
   return next;
 }
