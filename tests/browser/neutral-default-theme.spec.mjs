@@ -51,7 +51,7 @@ async function blueIndigoAccents(page) {
     const findings = [];
     for (const element of document.querySelectorAll(selector)) {
       const rect = element.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) continue;
+      if ((rect.width === 0 || rect.height === 0) && !(element instanceof SVGElement)) continue;
       const style = getComputedStyle(element);
       if (style.visibility === "hidden" || style.display === "none") continue;
       const properties = [
@@ -61,7 +61,7 @@ async function blueIndigoAccents(page) {
         "borderRightColor",
         "borderBottomColor",
         "borderLeftColor",
-        "outlineColor",        
+        "outlineColor",
         ...(element instanceof SVGElement ? ["fill", "stroke"] : []),
       ];
       for (const property of properties) {
@@ -184,7 +184,6 @@ test("Clean Slate keyboard focus ring is neutral", async ({ page }) => {
   expect(await blueIndigoAccents(page)).toEqual([]);
 });
 
-
 test("Clean Slate scan reports colored SVG fill and stroke", async ({ page }) => {
   await openWithCleanSlate(page, "/", "light");
   await page.evaluate(() => {
@@ -199,13 +198,21 @@ test("Clean Slate scan reports colored SVG fill and stroke", async ({ page }) =>
     rect.setAttribute("fill", "rgb(37, 99, 235)");
     rect.setAttribute("stroke", "rgb(79, 70, 229)");
     rect.setAttribute("stroke-width", "2");
-    svg.append(rect);
+    const line = document.createElementNS(namespace, "line");
+    line.setAttribute("x1", "0");
+    line.setAttribute("y1", "12");
+    line.setAttribute("x2", "24");
+    line.setAttribute("y2", "12");
+    line.setAttribute("stroke", "rgb(37, 99, 235)");
+    line.setAttribute("stroke-width", "2");
+    svg.append(rect, line);
     document.querySelector("main").append(svg);
   });
   expect(await blueIndigoAccents(page)).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ element: "rect", property: "fill" }),
       expect.objectContaining({ element: "rect", property: "stroke" }),
+        expect.objectContaining({ element: "line", property: "stroke" }),
     ]),
   );
 });
