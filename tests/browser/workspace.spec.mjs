@@ -173,11 +173,13 @@ const surfaceHues = {
   "cozy-room": 13,
   "greenhouse-studio": 180,
   "mountain-observatory": 280,
+  "muted-plum": 325,
+  "warm-paper": 82,
 };
 
 for (const mode of ["light", "dark"]) {
   test(
-    "all four themes apply their expected surface tint in " + mode + " mode",
+    "all workspace themes apply their expected surface tint in " + mode + " mode",
     async ({ page }) => {
       await page.addInitScript((value) => {
         localStorage.setItem("dsa-sheet-theme", value);
@@ -194,11 +196,11 @@ for (const mode of ["light", "dark"]) {
         }, preset);
         await page.reload();
         await expect(page.locator("html")).toHaveAttribute("data-theme", preset);
-        const isCleanSlate = preset === "clean-slate";
-        const tones = isCleanSlate
+        const isPaletteOnly = ["clean-slate", "muted-plum", "warm-paper"].includes(preset);
+        const tones = isPaletteOnly
           ? { light: "0.987 0.004", dark: "0.245 0.018" }
           : { light: "0.96 0.014", dark: "0.285 0.023" };
-        const opacity = isCleanSlate ? "" : " / 0.96";
+        const opacity = isPaletteOnly ? "" : " / 0.96";
         const tone = tones[mode];
         const surface = `oklch(${tone} ${hue}${opacity})`;
         await expect(progress).toHaveCSS("background-color", surface);
