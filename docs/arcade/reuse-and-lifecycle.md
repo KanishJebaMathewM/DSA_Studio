@@ -3,9 +3,11 @@
 ## Pilot
 
 Pocket Earth (`farm`) is the original Arcade pilot built with Three.js. Its
-scene, regions, gameplay, presentation, and assets are authored in this
-repository. The existing Arcade shell owns launch, pause, return, and close
-behavior.
+gameplay and presentation are authored in this repository. Its Earth and sky
+textures come from Solar System Scope under CC BY 4.0, and its land map uses
+Natural Earth public domain data. The asset sources and attribution are
+recorded in [`public/arcade/earth/credits.txt`](../../public/arcade/earth/credits.txt).
+The existing Arcade shell owns launch, pause, return, and close behavior.
 
 ## Reusable engine and license
 
@@ -17,15 +19,16 @@ behavior.
 - Required notice: see [`THIRD-PARTY-NOTICES.md`](../../THIRD-PARTY-NOTICES.md)
 
 The package metadata and license were reviewed before recording Three.js as
-the engine for this pilot. The project contains original game code and assets;
-it does not import a third-party game starter, levels, or presentation.
+the engine for this pilot. The game code and level logic are original to this
+repository; the external textures and data sources are attributed above.
 
 ## Loading and cleanup
 
-The Arcade loads `./engine` only after a player selects a 3D game. Pocket
-Earth's `./farm/farm` module is loaded in the same on-demand `Promise.all`, so
-Three.js and the game implementation are absent from the initial workspace
-bundle and loaded after opening a 3D game.
+After a player selects a 3D game, the Arcade dynamically imports `./engine`.
+For Pocket Earth it also dynamically imports `./farm/farm`. Those modules,
+including Three.js, are deferred until game selection. The Arcade statically
+imports the `garden` data and `FarmPanel`, so those parts are included with the
+Arcade module and are not deferred until Pocket Earth is selected.
 
 The game engine starts a requestAnimationFrame loop and registers keyboard,
 pointer, WebGL context, and resize observer handlers on the active canvas. Its
@@ -38,14 +41,14 @@ the animation frame and resuming starts it again.
 Keyboard and pointer input are handled on the focused game canvas; the game
 also provides button controls in its HUD for touch users. The engine reads the
 reduced-motion preference and pauses on launch when it is enabled; game scene
-motion also checks that preference. Workspace load impact is isolated by the
-dynamic imports above. A production bundle measurement still needs a local
-build.
+motion also checks that preference. The dynamic imports defer the renderer and
+Three.js, while the statically imported garden data and panel remain in the
+Arcade module. A production bundle measurement still needs a local build.
 
 ## Verification checklist
 
-- Run `npm run build`; confirm Three.js and the 3D game code are in on-demand
-  chunks rather than the workspace entry chunk.
+- Run `npm run build`; confirm `./engine` and `./farm/farm` are emitted as
+  on-demand chunks, while `garden` and `FarmPanel` remain in the Arcade chunk.
 - Open Pocket Earth and exercise its keyboard, pointer, and touch controls.
 - Pause, return to the game list, and close the Arcade. Confirm animation
   stops and input no longer affects the game.
