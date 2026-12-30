@@ -24,13 +24,14 @@ dsa-analytics --db analytics.sqlite export daily_traffic --format csv --output t
 python -m pytest -q
 ```
 
-Install optional `.[ml]` to evaluate a synthetic logistic regression inactivity model with `churn-evaluate --as-of 2026-12-23 --horizon 28`; install optional `.[parquet]` for Parquet output (not validated in the original v5 local environment). The short traffic fixture intentionally yields unavailable forecasts.
+The `ml` extra is only for fixture-based pipeline evaluation. Evaluate the synthetic logistic regression inactivity model with `churn-evaluate --as-of 2026-12-23 --horizon 28`; install optional `.[parquet]` for Parquet output (optional; requires separate local verification). The short traffic fixture intentionally yields unavailable forecasts.
 
 ## Scope and data integrity
 
 - Versioned synthetic traffic, learning and operational snapshots; exact field allowlists and size limits.
+- Learning snapshots are complete cumulative replacements with a fixed `from` date and a strictly advancing `through` date. Validate before writing, then commit the latest payload and its cutoff/digest together. Exact replays of any accepted version are no-ops; different content at the same cutoff, unseen older cutoffs or a changed window start are rejected. The latest accepted fixture is the only reportable snapshot; historical digests are retained for replay detection, not historical reporting. This local policy does not implement the approved private-transfer revision contract.
 - SQLite daily facts, SHA-256 replay checkpoints, overlap conflict rejection and absent-versus-zero reporting.
-- Weekly traffic aggregations, learning activation and D1/D7/D30 retention, engagement, content and public profile snapshots.
+- Weekly traffic aggregations, learning activation and D1/D7/D30 retention, engagement, content and public profile snapshots. Top-content counts require at least five distinct synthetic learners per topic; the inactivity heuristic describes previously active learners only.
 - Daily GitHub/CI and LCP p75 snapshots; **never** sum percentiles into period percentiles.
 - Same-weekday 7/28-day forecasting with rolling-origin comparison; separate experimental 14/28-day inactivity baseline evaluation.
 - CSV, JSON and optional Parquet exports; no account-level score exports.
@@ -40,4 +41,4 @@ Install optional `.[ml]` to evaluate a synthetic logistic regression inactivity 
 
 Approved source manifests, provenance and completeness verification, real coverage, source permissions, isolated data feeds, scheduler, retention/deletion enforcement, private storage and identity/network isolation tests remain **unimplemented and unverified**. Some metrics are unsupported without more upstream data; models are experimental. Weekly digests combine comparable traffic periods with cumulative learning reports. No real-data accuracy or deployment approval is claimed.
 
-This branch does not alter Studio runtime code, migrations, CI, authentication or existing deployment. The existing Phase 0 documentation lives in [PR #229](https://github.com/KanishJebaMathewM/DSA_Studio/pull/229). Please confirm with maintainers before proposing this public-source preview for upstream merge. 
+This branch does not alter Studio runtime code, migrations, CI, authentication or existing deployment. The existing Phase 0 documentation lives in [PR #229](https://github.com/KanishJebaMathewM/DSA_Studio/pull/229). This prototype is scoped to synthetic fixture execution only. [#293](https://github.com/KanishJebaMathewM/DSA_Studio/issues/293) tracks approved private collection and [#294](https://github.com/KanishJebaMathewM/DSA_Studio/issues/294) tracks measured offline baselines; neither is implemented here. The roadmap #200 stays open.

@@ -1,6 +1,7 @@
 """Synthetic-only learning reports; no account-level exports."""
 from datetime import date, timedelta
-from collections import Counter
+from collections import Counter, defaultdict
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -36,13 +37,35 @@ def ingest_learning(db, path):
         if key in profiles or not start<=d<=end or type(p['followers']) is not int or p['followers']<0: raise ValueError('Invalid profile snapshot')
         profiles.add(key)
     canonical=json.dumps(s,sort_keys=True)
+    digest=hashlib.sha256(canonical.encode('utf-8')).hexdigest()
+    through=end.isoformat()
+    status='ingested'
+    # Each fixture is a complete replacement for the same cumulative window.
+    # Keep only the latest payload, plus version digests for replay detection.
     with db:
         db.execute('BEGIN IMMEDIATE')
         db.execute('CREATE TABLE IF NOT EXISTS learning_snapshot (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
-        old=db.execute('SELECT payload FROM learning_snapshot').fetchone()
-        if old and old[0]!=canonical: raise ValueError('Conflicting snapshot; revision policy required')
-        db.execute('INSERT OR IGNORE INTO learning_snapshot VALUES (1,?)',(canonical,))
-    return {'status':'already_ingested' if old else 'ingested','accounts':len(ids),'actions':len(events)}
+        db.execute('CREATE TABLE IF NOT EXISTS learning_versions (through TEXT PRIMARY KEY, digest TEXT NOT NULL)')
+        old=db.execute('SELECT payload FROM learning_snapshot WHERE id=1').fetchone()
+        if old:
+            previous=json.loads(old[0])
+            previous_end=date.fromisoformat(previous['through'])
+            # Adopt an existing prototype database without discarding its first snapshot.
+            previous_digest=hashlib.sha256(old[0].encode('utf-8')).hexdigest()
+            db.execute('INSERT OR IGNORE INTO learning_versions VALUES (?,?)',(previous_end.isoformat(),previous_digest))
+        version=db.execute('SELECT digest FROM learning_versions WHERE through=?',(through,)).fetchone()
+        if version:
+            if version[0]!=digest: raise ValueError('Conflicting snapshot at the same observation cutoff')
+            status='already_ingested'
+        else:
+            if old:
+                if end<=previous_end: raise ValueError('Stale unrecognized snapshot')
+                if start!=date.fromisoformat(previous['from']): raise ValueError('Advancing snapshots must preserve the cumulative window start')
+                db.execute('UPDATE learning_snapshot SET payload=? WHERE id=1',(canonical,))
+            else:
+                db.execute('INSERT INTO learning_snapshot VALUES (1,?)',(canonical,))
+            db.execute('INSERT INTO learning_versions VALUES (?,?)',(through,digest))
+    return {'status':status,'accounts':len(ids),'actions':len(events)}
 
 def learning_report(db, name, as_of):
     cutoff=date.fromisoformat(as_of)
@@ -75,7 +98,12 @@ def learning_report(db, name, as_of):
             rows.append({'day':n,'eligible':len(eligible),'retained':retained if len(eligible)>=5 else None,'rate':rate(retained,len(eligible)) if len(eligible)>=5 else None})
         return {**meta,'rows':rows}
     if name=='top-content':
-        counts=Counter(a['topic'] for a in actions if a['kind']=='completion'); return {**meta,'rows':[{'topic':k,'completions':v} for k,v in counts.most_common() if v>=5]}
+        counts=Counter(); learners=defaultdict(set)
+        for a in actions:
+            if a['kind']=='completion':
+                counts[a['topic']]+=1
+                learners[a['topic']].add(a['account'])
+        return {**meta,'rows':[{'topic':k,'completions':v} for k,v in counts.most_common() if len(learners[k])>=5]}
     if name=='community':
         groups={}
         for p in s['profiles']:
