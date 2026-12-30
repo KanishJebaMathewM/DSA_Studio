@@ -50,10 +50,24 @@ async function blueIndigoAccents(page) {
       "a, button, input, select, textarea, [role='button'], [aria-current], header, nav, aside, main section, main article, [class~='bg-card'], [class~='bg-surface'], [class~='bg-background'], [data-slot='card'], [class*='chart' i], svg, svg *, canvas";
     const findings = [];
     for (const element of document.querySelectorAll(selector)) {
-      const rect = element.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) continue;
       const style = getComputedStyle(element);
       if (style.visibility === "hidden" || style.display === "none") continue;
+      if (
+        !element.checkVisibility({
+          checkOpacity: true,
+          checkVisibilityCSS: true,
+        })
+      ) {
+        continue;
+      }
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      if (
+        (rect.width === 0 || rect.height === 0) &&
+        !(element instanceof SVGElement)
+      ) {
+        continue;
+      }
       const properties = [
         "color",
         "backgroundColor",
@@ -163,11 +177,21 @@ test("Clean Slate keyboard focus ring is neutral", async ({ page }) => {
     const shadowLengths = [...style.boxShadow.matchAll(/-?[\d.]+px/g)].map(
       (match) => Number.parseFloat(match[0]),
     );
-    const shadowVisible =
-      style.boxShadow !== "none" &&
-      shadowLengths.some((length) => length !== 0) &&
-      [...style.boxShadow.matchAll(/rgba\([^)]*,\s*([\d.]+)(%?)\)|\/\s*([\d.]+)(%?)/g)].some((match) => Number(match[1] ?? match[3]) > 0) || (!style.boxShadow.includes("transparent") && !/rgba\(|\//.test(style.boxShadow));
-    return {
+    const shadowAlphaMatches = [
+        ...style.boxShadow.matchAll(
+          /rgba\([^)]*,\s*([\d.]+)\)|\/\s*([\d.]+)(%?)/g,
+        ),
+      ];
+      const shadowVisible =
+          style.boxShadow !== "none" &&
+          shadowLengths.some((length) => length !== 0) &&
+          (shadowAlphaMatches.length === 0
+              ? !style.boxShadow.includes("transparent")
+              : shadowAlphaMatches.some(
+                  (match) =>
+                    Number(match[1] ?? match[2]) / (match[3] ? 100 : 1) > 0,
+                  ));
+      return {
       label: (element.getAttribute("aria-label") || element.textContent || "")
         .trim()
         .replace(/\s+/g, " ")
