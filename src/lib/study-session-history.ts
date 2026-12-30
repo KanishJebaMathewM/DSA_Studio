@@ -25,6 +25,76 @@ export function studyHistoryKey(owner: string): string {
   return `dsa-studio:study-history:${owner}`;
 }
 
+export function studyHistoryEntryPrefix(owner: string): string {
+  return `${studyHistoryKey(owner)}:entry:`;
+}
+
+export function studyHistoryEntryKey(owner: string, entryId: string): string {
+  return `${studyHistoryEntryPrefix(owner)}${encodeURIComponent(entryId)}`;
+}
+
+function compareStudyHistoryEntries(a: StudyHistoryEntry, b: StudyHistoryEntry): number {
+  const aTime = Date.parse(a.finishedAt);
+  const bTime = Date.parse(b.finishedAt);
+  if (!Number.isNaN(aTime) && !Number.isNaN(bTime) && aTime !== bTime) {
+    return bTime - aTime;
+  }
+  if (a.finishedAt !== b.finishedAt) {
+    return b.finishedAt.localeCompare(a.finishedAt);
+  }
+  return a.id.localeCompare(b.id);
+}
+
+function parseStudyHistoryEntry(raw: string | null): StudyHistoryEntry | null {
+  if (!raw) return null;
+  try {
+    const checked = studyHistoryEntrySchema.safeParse(JSON.parse(raw));
+    return checked.success ? checked.data : null;
+  } catch {
+    return null;
+  }
+}
+
+interface StoredHistoryRecord {
+  entry: StudyHistoryEntry;
+  storageKey: string | null;
+}
+
+function readAllStudyHistoryRecords(owner: string): StoredHistoryRecord[] {
+  const records: StoredHistoryRecord[] = [];
+  const seen = new Set<string>();
+  const legacyKey = studyHistoryKey(owner);
+  const prefix = studyHistoryEntryPrefix(owner);
+
+  try {
+    // Include any entries stored in the legacy single-array key for backward compatibility.
+    for (const entry of parseStudyHistory(window.localStorage.getItem(legacyKey))) {
+      if (seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      records.push({ entry, storageKey: null });
+    }
+
+    const keys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(prefix)) {
+        keys.push(key);
+      }
+    }
+    for (const key of keys) {
+      const entry = parseStudyHistoryEntry(window.localStorage.getItem(key));
+      if (!entry || seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      records.push({ entry, storageKey: key });
+    }
+  } catch {
+    return [];
+  }
+
+  records.sort((a, b) => compareStudyHistoryEntries(a.entry, b.entry));
+  return records;
+}
+
 function fnv1aHex(value: string, seed: number): string {
   let hash = seed >>> 0;
   for (let i = 0; i < value.length; i++) {
@@ -93,11 +163,9 @@ export function parseStudyHistory(raw: string | null): StudyHistoryEntry[] {
 }
 
 export function loadStudyHistory(owner: string): StudyHistoryEntry[] {
-  try {
-    return parseStudyHistory(window.localStorage.getItem(studyHistoryKey(owner)));
-  } catch {
-    return [];
-  }
+  return readAllStudyHistoryRecords(owner)
+    .slice(0, MAX_STUDY_HISTORY)
+    .map((record) => record.entry);
 }
 
 export function appendStudyHistoryEntry(
@@ -115,14 +183,29 @@ export function recordStudyHistoryEntry(
   owner: string,
   entry: StudyHistoryEntry,
 ): StudyHistoryEntry[] {
-  const existing = loadStudyHistory(owner);
-  const next = appendStudyHistoryEntry(existing, entry);
-  if (next.length !== existing.length || next[0]?.id !== existing[0]?.id) {
-    try {
-      window.localStorage.setItem(studyHistoryKey(owner), JSON.stringify(next));
-    } catch {
-      // Ignore quota/storage failures so study sessions remain usable.
+  const parsed = studyHistoryEntrySchema.parse(entry);
+  const entryKey = studyHistoryEntryKey(owner, parsed.id);
+  const legacyKey = studyHistoryKey(owner);
+
+  try {
+    const existingRecord = parseStudyHistoryEntry(window.localStorage.getItem(entryKey));
+    const existsInLegacy = parseStudyHistory(window.localStorage.getItem(legacyKey)).some(
+      (item) => item.id === parsed.id,
+    );
+    if (!existingRecord && !existsInLegacy) {
+      // Write a per-session record so concurrent tabs never overwrite each other's history array.
+      window.localStorage.setItem(entryKey, JSON.stringify(parsed));
     }
+
+    const records = readAllStudyHistoryRecords(owner);
+    for (const overflow of records.slice(MAX_STUDY_HISTORY)) {
+      if (overflow.storageKey) {
+        window.localStorage.removeItem(overflow.storageKey);
+      }
+    }
+    return records.slice(0, MAX_STUDY_HISTORY).map((record) => record.entry);
+  } catch {
+    // Ignore quota/storage failures so study sessions remain usable.
+    return appendStudyHistoryEntry(loadStudyHistory(owner), parsed);
   }
-  return next;
 }

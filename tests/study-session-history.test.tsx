@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_STUDY_HISTORY,
   loadStudyHistory,
   parseStudyHistory,
   recordStudyHistoryEntry,
+  studyHistoryEntryKey,
   studyHistoryKey,
   summarizeStudySession,
 } from "../src/lib/study-session-history";
@@ -127,8 +128,75 @@ describe("study session history", () => {
     expect(stored).toHaveLength(MAX_STUDY_HISTORY);
     expect(stored[0].id).toBe(`sess-${MAX_STUDY_HISTORY + 4}`);
 
+    localStorage.clear();
     localStorage.setItem(studyHistoryKey("guest"), "{broken");
     expect(loadStudyHistory("guest")).toEqual([]);
+
+    const validEntry = summarizeStudySession(
+      makeSession("sess-valid", "new", ["done"]),
+      "completed",
+      "2026-12-27T13:00:00.000Z",
+    );
+    recordStudyHistoryEntry("guest", validEntry);
+    localStorage.setItem(studyHistoryEntryKey("guest", "sess-corrupt"), "{broken");
+    expect(loadStudyHistory("guest").map((e) => e.id)).toEqual(["sess-valid"]);
+  });
+
+  it("preserves both entries when two tabs finish different sessions concurrently", () => {
+    const entryA = summarizeStudySession(
+      makeSession("tab-a-session", "new", ["done", "skipped"]),
+      "completed",
+      "2026-12-30T14:00:00.000Z",
+    );
+    const entryB = summarizeStudySession(
+      makeSession("tab-b-session", "mixed", ["done", "done"]),
+      "completed",
+      "2026-12-30T14:00:01.000Z",
+    );
+
+    // Seed a shared legacy entry that both tabs initially see.
+    const initial = summarizeStudySession(
+      makeSession("initial-legacy", "revision", ["done"]),
+      "completed",
+      "2026-12-30T13:00:00.000Z",
+    );
+    localStorage.setItem(studyHistoryKey("guest"), JSON.stringify([initial]));
+
+    const originalGetItem = Storage.prototype.getItem;
+    let interleaved = false;
+    const spy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
+      this: Storage,
+      key: string,
+    ) {
+      const value = originalGetItem.call(this, key);
+      if (!interleaved && key === studyHistoryKey("guest")) {
+        interleaved = true;
+        // Simulate Tab B completing and persisting after Tab A has already read the legacy key.
+        recordStudyHistoryEntry("guest", entryB);
+      }
+      return value;
+    });
+
+    try {
+      recordStudyHistoryEntry("guest", entryA);
+    } finally {
+      spy.mockRestore();
+    }
+
+    const reloaded = loadStudyHistory("guest");
+    expect(interleaved).toBe(true);
+    expect(reloaded.map((e) => e.id)).toEqual(["tab-b-session", "tab-a-session", "initial-legacy"]);
+
+    // Re-recording an existing legacy entry must not duplicate or overwrite it.
+    recordStudyHistoryEntry("guest", {
+      ...initial,
+      finishedAt: "2026-12-30T15:00:00.000Z",
+    });
+    expect(loadStudyHistory("guest").map((e) => e.id)).toEqual([
+      "tab-b-session",
+      "tab-a-session",
+      "initial-legacy",
+    ]);
   });
 
   it("uses a bounded stable fallback ID for long legacy sessions without id", () => {
