@@ -78,6 +78,7 @@ export const communityLeaderboard = z.object({
   total: z.number().int().nonnegative(),
   syncedAt: z.string().nullable(),
   viewer: score.nullable(),
+  viewerRank: z.number().int().positive().nullable().optional(),
   entries: z.array(
     score.extend(publicIdentity.shape).extend({
       rank: z.number().int().positive(),
