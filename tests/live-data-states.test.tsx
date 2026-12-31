@@ -228,6 +228,39 @@ describe("live-data fallback states", () => {
     );
   });
 
+  it("marks the up-next problem solved from the Dashboard", () => {
+    const DashboardPage = DashboardRoute.options.component!;
+    const repository = createMockRepository({});
+
+    render(
+      <ProgressAccessContext.Provider value={{ owner: "account:test", ready: true, repository }}>
+        <DashboardPage />
+      </ProgressAccessContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Mark solved/i }));
+    expect(repository.patch).toHaveBeenCalledWith(
+      "fizz-buzz",
+      expect.objectContaining({ completed: true }),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows a save error when marking the up-next problem solved fails", () => {
+    const DashboardPage = DashboardRoute.options.component!;
+    const repository = createMockRepository({});
+    repository.patch = vi.fn(() => false);
+
+    render(
+      <ProgressAccessContext.Provider value={{ owner: "account:test", ready: true, repository }}>
+        <DashboardPage />
+      </ProgressAccessContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Mark solved/i }));
+    expect(screen.getByRole("alert").textContent).toContain("Could not mark this problem solved");
+  });
+
   it("shows the all-complete state instead of Start solving when every problem is solved", () => {
     const DashboardPage = DashboardRoute.options.component!;
     const completedAt = "2026-12-31T10:00:00.000Z";

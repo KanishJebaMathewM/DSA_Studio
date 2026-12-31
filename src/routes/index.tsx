@@ -2,7 +2,7 @@ import { useReviewDay } from "@/hooks/use-review-day";
 import { isDue } from "@/lib/revision-schedule";
 import { useMemo, useState } from "react";
 import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, ExternalLink } from "lucide-react";
+import { ArrowRight, Check, ExternalLink } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ProgressBar } from "@/components/ProgressBar";
 import { EmptyState } from "@/components/EmptyState";
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { DifficultyBadge } from "@/components/DifficultyBadge";
 import { PlatformBadge } from "@/components/PlatformBadge";
 import { ALL_PLACEMENTS, PROBLEM_MAP, TOPICS, UNIQUE_PROBLEM_IDS } from "@/data/problems";
-import { useProgress, useProgressAccess } from "@/lib/progress-store";
+import { useProgress, useProgressAccess, useProgressActions } from "@/lib/progress-store";
 import { useGlobalSearch } from "@/lib/search-context";
 import { WeeklyPracticeGoal } from "@/components/WeeklyPracticeGoal";
 import { DashboardSkeleton } from "@/components/LoadingSkeletons";
@@ -53,10 +53,12 @@ export const Route = createFileRoute("/")({
 function Dashboard() {
   const progress = useProgress();
   const { ready, failed, repository } = useProgressAccess();
+  const progressActions = useProgressActions();
   const progressFailed = !ready && Boolean(failed || repository?.getSnapshot().status === "error");
   const today = useReviewDay();
   const { query, setQuery } = useGlobalSearch();
   const [showAllProblems, setShowAllProblems] = useState(false);
+  const [markFailedId, setMarkFailedId] = useState<string | null>(null);
   const q = query.trim().toLowerCase();
 
   const total = UNIQUE_PROBLEM_IDS.length;
@@ -264,11 +266,32 @@ function Dashboard() {
                         <PlatformBadge platform={nextProblem.platform} />
                       </div>
                     </div>
-                    <Button asChild className="h-12 w-full text-fluid-base font-semibold">
-                      <a href={nextProblem.url} target="_blank" rel="noopener noreferrer">
-                        Start solving <ExternalLink aria-hidden="true" />
-                      </a>
-                    </Button>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <Button asChild className="h-12 flex-1 text-fluid-base font-semibold">
+                        <a href={nextProblem.url} target="_blank" rel="noopener noreferrer">
+                          Start solving <ExternalLink aria-hidden="true" />
+                        </a>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-12 text-fluid-base"
+                        onClick={() => {
+                          if (!progressActions.markCompleted(nextProblem.id)) {
+                            setMarkFailedId(nextProblem.id);
+                            return;
+                          }
+                          setMarkFailedId(null);
+                        }}
+                      >
+                        <Check aria-hidden="true" /> Mark solved
+                      </Button>
+                    </div>
+                    {markFailedId === nextProblem.id && (
+                      <p role="alert" className="text-fluid-sm text-destructive">
+                        Could not mark this problem solved. Try again.
+                      </p>
+                    )}
                   </>
                 ) : (
                   <div>
