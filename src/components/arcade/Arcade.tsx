@@ -1,9 +1,11 @@
+import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import {
   Component,
   lazy,
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type ReactNode,
@@ -22,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { gameOrder, games, type Game3DId, type GameId, type Player, type Stats } from "./catalog";
+import { sites } from "./farm/garden";
 import { FarmPanel } from "./farm/FarmPanel";
 import "./arcade.css";
 
@@ -326,7 +329,18 @@ interface GameProps {
 function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const player = useRef<Player | null>(null);
-  const [paused, setPaused] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const summaryId = useId();
+  const [paused, setPaused] = useState(reducedMotion);
+  const startButton = useRef<HTMLButtonElement>(null);
+  const [started, setStarted] = useState(!reducedMotion);
+  const resume = () => {
+    setStarted(true);
+    setPaused(false);
+  };
+  useEffect(() => {
+    if (reducedMotion) setPaused(true);
+  }, [reducedMotion]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [stats, update] = useState<Stats>({ score: 0 });
   const config = games[id];
@@ -354,7 +368,6 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
           fail,
         );
         setStatus("ready");
-        canvas.current.focus({ preventScroll: true });
       })
       .catch(fail);
     function autoPause() {
@@ -371,6 +384,7 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
 
   useEffect(() => {
     player.current?.pause(paused || !!stats.over || status !== "ready");
+    if (paused && status === "ready") startButton.current?.focus({ preventScroll: true });
     if (!paused && !stats.over && status === "ready")
       canvas.current?.focus({ preventScroll: true });
   }, [paused, stats.over, status]);
@@ -407,8 +421,8 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
           className="arcade-icon"
           aria-label={paused ? "Resume game" : "Pause game"}
           title={paused ? "Resume" : "Pause"}
-          disabled={!ready}
-          onClick={() => setPaused(!paused)}
+          disabled={!ready || !started}
+          onClick={paused ? resume : () => setPaused(true)}
         >
           {paused ? <Play /> : <Pause />}
         </button>
@@ -417,7 +431,27 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
         <BloomControls player={player.current} audio={audio} />
       )}
       <div className="arcade-stage" data-farm={id === "farm"}>
-        <canvas ref={canvas} tabIndex={0} aria-label={config.name + " — " + config.controls} />
+        <canvas
+          ref={canvas}
+          tabIndex={ready && !paused ? 0 : -1}
+          aria-label={config.name + " — " + config.controls}
+          aria-describedby={summaryId}
+        />
+        <p id={summaryId} className="sr-only" aria-live="polite" aria-atomic="true">
+          {ready && !paused && (
+            <>
+              {config.name}. {stats.score} {config.unit.toLowerCase()}.
+              {stats.lives !== undefined && " Lives remaining: " + stats.lives + "."}
+              {stats.perfect && " Perfect!"}
+              {stats.farm && (
+                <>
+                  {" "}
+                  {sites[stats.farm.index]?.name}. {stats.farm.ready} ready to harvest.
+                </>
+              )}
+            </>
+          )}
+        </p>
         {ready && !paused && stats.farm && (
           <FarmPanel
             info={stats.farm}
@@ -426,11 +460,7 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
           />
         )}
         {ready && !paused && !stats.farm && (
-          <div
-            className="arcade-score"
-            aria-live={id === "bloom" ? "polite" : undefined}
-            aria-atomic="true"
-          >
+          <div className="arcade-score">
             {config.unit} <b>{stats.score}</b>
             {id === "bloom" && stats.score > expiredPop && (
               <span key={stats.score} className="bloom-pop" aria-hidden="true">
@@ -471,9 +501,11 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
               </>
             ) : (
               <>
-                <strong>Paused</strong>
+                <strong>{started ? "Paused" : "Ready to play"}</strong>
                 {id === "farm" && <span>Ferries and crops keep going.</span>}
-                <button onClick={() => setPaused(false)}>Resume</button>
+                <button ref={startButton} onClick={resume}>
+                  {started ? "Resume" : "Start game"}
+                </button>
               </>
             )}
           </div>
