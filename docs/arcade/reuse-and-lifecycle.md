@@ -4,7 +4,7 @@
 
 Pocket Earth (`farm`) is the original Arcade pilot built with Three.js. Its
 gameplay and presentation are authored in this repository. Its Earth and sky
-textures come from Solar System Scope under CC BY 4.0, and its land map uses
+textures come from Solar System Scope under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and its land map uses
 Natural Earth public domain data. The asset sources and attribution are
 recorded in [`public/arcade/earth/credits.txt`](../../public/arcade/earth/credits.txt).
 The existing Arcade shell owns launch, pause, return, and close behavior.
