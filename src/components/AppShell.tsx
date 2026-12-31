@@ -1,24 +1,11 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { AppSidebar } from "./AppSidebar";
 import { AppHeader } from "./AppHeader";
 import { AppFooter } from "./AppFooter";
 import { ThemeBackground } from "./ThemeBackground";
 import { getTopic } from "@/data/problems";
-
-interface ShellContextValue {
-  setTitle: (title: string) => void;
-}
-
-const ShellContext = createContext<ShellContextValue | null>(null);
+import { ShellContext } from "@/lib/shell-context";
 
 function deriveRouteTitle(pathname: string): string {
   if (pathname === "/") return "Dashboard";

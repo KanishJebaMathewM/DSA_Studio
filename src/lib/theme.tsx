@@ -46,6 +46,17 @@ export interface ThemePreset {
 
 export const THEME_PRESETS: ThemePreset[] = [
   {
+    id: "clean-slate",
+    name: "Clean Slate",
+    tagline: "Black & White",
+    description: "Soft forest, amber, and clay accents on white and black surfaces.",
+    hasArtwork: false,
+    accentColor: {
+      light: "#416A4D",
+      dark: "#A7D6B0",
+    },
+  },
+  {
     id: "cozy-room",
     name: "Copper Canyon",
     tagline: "Sandstone & Sea Glass",
@@ -100,17 +111,6 @@ export const THEME_PRESETS: ThemePreset[] = [
     thumb: {
       light: "/themes/mountain-observatory/thumb-day.webp",
       dark: "/themes/mountain-observatory/thumb-night.webp",
-    },
-  },
-  {
-    id: "clean-slate",
-    name: "Clean Slate",
-    tagline: "Minimalist Focus",
-    description: "Classic distraction-free dark and light surfaces without illustration.",
-    hasArtwork: false,
-    accentColor: {
-      light: "#4F46E5",
-      dark: "#6366F1",
     },
   },
 ];

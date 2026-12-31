@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { Check, Moon, Palette, Sparkles, Sun, ChevronRight, Upload } from "lucide-react";
+import { Check, Moon, Palette, Sun, Upload } from "lucide-react";
 import { useTheme, THEME_PRESETS, getThemePreset } from "@/lib/theme";
 import {
   CUSTOM_BACKGROUND_ACCEPT,
@@ -20,6 +20,7 @@ export function ThemeSelector() {
     customBackgroundUrl,
     hasCustomBackground,
     toggle,
+    setMode,
     setPreset,
     cyclePreset,
     setIsArtworkEnabled,
@@ -210,33 +211,38 @@ export function ThemeSelector() {
 
         <PopoverContent
           align="end"
-          className="max-h-[min(80dvh,36rem)] w-[calc(100vw-24px)] max-w-sm overflow-y-auto p-3.5 sm:p-4 shadow-xl backdrop-blur-md"
+          sideOffset={8}
+          collisionPadding={12}
+          aria-labelledby="theme-library-title"
+          className="theme-library max-h-[min(36rem,var(--radix-popover-content-available-height))] w-[calc(100vw-24px)] max-w-[25rem] overflow-y-auto overscroll-contain rounded-2xl p-0"
         >
-          {/* Header */}
-          <div className="mb-3 flex items-center justify-between border-b pb-2">
-            <div className="flex items-center gap-1.5">
-              <Sparkles className="h-4 w-4 text-primary" />
-              <h3 className="font-semibold text-sm">Theme Library</h3>
+          <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b bg-popover px-4 py-3">
+            <h3 id="theme-library-title" className="text-sm font-semibold tracking-tight">
+              Theme Library
+            </h3>
+            <div role="group" aria-label="Color mode" className="flex rounded-lg bg-muted p-0.5">
+              {(
+                [
+                  ["light", "Light", Sun],
+                  ["dark", "Dark", Moon],
+                ] as const
+              ).map(([value, label, Icon]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={mode === value}
+                  onClick={() => setMode(value)}
+                  className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-popover aria-pressed:text-foreground aria-pressed:shadow-xs pointer-coarse:min-h-11"
+                >
+                  <Icon aria-hidden="true" className="size-3.5" />
+                  {label}
+                </button>
+              ))}
             </div>
-            <span className="text-[11px] text-muted-foreground">Study Atmosphere</span>
           </div>
 
-          {/* Theme Presets List */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-muted-foreground">Select Environment</p>
-              <button
-                type="button"
-                onClick={cyclePreset}
-                className="text-[11px] text-primary hover:underline flex items-center gap-0.5 cursor-pointer"
-                title="Cycle to next theme preset"
-              >
-                <span>Next</span>
-                <ChevronRight className="h-3 w-3" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+          <div className="px-4 pt-4">
+            <div className="grid grid-cols-2 gap-2.5">
               {THEME_PRESETS.map((p) => {
                 const isSelected = preset === p.id;
                 const thumbUrl = p.thumb ? (isDark ? p.thumb.dark : p.thumb.light) : null;
@@ -247,48 +253,54 @@ export function ThemeSelector() {
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => setPreset(p.id)}
-                    className={`group relative flex flex-col overflow-hidden rounded-lg border text-left transition-all cursor-pointer ${
+                    className={`group relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border text-left transition-colors ${
                       isSelected
-                        ? "border-primary ring-2 ring-primary/20 shadow-sm"
-                        : "border-border hover:border-border/80 hover:bg-muted/30"
+                        ? "border-primary bg-primary/5 ring-1 ring-primary/25"
+                        : "border-border bg-card hover:border-primary/45 hover:bg-muted/35"
                     }`}
                   >
                     {/* Thumbnail preview */}
-                    <div className="relative h-16 w-full overflow-hidden bg-muted/60">
+                    <div className="relative aspect-[2/1] w-full overflow-hidden border-b border-border/60 bg-muted">
                       {thumbUrl ? (
                         <img
                           src={thumbUrl}
-                          alt={p.name}
-                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          alt=""
+                          decoding="async"
+                          className="h-full w-full object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-105"
                         />
                       ) : (
-                        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-200 to-slate-400 dark:from-slate-800 dark:to-slate-950 p-2">
-                          <div className="h-6 w-full rounded border border-white/20 bg-white/40 dark:border-white/10 dark:bg-white/5" />
+                        <div className="clean-slate-preview grid h-full w-full place-items-center">
+                          <div className="clean-slate-preview-window" aria-hidden="true">
+                            <span />
+                            <span />
+                            <span />
+                          </div>
                         </div>
                       )}
 
                       {/* Accent color dot indicator */}
-                      <span
-                        className="absolute left-2 top-2 h-2.5 w-2.5 rounded-full border border-white/40 shadow-sm"
-                        style={{
-                          backgroundColor: isDark ? p.accentColor.dark : p.accentColor.light,
-                        }}
-                        title={`Theme accent color: ${p.name}`}
-                      />
-
                       {isSelected && (
-                        <div className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-primary-foreground shadow">
-                          <Check className="h-2.5 w-2.5" />
+                        <div className="absolute right-2 top-2 grid size-5 place-items-center rounded-full bg-primary text-primary-foreground shadow-sm">
+                          <Check aria-hidden="true" className="size-3" />
                         </div>
                       )}
                     </div>
 
                     {/* Metadata */}
-                    <div className="p-2">
-                      <div className="font-medium text-xs text-foreground truncate">{p.name}</div>
-                      <div className="text-[10px] text-muted-foreground line-clamp-1">
-                        {p.tagline}
+                    <div className="w-full px-2.5 py-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        <span
+                          aria-hidden="true"
+                          className="size-2 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor: isDark ? p.accentColor.dark : p.accentColor.light,
+                          }}
+                        />
+                        <span className="truncate">{p.name}</span>
                       </div>
+                      <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                        {p.tagline}
+                      </p>
                     </div>
                   </button>
                 );
@@ -298,12 +310,12 @@ export function ThemeSelector() {
 
           {/* Artwork Toggle (if current preset or custom background supports artwork) */}
           {(preset !== "clean-slate" || hasCustomBackground) && (
-            <div className="mt-4 flex items-center justify-between border-t pt-3">
+            <div className="mx-4 mt-4 flex items-center justify-between gap-3 rounded-xl border bg-muted/35 px-3 py-2.5">
               <div className="space-y-0.5">
                 <Label htmlFor="artwork-toggle" className="text-xs font-medium cursor-pointer">
                   Background Artwork
                 </Label>
-                <p className="text-[10px] text-muted-foreground">
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
                   {hasCustomBackground && preset === "clean-slate"
                     ? "Show or hide your custom background without reselecting it."
                     : currentPreset.description}
@@ -317,11 +329,11 @@ export function ThemeSelector() {
             </div>
           )}
 
-          <div className="mt-3 space-y-2.5 border-t pt-3">
+          <div className="mx-4 mt-3 space-y-2.5 border-t py-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-medium text-foreground">Custom background</p>
-                <p className="text-[10px] text-muted-foreground">Stays on this device.</p>
+                <p className="text-[11px] text-muted-foreground">Stays on this device.</p>
               </div>
               <input
                 ref={fileInputRef}
@@ -426,18 +438,6 @@ export function ThemeSelector() {
                 {bgError}
               </p>
             )}
-          </div>
-
-          {/* Quick Tip / Keyboard Shortcut Footer */}
-          <div className="mt-3 flex items-center justify-between border-t pt-2.5 text-[11px] text-muted-foreground">
-            <span>
-              Tip: Press{" "}
-              <kbd className="rounded border bg-muted/60 px-1 py-0.5 text-[10px] font-mono">T</kbd>{" "}
-              to cycle
-            </span>
-            <span className="text-[10px] text-muted-foreground/80">
-              {isDark ? "Night Mode" : "Day Mode"}
-            </span>
           </div>
         </PopoverContent>
       </Popover>
