@@ -30,6 +30,10 @@ import "./arcade.css";
 
 const loadGame2048 = () => import("./game2048/Game2048");
 const loadHeapHarbor = () => import("./heap-harbor/HeapHarbor");
+const puzzleLoaders = {
+  "signal-window": () => import("./signal-window/SignalWindow"),
+  "launch-order": () => import("./launch-order/LaunchOrder"),
+};
 
 function createLazyGame2048() {
   return lazy(loadGame2048);
@@ -79,6 +83,7 @@ class GameErrorBoundary extends Component<GameErrorBoundaryProps, GameErrorBound
               <div className="flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
+                  autoFocus
                   onClick={() => {
                     this.setState({ hasError: false });
                     this.props.onRetry();
@@ -102,8 +107,30 @@ class GameErrorBoundary extends Component<GameErrorBoundaryProps, GameErrorBound
   }
 }
 
+function SoloPuzzle({ id, back }: { id: keyof typeof puzzleLoaders; back: () => void }) {
+  const [Puzzle, setPuzzle] = useState(() => lazy(puzzleLoaders[id]));
+  return (
+    <GameErrorBoundary
+      title={games[id].name}
+      onRetry={() => setPuzzle(lazy(puzzleLoaders[id]))}
+      onBack={back}
+    >
+      <Suspense
+        fallback={
+          <div className="arcade-overlay" role="status">
+            Loading {games[id].name}…
+          </div>
+        }
+      >
+        <Puzzle back={back} />
+      </Suspense>
+    </GameErrorBoundary>
+  );
+}
+
 export function Arcade() {
   const [game, setGame] = useState<GameId | null>(null);
+  const [lastGame, setLastGame] = useState<GameId | null>(null);
   const [round, setRound] = useState(0);
   const [audio, setAudio] = useState(false);
   const [game2048Attempt, setGame2048Attempt] = useState(0);
@@ -180,6 +207,8 @@ export function Arcade() {
               />
             </Suspense>
           </GameErrorBoundary>
+        ) : game === "signal-window" || game === "launch-order" ? (
+          <SoloPuzzle id={game} back={() => setGame(null)} />
         ) : game ? (
           <Game
             key={game + round}
@@ -202,7 +231,11 @@ export function Arcade() {
                   <button
                     key={id}
                     className="arcade-card"
-                    onClick={() => setGame(id)}
+                    autoFocus={lastGame === id}
+                    onClick={() => {
+                      setLastGame(id);
+                      setGame(id);
+                    }}
                     style={{ "--accent-game": item.color } as React.CSSProperties}
                   >
                     <img src={"/arcade/" + id + ".webp"} alt="" />

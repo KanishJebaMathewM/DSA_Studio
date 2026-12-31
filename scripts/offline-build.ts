@@ -24,6 +24,8 @@ export function offlineBuild(): Plugin {
 </html>`;
       const bundles = Object.keys(bundle)
         .filter((name) => name.startsWith("assets/") && /\.(?:js|css|woff2?)$/.test(name))
+        // Precache study assets without requesting the solo puzzles before selection.
+        .filter((name) => !/^assets\/(SignalWindow|LaunchOrder|PuzzleFrame)-/.test(name))
         .map((name) => `/${name}`)
         .sort();
       const paths = ["/favicon.png", ...bundles];
