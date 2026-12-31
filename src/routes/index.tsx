@@ -248,10 +248,7 @@ function Dashboard() {
       ) : (
         <div className="flex flex-1 flex-col gap-5">
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-            <section
-              data-studio-accent="forest"
-              className="workspace-panel studio-accent-panel relative isolate flex flex-col justify-center gap-5 overflow-hidden p-5 sm:p-7 @min-[60rem]:pe-48"
-            >
+            <section className="workspace-panel dashboard-hero relative isolate flex flex-col justify-center gap-5 overflow-hidden p-5 sm:p-7 @min-[60rem]:pe-48">
               <div>
                 <h2 className="max-w-[24ch] text-3xl leading-[1.08] font-semibold tracking-[-0.04em] sm:text-[clamp(2rem,3.15vw,2.75rem)]">
                   What will you practice today?
@@ -284,10 +281,7 @@ function Dashboard() {
           {ready ? (
             <>
               {/* Overall progress */}
-              <div
-                data-studio-accent="clay"
-                className="studio-accent-panel md:flex-[1] flex flex-col justify-center rounded-xl border border-border/70 bg-surface px-4 sm:px-5 py-[clamp(0.75rem,1.8vh,1.5rem)]"
-              >
+              <div className="dashboard-panel md:flex-[1] flex flex-col justify-center rounded-xl border border-border/70 bg-surface px-4 sm:px-5 py-[clamp(0.75rem,1.8vh,1.5rem)]">
                 <div className="flex flex-wrap items-end justify-between gap-2">
                   <div>
                     <div className="text-fluid-xs font-medium uppercase tracking-wide text-muted-foreground">

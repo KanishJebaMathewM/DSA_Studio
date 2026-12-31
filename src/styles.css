@@ -241,56 +241,52 @@
 
 /* Dynamic Theme Presets & Accents */
 
-/* Clean Slate uses muted forest, amber, and clay from the Studio mark. */
+/* Clean Slate pairs warm neutral surfaces with a single plum accent. */
 :is(html[data-theme="clean-slate"], .clean-slate-preview) {
-  --clean-slate-canvas: #fff;
-  --studio-forest: #416a4d;
-  --studio-amber: #905e2d;
-  --studio-clay: #9c574b;
-  --preview-panel: #f5f5f5;
-  --preview-line: #d9d9d9;
-  --studio-stripe: linear-gradient(
-    to right,
-    var(--studio-forest) 0 33.333%,
-    var(--studio-amber) 33.333% 66.667%,
-    var(--studio-clay) 66.667% 100%
-  );
+  --clean-slate-canvas: #f4f2ef;
+  --clean-slate-primary: #694765;
+  --preview-panel: #fffefa;
+  --preview-line: #ded9d3;
 }
 
 :is(html.dark[data-theme="clean-slate"], .dark .clean-slate-preview) {
-  --clean-slate-canvas: #000;
-  --studio-forest: #a7d6b0;
-  --studio-amber: #edc183;
-  --studio-clay: #f0ada1;
-  --preview-panel: #141414;
-  --preview-line: #353535;
+  --clean-slate-canvas: #191817;
+  --clean-slate-primary: #e0b8d7;
+  --preview-panel: #262423;
+  --preview-line: #453f3c;
 }
 
 html[data-theme="clean-slate"] {
   --canvas: var(--clean-slate-canvas);
   --background: var(--canvas);
-  --foreground: #202020;
-  --surface: rgb(248 248 248 / var(--theme-panel-opacity));
-  --hover: #f3f3f3;
-  --card: #fff;
-  --popover: #fff;
-  --primary: var(--studio-forest);
+  --foreground: #26221f;
+  --surface: rgb(252 251 249 / var(--theme-panel-opacity));
+  --hover: #eeeae6;
+  --card: #fffefa;
+  --popover: #fffefa;
+  --primary: var(--clean-slate-primary);
   --primary-foreground: #fff;
-  --primary-soft: #edf5ee;
-  --secondary: #f1f1f1;
-  --secondary-foreground: #333;
-  --muted: #f2f2f2;
-  --muted-foreground: #5b5b5b;
+  --primary-soft: #eee5ec;
+  --secondary: #efece8;
+  --secondary-foreground: #423c38;
+  --muted: #efede9;
+  --muted-foreground: #655d57;
   --accent: var(--primary-soft);
-  --accent-foreground: #2b4934;
-  --border: #dedede;
-  --sidebar: #fafafa;
+  --accent-foreground: #583553;
+  --border: #e4dfd9;
+  --input: #c3bab2;
+  --sidebar: #f8f6f3;
   --sidebar-accent-foreground: var(--accent-foreground);
+  --destructive: #a43f47;
+  --destructive-foreground: #fff;
+  --success: #387150;
+  --warning: #865b24;
+  --gold: #926921;
+  --clean-slate-hero: #f7eff5;
+  --workspace-panel-shadow: 0 1px 2px rgb(38 34 31 / 0.035), 0 3px 8px rgb(38 34 31 / 0.035);
 
   --card-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
-  --destructive-foreground: var(--primary-foreground);
-  --input: var(--border);
   --ring: var(--primary);
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
@@ -301,29 +297,32 @@ html[data-theme="clean-slate"] {
 }
 
 html.dark[data-theme="clean-slate"] {
-  --foreground: #f5f5f5;
-  --surface: rgb(17 17 17 / var(--theme-panel-opacity));
-  --hover: #202020;
-  --card: #0d0d0d;
-  --popover: #161616;
-  --primary-foreground: #101010;
-  --primary-soft: #193022;
-  --secondary: #202020;
-  --secondary-foreground: #e5e5e5;
-  --muted: #1a1a1a;
-  --muted-foreground: #ababab;
-  --accent-foreground: #cfe9d4;
-  --destructive-foreground: #201713;
-  --border: #303030;
-  --sidebar: #0a0a0a;
+  --foreground: #f4efeb;
+  --surface: rgb(36 34 33 / var(--theme-panel-opacity));
+  --hover: #352f2d;
+  --card: #262423;
+  --popover: #302b29;
+  --primary-foreground: #30232e;
+  --primary-soft: #3b3039;
+  --secondary: #34302d;
+  --secondary-foreground: #ebe1db;
+  --muted: #302c29;
+  --muted-foreground: #b9ada5;
+  --accent-foreground: #edcde6;
+  --destructive: #ee9a97;
+  --destructive-foreground: #391f23;
+  --success: #7fbd98;
+  --warning: #deb77c;
+  --gold: #d6ad69;
+  --border: #423b37;
+  --input: #695f58;
+  --sidebar: #201e1d;
+  --clean-slate-hero: #30262f;
+  --workspace-panel-shadow: 0 1px 3px rgb(0 0 0 / 0.24);
 }
 
 .clean-slate-preview {
   background-color: var(--clean-slate-canvas);
-  background-image: var(--studio-stripe);
-  background-repeat: no-repeat;
-  background-position: center bottom;
-  background-size: 100% 0.1875rem;
 }
 
 .clean-slate-preview-window {
@@ -348,34 +347,26 @@ html.dark[data-theme="clean-slate"] {
 }
 
 .clean-slate-preview-window span:last-child {
-  border-inline-start: 2px solid var(--studio-forest);
+  border-inline-start: 2px solid var(--clean-slate-primary);
 }
 
-html[data-theme="clean-slate"] .workspace-header {
-  background-image: var(--studio-stripe);
-  background-repeat: no-repeat;
-  background-position: center bottom;
-  background-size: 4.5rem 2px;
+html[data-theme="clean-slate"] .dashboard-hero {
+  background-image: linear-gradient(120deg, var(--clean-slate-hero), var(--card) 80%);
 }
 
-html[data-theme="clean-slate"] [data-studio-accent="forest"] {
-  --studio-accent: var(--studio-forest);
+html[data-theme="clean-slate"] .dashboard-hero .workspace-hero-graphic {
+  border-color: color-mix(in oklab, var(--primary) 18%, var(--border));
+  background-color: color-mix(in oklab, var(--primary-soft) 45%, var(--card));
 }
 
-html[data-theme="clean-slate"] [data-studio-accent="amber"] {
-  --studio-accent: var(--studio-amber);
+html[data-theme="clean-slate"] .dashboard-hero .workspace-hero-graphic span {
+  --node-color: var(--primary);
 }
 
-html[data-theme="clean-slate"] [data-studio-accent="clay"] {
-  --studio-accent: var(--studio-clay);
-}
-
-html[data-theme="clean-slate"] nav[data-studio-accent] [data-sidebar="menu-button"] > svg {
-  color: var(--studio-accent);
-}
-
-html[data-theme="clean-slate"] .studio-accent-panel[data-studio-accent] {
-  border-inline-start: 3px solid var(--studio-accent);
+html[data-theme="clean-slate"]
+  [data-sidebar="menu-button"]:not([data-active="true"], :hover)
+  > svg {
+  color: var(--muted-foreground);
 }
 
 /* Copper Canyon */
@@ -612,7 +603,7 @@ html.dark {
   box-shadow: var(--workspace-panel-shadow);
 }
 
-:is([data-sidebar="sidebar"], .studio-accent-panel) {
+:is([data-sidebar="sidebar"], .dashboard-panel) {
   box-shadow: var(--workspace-panel-shadow);
 }
 
@@ -664,20 +655,15 @@ html.dark {
 }
 
 .workspace-hero-graphic span:nth-child(2) {
-  --node-color: var(--studio-amber, var(--warning));
+  --node-color: var(--warning);
 
   inset: 26% auto auto 74%;
 }
 
 .workspace-hero-graphic span:nth-child(3) {
-  --node-color: var(--studio-clay, var(--muted-foreground));
+  --node-color: var(--muted-foreground);
 
   inset: 74% auto auto 74%;
-}
-
-html[data-theme="clean-slate"] .studio-accent-panel .studio-accent-icon {
-  color: var(--studio-accent);
-  background-color: color-mix(in oklab, var(--studio-accent) 12%, var(--card));
 }
 
 @media (pointer: coarse) {

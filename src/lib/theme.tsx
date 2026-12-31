@@ -48,12 +48,12 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: "clean-slate",
     name: "Clean Slate",
-    tagline: "Black & White",
-    description: "Soft forest, amber, and clay accents on white and black surfaces.",
+    tagline: "Warm Stone & Plum",
+    description: "Warm stone in light mode and soft charcoal in dark mode, with a plum accent.",
     hasArtwork: false,
     accentColor: {
-      light: "#416A4D",
-      dark: "#A7D6B0",
+      light: "#694765",
+      dark: "#E0B8D7",
     },
   },
   {

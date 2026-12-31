@@ -186,17 +186,25 @@ for (const mode of ["light", "dark"]) {
 
       const banner = page.getByRole("banner");
       const backdrop = page.locator(".workspace-backdrop");
-      const cleanSlateCanvas = mode === "dark" ? "rgb(0, 0, 0)" : "rgb(255, 255, 255)";
-      const cleanSlateSurface = mode === "dark" ? "rgb(17, 17, 17)" : "rgb(248, 248, 248)";
-      const cleanSlateCard = mode === "dark" ? "rgb(13, 13, 13)" : "rgb(255, 255, 255)";
-      const palette =
-        mode === "dark"
-          ? ["rgb(167, 214, 176)", "rgb(237, 193, 131)", "rgb(240, 173, 161)"]
-          : ["rgb(65, 106, 77)", "rgb(144, 94, 45)", "rgb(156, 87, 75)"];
-      const readStripe = (locator) =>
-        locator.evaluate((element) => [
-          ...new Set(getComputedStyle(element).backgroundImage.match(/rgb\([^)]+\)/g)),
-        ]);
+      const slate = {
+        light: {
+          canvas: "rgb(244, 242, 239)",
+          surface: "rgb(252, 251, 249)",
+          card: "rgb(255, 254, 250)",
+          accent: "rgb(105, 71, 101)",
+          selected: "rgb(238, 229, 236)",
+          muted: "rgb(101, 93, 87)",
+        },
+        dark: {
+          canvas: "rgb(25, 24, 23)",
+          surface: "rgb(36, 34, 33)",
+          card: "rgb(38, 36, 35)",
+          accent: "rgb(224, 184, 215)",
+          selected: "rgb(59, 48, 57)",
+          muted: "rgb(185, 173, 165)",
+        },
+      };
+      const palette = slate[mode];
       const progress = page.locator(".bg-surface").filter({
         has: page.getByText("DSA Progress", { exact: true }),
       });
@@ -208,29 +216,28 @@ for (const mode of ["light", "dark"]) {
         await expect(page.locator("html")).toHaveAttribute("data-theme", preset);
         const isCleanSlate = preset === "clean-slate";
         const tone = mode === "dark" ? "0.245 0.017" : "0.975 0.01";
-        const surface = isCleanSlate ? cleanSlateSurface : `oklch(${tone} ${hue} / 0.96)`;
+        const surface = isCleanSlate ? palette.surface : `oklch(${tone} ${hue} / 0.96)`;
         await expect(progress).toHaveCSS("background-color", surface);
         await expect(banner).not.toHaveCSS("background-color", surface);
         await expect(backdrop).toHaveCSS("background-image", "none");
         if (isCleanSlate) {
-          await expect(backdrop).toHaveCSS("background-color", cleanSlateCanvas);
-          await expect(banner).toHaveCSS("background-color", cleanSlateCard);
-          await expect.poll(() => readStripe(banner)).toEqual(palette);
-          const panels = page.locator(".studio-accent-panel");
-          await expect(panels).toHaveCount(3);
-          for (const [index, color] of palette.entries()) {
-            await expect(panels.nth(index)).toHaveCSS("border-inline-start-color", color);
-          }
+          await expect(backdrop).toHaveCSS("background-color", palette.canvas);
+          await expect(banner).toHaveCSS("background-color", palette.card);
+          await expect(banner).toHaveCSS("background-image", "none");
+          await expect(
+            page.locator(".dashboard-hero").getByRole("link", { name: "Study sessions" }),
+          ).toHaveCSS("background-color", palette.accent);
+
           const mobile = page.viewportSize().width < 768;
           if (mobile) await page.getByRole("button", { name: "Toggle sidebar" }).click();
-          for (const [index, name] of ["Workspace", "Study tools", "Topics"].entries()) {
-            const icon = page
-              .getByRole("navigation", { name, exact: true })
-              .getByRole("link")
-              .first()
-              .locator("svg");
-            await expect(icon).toHaveCSS("color", palette[index]);
-          }
+          const dashboard = page
+            .getByRole("navigation", { name: "Workspace", exact: true })
+            .getByRole("link", { name: "Dashboard" });
+          const revision = page
+            .getByRole("navigation", { name: "Study tools", exact: true })
+            .getByRole("link", { name: "Revision" });
+          await expect(dashboard).toHaveCSS("background-color", palette.selected);
+          await expect(revision.locator("svg")).toHaveCSS("color", palette.muted);
           if (mobile) await page.getByRole("button", { name: "Close sidebar" }).click();
         } else {
           await expect(banner).toHaveCSS("background-image", "none");
@@ -241,8 +248,11 @@ for (const mode of ["light", "dark"]) {
       await themeTrigger.click();
       const library = page.getByRole("dialog", { name: "Theme Library" });
       const preview = page.locator(".clean-slate-preview");
-      await expect(preview).toHaveCSS("background-color", cleanSlateCanvas);
-      await expect.poll(() => readStripe(preview)).toEqual(palette);
+      await expect(preview).toHaveCSS("background-color", palette.canvas);
+      await expect(preview.locator(".clean-slate-preview-window span").last()).toHaveCSS(
+        "border-inline-start-color",
+        palette.accent,
+      );
       const modeControls = library.getByRole("group", { name: "Color mode" });
       const nextMode = modeControls.getByRole("button", {
         name: mode === "dark" ? "Light" : "Dark",
@@ -252,7 +262,7 @@ for (const mode of ["light", "dark"]) {
       await expect(nextMode).toHaveAttribute("aria-pressed", "true");
       await expect(preview).toHaveCSS(
         "background-color",
-        mode === "dark" ? "rgb(255, 255, 255)" : "rgb(0, 0, 0)",
+        slate[mode === "dark" ? "light" : "dark"].canvas,
       );
       await expect(
         library.locator(
