@@ -208,12 +208,14 @@ describe("Circuit Routes component and Arcade integration", () => {
     // Pauses while tab is hidden.
     hidden.mockReturnValue(true);
     act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
       vi.advanceTimersByTime(10_000);
     });
     expect(screen.getByTestId("circuit-routes-timer").textContent).toContain("0:55");
 
     hidden.mockReturnValue(false);
     act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
       vi.advanceTimersByTime(55_000);
     });
     expect(gameRoot().getAttribute("data-phase")).toBe("timeout");

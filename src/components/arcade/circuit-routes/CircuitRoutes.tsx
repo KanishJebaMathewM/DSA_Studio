@@ -63,6 +63,7 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
   const [state, setState] = useState<CircuitState>(() =>
     typeof initialBoardIndex === "number" ? startBoard(initialBoardIndex) : createGame(),
   );
+  const [roundId, setRoundId] = useState(0);
   const [showHint, setShowHint] = useState(false);
   const stateRef = useRef(state);
   const board = BOARDS[state.boardIndex];
@@ -101,6 +102,23 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
       soundRef.current?.undo();
     }
   }, []);
+
+  const focusNode = useCallback((nodeId: string) => {
+    const nextNode = Array.from(
+      rootRef.current?.querySelectorAll<HTMLElement>(".circuit-routes-node") ?? [],
+    ).find((node) => node.dataset.nodeId === nodeId);
+
+    nextNode?.focus({ preventScroll: true });
+  }, []);
+
+  const startNewRound = useCallback(
+    (boardIndex: number) => {
+      const current = stateRef.current;
+      apply(startBoard(boardIndex, current), current);
+      setRoundId((id) => id + 1);
+    },
+    [apply],
+  );
 
   // ~60 second round countdown, paused automatically when the browser tab is hidden.
   const timerActive = state.phase === "playing" || state.phase === "suboptimal";
@@ -176,7 +194,7 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
       startedAt = null;
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [timerActive, state.boardIndex, apply]);
+  }, [timerActive, state.boardIndex, roundId, apply]);
 
   const shortest = useMemo(() => dijkstraShortestPaths(board), [board]);
   const canonicalOptimalPath = useMemo(
@@ -282,12 +300,7 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
         const next = moveFocusSpatial(focusOrigin, dirs[key]);
 
         apply(next, current);
-
-        const nextNode = Array.from(
-          circuitRoot.querySelectorAll<HTMLElement>(".circuit-routes-node"),
-        ).find((node) => node.dataset.nodeId === next.focusNodeId);
-
-        nextNode?.focus({ preventScroll: true });
+        focusNode(next.focusNodeId);
 
         return;
       }
@@ -296,25 +309,31 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
         event.preventDefault();
         const nodeBtn = target?.closest<HTMLElement>(".circuit-routes-node");
         const nodeId = nodeBtn?.dataset.nodeId ?? current.focusNodeId;
-        apply(selectNode(current, nodeId), current);
+        const next = selectNode(current, nodeId);
+        apply(next, current);
+        focusNode(next.focusNodeId);
         return;
       }
 
       if (key === "Backspace" || key === "u" || key === "U") {
         event.preventDefault();
-        apply(undoStep(current), current);
+        const next = undoStep(current);
+        apply(next, current);
+        focusNode(next.focusNodeId);
         return;
       }
 
       if (key === "r" || key === "R") {
         event.preventDefault();
-        apply(resetRoute(current), current);
+        const next = resetRoute(current);
+        apply(next, current);
+        focusNode(next.focusNodeId);
       }
     }
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [apply]);
+  }, [apply, focusNode]);
 
   const routeSummarySteps = useMemo(() => {
     return state.route.map((nodeId, index) => {
@@ -364,7 +383,7 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
           className="arcade-icon"
           aria-label="Restart round"
           title="Restart round"
-          onClick={() => apply(startBoard(state.boardIndex, state), state)}
+          onClick={() => startNewRound(stateRef.current.boardIndex)}
         >
           <RotateCcw />
         </button>
@@ -416,7 +435,7 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
                   tabIndex={index === state.boardIndex ? 0 : -1}
                   className="circuit-routes-tab"
                   data-solved={solved || undefined}
-                  onClick={() => apply(startBoard(index, state), state)}
+                  onClick={() => startNewRound(index)}
                 >
                   {solved && <Check size={12} aria-hidden="true" />}
                   <span>
@@ -669,7 +688,14 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
                       setState((prev) => ({ ...prev, focusNodeId: node.id }));
                     }
                   }}
-                  onClick={() => apply(selectNode(stateRef.current, node.id), stateRef.current)}
+                  onClick={() => {
+                    const current = stateRef.current;
+                    const next = selectNode(current, node.id);
+                    apply(next, current);
+                    if (next.focusNodeId !== node.id) {
+                      focusNode(next.focusNodeId);
+                    }
+                  }}
                 >
                   <span className="circuit-routes-node-label">{node.label}</span>
                   {isSelected && (
@@ -748,7 +774,14 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
             type="button"
             className="circuit-routes-btn"
             data-testid="circuit-routes-reset"
-            onClick={() => apply(resetRoute(stateRef.current), stateRef.current)}
+            onClick={() => {
+              const current = stateRef.current;
+              const restarting = current.phase === "solved" || current.phase === "timeout";
+              apply(resetRoute(current), current);
+              if (restarting) {
+                setRoundId((id) => id + 1);
+              }
+            }}
           >
             <RotateCcw size={15} aria-hidden="true" />
             {state.phase === "solved" || state.phase === "timeout" ? "Retry board" : "Reset"}
@@ -794,7 +827,11 @@ export function CircuitRoutes({ audio, toggleAudio, back, initialBoardIndex }: C
               type="button"
               className="circuit-routes-btn circuit-routes-btn-primary"
               data-testid="circuit-routes-next"
-              onClick={() => apply(nextBoard(stateRef.current), stateRef.current)}
+              onClick={() => {
+                const current = stateRef.current;
+                apply(nextBoard(current), current);
+                setRoundId((id) => id + 1);
+              }}
             >
               {allBoardsSolved && state.phase === "solved" ? "Replay board 1" : "Next board"}
             </button>

@@ -134,7 +134,7 @@ test("pauses countdown while tab is hidden and resumes when visible", async ({ p
 });
 
 test("accumulates partial visible time across repeated hide and show cycles", async ({ page }) => {
-  await page.clock.install();
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
   await page.goto("/", { waitUntil: "networkidle" });
 
   await page.getByRole("button", { name: "Mini games", exact: true }).click();
@@ -145,6 +145,10 @@ test("accumulates partial visible time across repeated hide and show cycles", as
   const game = dialog.getByTestId("circuit-routes");
   await expect(game).toBeVisible();
   await expect(game).toHaveAttribute("data-phase", "playing");
+
+  // Pause the clock, then start a fresh round while paused so zero real time elapses before runFor().
+  await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
+  await dialog.getByRole("button", { name: "Restart round" }).click();
 
   const timerValue = dialog.getByTestId("circuit-routes-timer").locator("strong");
   await expect(timerValue).toHaveText("1:00");
