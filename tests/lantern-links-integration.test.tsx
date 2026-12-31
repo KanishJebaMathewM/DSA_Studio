@@ -37,10 +37,45 @@ describe("Lantern Links in the Arcade", () => {
     expect(dialog.getAttribute("data-game")).toBe("lantern-links");
     expect(dialog.querySelector("canvas")).toBeNull();
 
+    // Focus lands inside the game on launch so V/R shortcuts on document.activeElement work immediately.
+    expect(game.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "v" });
+    expect(within(game).getByTestId("lantern-links-algo")).toBeTruthy();
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "v" });
+
     // Build a link while muted — AudioContext must remain untouched.
     fireEvent.click(within(game).getByRole("button", { name: /Link Hearth to Mill/ }));
     expect(game.getAttribute("data-links-used")).toBe("1");
     expect(audioCtor).not.toHaveBeenCalled();
+
+    // Win Tutorial and confirm Replay + Next level keep focus inside game for R / V / Z shortcuts.
+    fireEvent.click(within(game).getByRole("button", { name: /Link Mill to Market/ }));
+    fireEvent.click(within(game).getByRole("button", { name: /Link Market to Beacon/ }));
+    expect(game.getAttribute("data-phase")).toBe("won");
+
+    const replayBtn = within(game).getByRole("button", { name: "Replay" });
+    replayBtn.focus();
+    fireEvent.click(replayBtn);
+    expect(game.getAttribute("data-phase")).toBe("playing");
+    expect(game.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "v" });
+    expect(within(game).getByTestId("lantern-links-algo")).toBeTruthy();
+
+    fireEvent.click(within(game).getByRole("button", { name: /Link Hearth to Mill/ }));
+    expect(game.getAttribute("data-links-used")).toBe("1");
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "z" });
+    expect(game.getAttribute("data-links-used")).toBe("0");
+
+    fireEvent.click(within(game).getByRole("button", { name: /Link Hearth to Mill/ }));
+    fireEvent.click(within(game).getByRole("button", { name: /Link Mill to Market/ }));
+    fireEvent.click(within(game).getByRole("button", { name: /Link Market to Beacon/ }));
+    const nextBtn = within(game).getByRole("button", { name: "Next level" });
+    nextBtn.focus();
+    fireEvent.click(nextBtn);
+    expect(game.getAttribute("data-phase")).toBe("playing");
+    expect(game.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "r" });
+    expect(game.getAttribute("data-links-used")).toBe("0");
   });
 
   it("finishes the tutorial with keyboard controls under reduced motion, detects redundant links, and supports undo/restart/algo view", () => {

@@ -17,6 +17,7 @@ test("complete a Lantern Links level with keyboard navigation in Arcade", async 
   const edgeBar = dialog.getByTestId("lantern-links-edges");
   const edge01 = edgeBar.locator('[data-edge-id="0-1"]');
   const edge12 = edgeBar.locator('[data-edge-id="1-2"]');
+  const edge02 = edgeBar.locator('[data-edge-id="0-2"]');
   const edge23 = edgeBar.locator('[data-edge-id="2-3"]');
 
   await edge01.focus();
@@ -31,8 +32,20 @@ test("complete a Lantern Links level with keyboard navigation in Arcade", async 
   await expect(game).toHaveAttribute("data-links-used", "2");
   await expect(game).toHaveAttribute("data-components", "2");
 
-  // Skip redundant 0-2 loop and move focus to 2-3 to connect the final tower.
+  // Attempt redundant 0-2 loop and confirm link budget stays unchanged and existing path is announced.
   await page.keyboard.press("ArrowRight");
+  await expect(edge02).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(game).toHaveAttribute("data-links-used", "2");
+  await expect(game).toHaveAttribute("data-components", "2");
+  await expect(dialog.getByTestId("lantern-links-message")).toContainText(
+    /Already linked .*Hearth → Mill → Market/,
+  );
+  await expect(
+    dialog.getByTestId("lantern-links-board").locator('[data-cycle="true"]').first(),
+  ).toBeVisible();
+
+  // Move to 2-3 to connect the final tower.
   await page.keyboard.press("ArrowRight");
   await expect(edge23).toBeFocused();
   await page.keyboard.press("Enter");

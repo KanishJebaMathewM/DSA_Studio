@@ -54,6 +54,10 @@ export function LanternLinks({ audio, toggleAudio, back }: LanternLinksProps) {
   const nextGuidedId = guidedNextEdgeId(state);
 
   useEffect(() => {
+    rootRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
     stateRef.current = state;
   }, [state]);
 
@@ -320,10 +324,22 @@ export function LanternLinks({ audio, toggleAudio, back }: LanternLinksProps) {
               {state.linksUsed}/{level.linkBudget} links.
             </span>
             <div className="lantern-links-win-actions">
-              <button type="button" onClick={onRestart}>
+              <button
+                type="button"
+                onClick={() => {
+                  onRestart();
+                  rootRef.current?.focus();
+                }}
+              >
                 Replay
               </button>
-              <button type="button" onClick={onNextLevel}>
+              <button
+                type="button"
+                onClick={() => {
+                  onNextLevel();
+                  rootRef.current?.focus();
+                }}
+              >
                 {state.levelIndex + 1 < LEVELS.length ? "Next level" : "Back to Tutorial"}
               </button>
             </div>
