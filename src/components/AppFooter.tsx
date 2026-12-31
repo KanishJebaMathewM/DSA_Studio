@@ -25,7 +25,7 @@ function DiscordIcon({ className }: { className?: string }) {
 
 export function AppFooter() {
   return (
-    <footer className="mt-[clamp(1.25rem,3vh,2rem)] w-full rounded-2xl border border-border/60 bg-card/60 px-3 py-2.5 sm:px-5 sm:py-3 shadow-sm backdrop-blur-xl transition-colors">
+    <footer className="mx-auto mt-10 w-full max-w-[90rem] border-t px-1 py-4 sm:px-2">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
         {/* Branding */}
         <div className="order-1 flex min-w-0 items-center gap-2 text-fluid-xs text-muted-foreground">

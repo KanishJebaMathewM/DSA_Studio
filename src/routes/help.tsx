@@ -1,9 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { BookOpen, Bug, CircleHelp, ExternalLink, HardDriveDownload, LifeBuoy } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-
-const ISSUES_URL = "https://github.com/KanishJebaMathewM/DSA_Studio/issues/new";
-const DISCORD_URL = "https://discord.gg/7MhyE48Au";
+import { DISCORD_URL, ISSUES_URL } from "@/lib/support-links";
 
 const questions = [
   {

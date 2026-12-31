@@ -43,7 +43,7 @@ export function LevelAccordion({
   const done = ready && solved === total && total > 0;
 
   return (
-    <div className="overflow-hidden rounded-lg border border-border/70 bg-surface shadow-xs backdrop-blur-md transition-all duration-200 card-glass-line hover:border-primary/40 hover:shadow-sm">
+    <div className="overflow-hidden rounded-lg border border-border/70 bg-surface transition-all duration-200 hover:border-primary/40">
       <button
         type="button"
         onClick={handleToggle}
