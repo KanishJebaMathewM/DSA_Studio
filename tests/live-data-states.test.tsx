@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProfileLearning } from "@/components/profile/ProfileOverview";
 import { TOPICS, UNIQUE_PROBLEM_IDS } from "@/data/problems";
 import { getBillingSummary, type ProBillingSummary } from "@/lib/pro-billing.server";
-import { ProgressAccessContext, type ProgressMap } from "@/lib/progress-store";
+import { ProgressAccessContext, type ProgressEntry, type ProgressMap } from "@/lib/progress-store";
 import { Route as DashboardRoute } from "@/routes/index";
 import { Route as LeaderboardRoute } from "@/routes/leaderboard";
 import { Route as PracticeRoute } from "@/routes/practice";
@@ -94,6 +94,19 @@ function createMockRepository(progress: ProgressMap = {}, status: "idle" | "erro
   } as unknown as NonNullable<React.ContextType<typeof ProgressAccessContext>>["repository"];
 }
 
+function progressEntry(overrides: Partial<ProgressEntry> = {}): ProgressEntry {
+  return {
+    completed: false,
+    needsRevision: false,
+    bookmarked: false,
+    notes: "",
+    whiteboard: "",
+    completedAt: null,
+    lastRevisedAt: null,
+    ...overrides,
+  };
+}
+
 function renderWithQuery(ui: ReactNode) {
   const client = new QueryClient({
     defaultOptions: {
@@ -131,7 +144,7 @@ describe("live-data fallback states", () => {
     );
 
     expect(screen.getByRole("status").textContent).toContain("Waiting for your progress to load");
-    expect(screen.queryByText(/\/ \d+ problems/)).toBeNull();
+    expect(screen.queryByText(/of \d+ solved/)).toBeNull();
     expect(screen.queryByText(/Nothing yet/)).toBeNull();
 
     rerender(
@@ -140,8 +153,103 @@ describe("live-data fallback states", () => {
       </ProgressAccessContext.Provider>,
     );
 
-    expect(screen.getByText(new RegExp(`/ ${UNIQUE_PROBLEM_IDS.length} problems`))).toBeTruthy();
+    expect(screen.getByText(new RegExp(`of ${UNIQUE_PROBLEM_IDS.length} solved`))).toBeTruthy();
     expect(screen.getByText(/Nothing yet/)).toBeTruthy();
+  });
+
+  it("merges Dashboard totals into one progress card", () => {
+    const DashboardPage = DashboardRoute.options.component!;
+    const repository = createMockRepository({
+      "fizz-buzz": progressEntry({
+        completed: true,
+        completedAt: "2026-12-31T10:00:00.000Z",
+      }),
+    });
+
+    render(
+      <ProgressAccessContext.Provider value={{ owner: "account:test", ready: true, repository }}>
+        <DashboardPage />
+      </ProgressAccessContext.Provider>,
+    );
+
+    const section = screen.getByRole("heading", { name: "Your progress" }).closest("section")!;
+    expect(within(section).getByText("Remaining")).toBeTruthy();
+    expect(within(section).getByText(String(UNIQUE_PROBLEM_IDS.length - 1))).toBeTruthy();
+    expect(
+      within(section).getByText(new RegExp(`of ${UNIQUE_PROBLEM_IDS.length} solved`)),
+    ).toBeTruthy();
+    expect(screen.queryByText("Total")).toBeNull();
+    expect(screen.queryByText("Solved")).toBeNull();
+  });
+
+  it("starts solving the next unsolved problem regardless of due reviews", () => {
+    const DashboardPage = DashboardRoute.options.component!;
+    const { unmount } = render(
+      <ProgressAccessContext.Provider
+        value={{ owner: "account:test", ready: true, repository: createMockRepository({}) }}
+      >
+        <DashboardPage />
+      </ProgressAccessContext.Provider>,
+    );
+
+    const noProgressStart = screen.getByRole("link", { name: /Start solving/i });
+    expect(noProgressStart.getAttribute("href")).toBe("https://leetcode.com/problems/fizz-buzz/");
+    expect(noProgressStart.getAttribute("target")).toBe("_blank");
+    expect(screen.getByText("No reviews due today")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Start review/i })).toBeNull();
+    unmount();
+
+    render(
+      <ProgressAccessContext.Provider
+        value={{
+          owner: "account:test",
+          ready: true,
+          repository: createMockRepository({
+            "palindrome-number": progressEntry({
+              completed: true,
+              completedAt: "2026-12-31T10:00:00.000Z",
+              needsRevision: true,
+              nextReviewAt: null,
+            }),
+          }),
+        }}
+      >
+        <DashboardPage />
+      </ProgressAccessContext.Provider>,
+    );
+
+    expect(screen.getByRole("link", { name: /Start solving/i }).getAttribute("href")).toBe(
+      "https://leetcode.com/problems/fizz-buzz/",
+    );
+    const reviews = screen.getByRole("heading", { name: "Reviews" }).closest("section")!;
+    expect(within(reviews).getByText("1")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Start review/i }).getAttribute("href")).toBe(
+      "/revision",
+    );
+  });
+
+  it("shows the all-complete state instead of Start solving when every problem is solved", () => {
+    const DashboardPage = DashboardRoute.options.component!;
+    const completedAt = "2026-12-31T10:00:00.000Z";
+    const progress = Object.fromEntries(
+      UNIQUE_PROBLEM_IDS.map((id) => [id, progressEntry({ completed: true, completedAt })]),
+    );
+
+    render(
+      <ProgressAccessContext.Provider
+        value={{
+          owner: "account:test",
+          ready: true,
+          repository: createMockRepository(progress),
+        }}
+      >
+        <DashboardPage />
+      </ProgressAccessContext.Provider>,
+    );
+
+    expect(screen.queryByRole("link", { name: /Start solving/i })).toBeNull();
+    expect(screen.getByRole("heading", { name: "All caught up" })).toBeTruthy();
+    expect(screen.queryByText("Total")).toBeNull();
   });
 
   it("shows an unavailable alert on Dashboard when initial progress sync fails", () => {
@@ -158,7 +266,7 @@ describe("live-data fallback states", () => {
 
     expect(screen.getByRole("alert").textContent).toContain("progress is temporarily unavailable");
     expect(screen.queryByText(/Waiting for your progress to load/)).toBeNull();
-    expect(screen.queryByText(/\/ \d+ problems/)).toBeNull();
+    expect(screen.queryByText(/of \d+ solved/)).toBeNull();
   });
 
   it("hides 0% progress on Topic Tracks, Topic Detail, and LevelAccordion while progress is not ready", () => {

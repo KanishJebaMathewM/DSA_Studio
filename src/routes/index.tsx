@@ -2,15 +2,7 @@ import { useReviewDay } from "@/hooks/use-review-day";
 import { isDue } from "@/lib/revision-schedule";
 import { useMemo, useState } from "react";
 import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
-import {
-  ArrowRight,
-  BookOpenCheck,
-  CheckCircle2,
-  ClipboardList,
-  ListTodo,
-  RotateCcw,
-  LibraryBig,
-} from "lucide-react";
+import { ArrowRight, ExternalLink } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ProgressBar } from "@/components/ProgressBar";
 import { EmptyState } from "@/components/EmptyState";
@@ -86,15 +78,17 @@ function Dashboard() {
   // the Revision page (storage may hold IDs that were since removed).
   const revisionCount = UNIQUE_PROBLEM_IDS.filter((id) => isDue(progress[id], today)).length;
 
-  // Next unsolved problem (Continue Practicing)
+  // Up next: first unsolved problem in roadmap order
   const nextPlacement = ALL_PLACEMENTS.find((pl) => !progress[pl.problemId]?.completed);
   const nextProblem = nextPlacement && PROBLEM_MAP[nextPlacement.problemId];
 
   // Recently practiced
   const recent = Object.entries(progress)
-    .filter(([, e]) => e.completedAt)
+    .filter(([id, e]) => PROBLEM_MAP[id] && e.completedAt)
     .sort((a, b) => new Date(b[1].completedAt!).getTime() - new Date(a[1].completedAt!).getTime())
     .slice(0, 5);
+
+  const outsideDifficulty = total - easy.total - medium.total - hard.total;
 
   const searchResults = useMemo(() => {
     if (!q) return { topics: [], problems: [] };
@@ -246,146 +240,167 @@ function Dashboard() {
           )}
         </div>
       ) : (
-        <div className="flex flex-1 flex-col gap-5">
+        <div className="flex flex-1 flex-col gap-4 sm:gap-5">
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-            <section className="workspace-panel flex flex-col justify-center gap-5 p-5 sm:p-7">
-              <div>
-                <h2 className="text-fluid-2xl leading-tight font-semibold tracking-tight">
-                  What will you practice today?
-                </h2>
-                <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
-                  Build a short study session or find a problem by topic, difficulty, and platform.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button asChild className="min-h-10">
-                  <Link to="/study">
-                    <ClipboardList aria-hidden="true" /> Study sessions
-                  </Link>
-                </Button>
-                <Button asChild variant="outline" className="min-h-10">
-                  <Link to="/problems" search={{}}>
-                    <LibraryBig aria-hidden="true" /> Browse problems
-                  </Link>
-                </Button>
-              </div>
-            </section>
+            {ready ? (
+              <section
+                aria-labelledby="up-next-heading"
+                className="workspace-panel flex flex-col justify-center gap-5 p-5 sm:p-7"
+              >
+                {nextProblem && nextPlacement ? (
+                  <>
+                    <div>
+                      <p className="text-fluid-xs font-medium uppercase tracking-wide text-primary">
+                        Up next · {nextPlacement.topicName} · Level {nextPlacement.levelNumber}
+                      </p>
+                      <h2
+                        id="up-next-heading"
+                        className="mt-2 break-words text-fluid-2xl leading-tight font-semibold tracking-tight"
+                      >
+                        {nextProblem.title}
+                      </h2>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <DifficultyBadge difficulty={nextProblem.difficulty} />
+                        <PlatformBadge platform={nextProblem.platform} />
+                      </div>
+                    </div>
+                    <Button asChild className="h-12 w-full text-fluid-base font-semibold">
+                      <a href={nextProblem.url} target="_blank" rel="noopener noreferrer">
+                        Start solving <ExternalLink aria-hidden="true" />
+                      </a>
+                    </Button>
+                  </>
+                ) : (
+                  <div>
+                    <h2
+                      id="up-next-heading"
+                      className="text-fluid-2xl leading-tight font-semibold tracking-tight"
+                    >
+                      All caught up
+                    </h2>
+                    <p className="mt-2 text-fluid-sm text-muted-foreground">
+                      🎉 All problems completed. Excellent work.
+                    </p>
+                  </div>
+                )}
+              </section>
+            ) : progressFailed ? (
+              <section
+                role="alert"
+                className="rounded-xl border border-border/70 bg-surface px-4 py-6 text-sm text-destructive shadow-xs backdrop-blur-md sm:px-5"
+              >
+                Your progress is temporarily unavailable. Please retry progress synchronization.
+              </section>
+            ) : (
+              <section
+                role="status"
+                className="rounded-xl border border-border/70 bg-surface px-4 py-6 text-sm text-muted-foreground shadow-xs backdrop-blur-md sm:px-5"
+              >
+                Waiting for your progress to load…
+              </section>
+            )}
             <WeeklyPracticeGoal />
           </div>
 
-          {ready ? (
-            <>
-              {/* Overall progress */}
-              <div className="md:flex-[1] flex flex-col justify-center rounded-xl border border-border/70 bg-surface px-4 sm:px-5 py-[clamp(0.75rem,1.8vh,1.5rem)]">
-                <div className="flex flex-wrap items-end justify-between gap-2">
+          {ready && (
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+              <section
+                aria-labelledby="progress-heading"
+                className="h-full rounded-xl border border-border/70 bg-surface px-4 py-[clamp(0.875rem,2vh,1.5rem)] sm:px-5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="text-fluid-xs font-medium uppercase tracking-wide text-muted-foreground">
                       DSA Progress
                     </div>
-                    <div className="mt-1 text-fluid-xl font-semibold text-foreground">
-                      {solved}{" "}
-                      <span className="text-fluid-base font-normal text-muted-foreground">
-                        / {total} problems
-                      </span>
+                    <h2
+                      id="progress-heading"
+                      className="mt-1 text-fluid-lg font-semibold text-foreground"
+                    >
+                      Your progress
+                    </h2>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-fluid-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      Remaining
                     </div>
+                    <div className="mt-1 text-fluid-xl font-semibold tabular-nums text-foreground">
+                      {remaining}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-end justify-between gap-2">
+                  <div className="text-fluid-lg font-semibold tabular-nums text-foreground">
+                    {solved}{" "}
+                    <span className="text-fluid-sm font-normal text-muted-foreground">
+                      of {total} solved
+                    </span>
                   </div>
                   <div className="text-fluid-sm font-medium text-primary">{pct}%</div>
                 </div>
                 <ProgressBar
+                  label="Overall problem progress"
                   value={pct}
-                  className="mt-[clamp(0.5rem,1.2vh,0.875rem)] h-[clamp(0.5rem,calc(0.35rem+0.15vw+0.4vh),0.8rem)]"
+                  className="mt-3 h-[clamp(0.5rem,calc(0.35rem+0.15vw+0.4vh),0.8rem)]"
                 />
-              </div>
-
-              {/* Stat cards */}
-              <div className="md:flex-[1.15] grid grid-cols-2 gap-[clamp(0.625rem,1.4vh,1rem)] md:grid-cols-4">
-                <StatCard
-                  label="Total"
-                  value={total}
-                  icon={<ListTodo className="h-[var(--icon-sm)] w-[var(--icon-sm)]" />}
-                />
-                <StatCard
-                  label="Solved"
-                  value={solved}
-                  icon={
-                    <CheckCircle2 className="h-[var(--icon-sm)] w-[var(--icon-sm)] text-success" />
-                  }
-                />
-                <StatCard
-                  label="Remaining"
-                  value={remaining}
-                  icon={<BookOpenCheck className="h-[var(--icon-sm)] w-[var(--icon-sm)]" />}
-                />
-                <StatCard
-                  label="Reviews due"
-                  value={revisionCount}
-                  icon={
-                    <RotateCcw className="h-[var(--icon-sm)] w-[var(--icon-sm)] text-warning" />
-                  }
-                />
-              </div>
-
-              {/* Difficulty split */}
-              <div className="md:flex-[1.15] grid grid-cols-1 gap-[clamp(0.625rem,1.4vh,1rem)] sm:grid-cols-3">
-                <DiffProgress label="Easy" tone="easy" {...easy} />
-                <DiffProgress label="Medium" tone="medium" {...medium} />
-                <DiffProgress label="Hard" tone="hard" {...hard} />
-              </div>
-
-              <div className="md:flex-[1.85] grid gap-[clamp(0.75rem,1.8vh,1.25rem)] lg:grid-cols-3">
-                {/* Continue practicing */}
-                <div className="lg:col-span-2 h-full rounded-xl border border-border/70 bg-surface px-4 sm:px-5 py-[clamp(0.875rem,2vh,1.5rem)] flex flex-col gap-[clamp(0.625rem,1.5vh,1rem)]">
-                  <div className="flex items-center justify-between shrink-0">
-                    <h3 className="text-fluid-sm font-semibold text-foreground">
-                      Continue Practicing
-                    </h3>
-                    <span className="text-fluid-xs text-muted-foreground">
-                      Next unsolved problem
-                    </span>
-                  </div>
-                  {nextProblem && nextPlacement ? (
-                    <div className="flex-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-border/70 bg-surface-muted/60 px-4 sm:px-5 py-[clamp(0.875rem,2vh,1.5rem)] backdrop-blur-sm transition-all duration-200 hover:border-primary/40 hover:shadow-xs">
-                      <div className="min-w-0">
-                        <div className="text-fluid-xs text-muted-foreground">
-                          {nextPlacement.topicName} • Level {nextPlacement.levelNumber}
-                        </div>
-                        <div className="mt-1 break-words sm:truncate text-fluid-lg font-semibold text-foreground">
-                          {nextProblem.title}
-                        </div>
-                        <div className="mt-1.5 flex items-center gap-2 text-fluid-xs text-muted-foreground">
-                          {!["Easy", "Medium", "Hard"].includes(nextPlacement.levelTitle) && (
-                            <span>{nextPlacement.levelTitle}</span>
-                          )}
-                          <DifficultyBadge difficulty={nextProblem.difficulty} />
-                        </div>
-                      </div>
-                      <Link
-                        to="/problems"
-                        search={{ problem: nextProblem.id }}
-                        className="self-start sm:self-auto inline-flex items-center gap-1.5 rounded-md bg-primary px-[clamp(0.75rem,calc(0.5rem+0.35vw+0.3vh),1.35rem)] py-[clamp(0.4rem,calc(0.25rem+0.2vw+0.25vh),0.7rem)] text-fluid-xs font-medium text-primary-foreground hover:bg-primary/90 active:scale-95 transition-all"
-                      >
-                        Continue
-                        <ArrowRight className="h-[var(--icon-xs)] w-[var(--icon-xs)]" />
-                      </Link>
-                    </div>
-                  ) : (
-                    <div className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-border/60 bg-surface-muted/35 p-4 text-center text-fluid-sm text-muted-foreground">
-                      🎉 All problems completed. Excellent work.
-                    </div>
-                  )}
+                <div className="mt-5 space-y-4">
+                  <DiffProgress label="Easy" {...easy} />
+                  <DiffProgress label="Medium" {...medium} />
+                  <DiffProgress label="Hard" {...hard} />
                 </div>
+                {outsideDifficulty > 0 && (
+                  <p className="mt-4 text-fluid-xs leading-relaxed text-muted-foreground">
+                    {outsideDifficulty} problems outside Easy, Medium, and Hard are included in the
+                    overall total only.
+                  </p>
+                )}
+              </section>
 
-                {/* Recently practiced */}
-                <div className="h-full rounded-xl border border-border/70 bg-surface px-4 sm:px-5 py-[clamp(0.875rem,2vh,1.5rem)] flex flex-col gap-[clamp(0.625rem,1.5vh,1rem)]">
-                  <h3 className="text-fluid-sm font-semibold text-foreground shrink-0">
-                    Recently Practiced
-                  </h3>
+              <div className="space-y-4">
+                <section
+                  aria-labelledby="reviews-heading"
+                  className="rounded-xl border border-border/70 bg-surface px-4 py-[clamp(0.875rem,2vh,1.5rem)] sm:px-5"
+                >
+                  <h2
+                    id="reviews-heading"
+                    className="text-fluid-base font-semibold text-foreground"
+                  >
+                    Reviews
+                  </h2>
+                  <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <div className="text-fluid-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        Reviews due
+                      </div>
+                      <div className="mt-1 text-fluid-xl font-semibold tabular-nums text-foreground">
+                        {revisionCount}
+                      </div>
+                    </div>
+                    {revisionCount > 0 ? (
+                      <Button asChild variant="outline" size="sm">
+                        <Link to="/revision">
+                          Start review <ArrowRight aria-hidden="true" />
+                        </Link>
+                      </Button>
+                    ) : (
+                      <p className="text-fluid-xs text-muted-foreground">No reviews due today</p>
+                    )}
+                  </div>
+                </section>
+
+                <section
+                  aria-labelledby="recent-heading"
+                  className="rounded-xl border border-border/70 bg-surface px-4 py-[clamp(0.875rem,2vh,1.5rem)] sm:px-5"
+                >
+                  <h2 id="recent-heading" className="text-fluid-base font-semibold text-foreground">
+                    Recently practiced
+                  </h2>
                   {recent.length === 0 ? (
-                    <div className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-border/60 bg-surface-muted/35 p-4 text-center text-fluid-sm text-muted-foreground">
+                    <div className="mt-3 flex items-center justify-center rounded-lg border border-dashed border-border/60 bg-surface-muted/35 p-4 text-center text-fluid-sm text-muted-foreground">
                       Nothing yet — check off your first problem to see it here.
                     </div>
                   ) : (
-                    <ul className="flex-1 flex flex-col justify-center space-y-[clamp(0.375rem,1vh,0.75rem)]">
+                    <ul className="mt-3 space-y-[clamp(0.375rem,1vh,0.75rem)]">
                       {recent.map(([id, e]) => {
                         const pr = PROBLEM_MAP[id];
                         if (!pr) return null;
@@ -410,23 +425,9 @@ function Dashboard() {
                       })}
                     </ul>
                   )}
-                </div>
+                </section>
               </div>
-            </>
-          ) : progressFailed ? (
-            <section
-              role="alert"
-              className="rounded-xl border border-border/70 bg-surface px-4 py-6 text-sm text-destructive shadow-xs backdrop-blur-md sm:px-5"
-            >
-              Your progress is temporarily unavailable. Please retry progress synchronization.
-            </section>
-          ) : (
-            <section
-              role="status"
-              className="rounded-xl border border-border/70 bg-surface px-4 py-6 text-sm text-muted-foreground shadow-xs backdrop-blur-md sm:px-5"
-            >
-              Waiting for your progress to load…
-            </section>
+            </div>
           )}
         </div>
       )}
@@ -434,59 +435,32 @@ function Dashboard() {
   );
 }
 
-function StatCard({ label, value, icon }: { label: string; value: number; icon: React.ReactNode }) {
-  return (
-    <div className="h-full rounded-xl border border-border/70 bg-surface px-3 sm:px-4 py-[clamp(0.75rem,1.8vh,1.35rem)] min-h-[clamp(74px,11vh,110px)] flex flex-col justify-between">
-      <div className="flex items-center justify-between text-fluid-xs font-medium text-muted-foreground">
-        <span className="truncate pr-1">{label}</span>
-        <span className="shrink-0">{icon}</span>
-      </div>
-      <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-        {value}
-      </div>
-    </div>
-  );
-}
-
 function DiffProgress({
   label,
-  tone,
   solved,
   total,
   pct,
 }: {
-  label: string;
-  tone: "easy" | "medium" | "hard";
+  label: "Easy" | "Medium" | "Hard";
   solved: number;
   total: number;
   pct: number;
 }) {
-  const toneMap = {
-    easy: "text-easy-foreground bg-easy-bg",
-    medium: "text-medium-foreground bg-medium-bg",
-    hard: "text-hard-foreground bg-hard-bg",
-  } as const;
   return (
-    <div className="h-full min-h-[clamp(7rem,15vh,9rem)] rounded-xl border border-border/70 bg-surface px-4 py-[clamp(0.875rem,1.8vh,1.35rem)] sm:px-5">
-      <div className="flex items-center justify-between gap-3">
-        <span className="truncate text-fluid-sm font-semibold text-foreground">{label}</span>
-        <span
-          className={`shrink-0 rounded-md px-2 py-1 text-fluid-xs font-semibold ${toneMap[tone]}`}
-        >
+    <div>
+      <div className="flex items-center justify-between gap-2 text-fluid-sm">
+        <DifficultyBadge difficulty={label} />
+        <span className="ml-auto tabular-nums text-foreground">
+          {solved} <span className="font-normal text-muted-foreground">/ {total}</span>
+        </span>
+        <span className="w-12 text-right text-fluid-xs tabular-nums text-muted-foreground">
           {pct}%
         </span>
-      </div>
-      <div className="mt-[clamp(0.625rem,1.2vh,0.875rem)] flex items-baseline justify-between gap-2">
-        <div className="text-fluid-xl font-semibold text-foreground">
-          {solved}{" "}
-          <span className="text-fluid-sm font-normal text-muted-foreground">/ {total}</span>
-        </div>
-        <span className="text-fluid-xs text-muted-foreground">solved</span>
       </div>
       <ProgressBar
         label={`${label} difficulty progress`}
         value={pct}
-        className="mt-[clamp(0.625rem,1.2vh,0.875rem)] h-[clamp(0.5rem,calc(0.35rem+0.15vw+0.4vh),0.8rem)]"
+        className="mt-2 h-[clamp(0.375rem,calc(0.25rem+0.1vw+0.2vh),0.55rem)]"
       />
     </div>
   );

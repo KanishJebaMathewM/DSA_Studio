@@ -70,7 +70,7 @@ test("workspace navigation lives in the sidebar and Go Pro stays in the header",
   expect(response.headers()["x-content-type-options"]).toBe("nosniff");
   expect(response.headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
 
-  await expect(page.getByRole("link", { name: "Browse problems" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Start solving/i })).toBeVisible();
   if (page.viewportSize().width < 768) {
     await page.getByRole("button", { name: "Toggle sidebar" }).click();
   }
