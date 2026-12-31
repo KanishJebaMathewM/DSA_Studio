@@ -72,12 +72,14 @@ let activeCloud: BrowserProgressRepository | null = null;
 export interface ProgressAccess {
   owner: string;
   ready: boolean;
+  failed?: boolean;
   repository: BrowserProgressRepository | null;
 }
 
 const GUEST_ACCESS: ProgressAccess = {
   owner: "guest",
   ready: true,
+  failed: false,
   repository: null,
 };
 
@@ -1155,8 +1157,8 @@ export function useProgressActions() {
         apply(id, (entry) => setRevision(!entry.needsRevision));
       },
 
-      markCompleted(id: string): void {
-        apply(id, (entry) => ({
+      markCompleted(id: string): boolean {
+        return apply(id, (entry) => ({
           completed: true,
           completedAt: entry.completedAt ?? new Date().toISOString(),
         }));

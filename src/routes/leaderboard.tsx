@@ -1,4 +1,5 @@
-﻿import { useQuery } from "@tanstack/react-query";
+﻿import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowUpRight,
@@ -57,6 +58,39 @@ function LeaderboardPage() {
     retry: false,
     refetchInterval: 60_000,
   });
+
+  const viewerRowRef = useRef<HTMLLIElement | null>(null);
+  const pendingViewerFocus = useRef<{
+    fromFilter: typeof filter;
+    fromPage: number;
+    filter: typeof filter;
+    page: number;
+  } | null>(null);
+  const [shouldFocusViewer, setShouldFocusViewer] = useState(false);
+
+  useEffect(() => {
+    const pending = pendingViewerFocus.current;
+
+    if (!pending) return;
+
+    const isOnDestination = pending.filter === filter && pending.page === page;
+    const isOnStartingPage = pending.fromFilter === filter && pending.fromPage === page;
+
+    if (!isOnDestination && !isOnStartingPage) {
+      pendingViewerFocus.current = null;
+      setShouldFocusViewer(false);
+      return;
+    }
+
+    if (isOnDestination && !board.isFetching) {
+      if (board.data?.entries.some((entry) => entry.isYou)) {
+        viewerRowRef.current?.focus();
+      }
+
+      pendingViewerFocus.current = null;
+      setShouldFocusViewer(false);
+    }
+  }, [shouldFocusViewer, board.data, board.isFetching, filter, page]);
 
   const pages = Math.max(1, Math.ceil((board.data?.total ?? 0) / leaderboardPageSize));
   return (
@@ -131,6 +165,43 @@ function LeaderboardPage() {
                 </Button>
               ))}
             </nav>
+            {online && board.data?.viewerRank != null && (
+              <Button asChild size="sm" variant="outline">
+                <Link
+                  onClick={(event) => {
+                    if (
+                      event.button !== 0 ||
+                      event.ctrlKey ||
+                      event.metaKey ||
+                      event.shiftKey ||
+                      event.altKey
+                    ) {
+                      return;
+                    }
+
+                    const viewerRank = board.data?.viewerRank;
+
+                    if (viewerRank == null) return;
+
+                    pendingViewerFocus.current = {
+                      fromFilter: filter,
+                      fromPage: page,
+                      filter,
+                      page: Math.ceil(viewerRank / leaderboardPageSize),
+                    };
+
+                    setShouldFocusViewer(true);
+                  }}
+                  to="/leaderboard"
+                  search={{
+                    filter,
+                    page: Math.ceil(board.data.viewerRank / leaderboardPageSize),
+                  }}
+                >
+                  Find my rank
+                </Link>
+              </Button>
+            )}
             {online && board.data && (
               <span className="text-xs text-muted-foreground">
                 {board.data.syncedAt ? (
@@ -146,7 +217,15 @@ function LeaderboardPage() {
               </span>
             )}
           </div>
-
+          {online && board.data?.viewer && board.data.viewerRank === null && (
+            <p
+              role="status"
+              className="border-b border-border px-5 py-3 text-sm text-muted-foreground"
+            >
+              Your account isn't included in this role filter. The All members view may show your
+              rank if you're eligible.
+            </p>
+          )}
           {!online ? (
             <p role="status" className="p-5 text-sm">
               You're offline. Reconnect to open the leaderboard.
@@ -166,6 +245,17 @@ function LeaderboardPage() {
             </p>
           ) : (
             <>
+              {board.isError && (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-warning/10 px-4 py-2.5 text-sm"
+                >
+                  <span>Rankings couldn’t refresh. Showing the last loaded leaderboard.</span>
+                  <Button variant="outline" size="sm" onClick={() => void board.refetch()}>
+                    Try again
+                  </Button>
+                </div>
+              )}
               {board.data.entries.length === 0 ? (
                 <p className="p-5 text-sm text-muted-foreground">
                   {page > pages
@@ -181,6 +271,8 @@ function LeaderboardPage() {
                   {board.data.entries.map((entry) => (
                     <li
                       key={entry.githubId ?? entry.rank}
+                      ref={entry.isYou ? viewerRowRef : undefined}
+                      tabIndex={entry.isYou ? -1 : undefined}
                       className={cn(
                         "grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-3 py-3 sm:grid-cols-[2rem_minmax(0,1fr)_auto] sm:gap-x-3 sm:px-5 lg:grid-cols-[2rem_minmax(0,1fr)_auto_4rem]",
                         entry.isYou && "bg-primary/8",

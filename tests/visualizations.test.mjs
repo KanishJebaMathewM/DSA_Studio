@@ -60,6 +60,30 @@ function isSorted(values) {
 
 console.log("\n🔎 DSA Studio — Visualization Engine Tests\n");
 
+const { comparisonLink, readComparison } = await import("../src/lib/visualizations/comparison-link.ts");
+
+test("comparison links preserve the two lesson IDs and the signed applied values", () => {
+  const input = { values: [-999, 2, -999, 0, 999] };
+  const url = new URL(comparisonLink("https://example.org/visualizations/compare?other=1#old", "merge-sort", "bubble-sort", input));
+  assert.deepEqual([...url.searchParams.keys()], ["compare"]);
+  assert.equal(url.hash, "");
+  const shared = readComparison(url.searchParams.get("compare"));
+  assert.equal(shared.left.id, "merge-sort");
+  assert.equal(shared.right.id, "bubble-sort");
+  assert.deepEqual(shared.input, input);
+});
+
+test("comparison defaults are distinct from malformed or unsupported links", () => {
+  assert.equal(readComparison(undefined), undefined);
+  for (const value of [null, 1, [], "", "v2:bubble-sort:merge-sort:1,2",
+    "v1:unknown:merge-sort:1,2", "v1:bubble-sort:bfs:1,2",
+    "v1:merge-sort:selection-sort:2:3", "v1:merge-sort:selection-sort:1",
+    "v1:bubble-sort:merge-sort:1,1000", "v1:bubble-sort:merge-sort:1,banana",
+    "v1:bubble-sort:merge-sort:" + "1,".repeat(21), "x".repeat(257)]) {
+    assert.equal(readComparison(value), null);
+  }
+});
+
 test("BFS begins at the start node and visits every node exactly once", () => {
   const steps = generateBfsSteps(DEFAULT_GRAPH_INPUT);
   assert.ok(steps.length > 1);
