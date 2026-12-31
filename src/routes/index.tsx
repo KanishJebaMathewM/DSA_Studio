@@ -248,14 +248,22 @@ function Dashboard() {
       ) : (
         <div className="flex flex-1 flex-col gap-5">
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-            <section className="workspace-panel flex flex-col justify-center gap-5 p-5 sm:p-7">
+            <section
+              data-studio-accent="forest"
+              className="workspace-panel studio-accent-panel relative isolate flex flex-col justify-center gap-5 overflow-hidden p-5 sm:p-7 @min-[60rem]:pe-48"
+            >
               <div>
-                <h2 className="text-fluid-2xl leading-tight font-semibold tracking-tight">
+                <h2 className="max-w-[24ch] text-3xl leading-[1.08] font-semibold tracking-[-0.04em] sm:text-[clamp(2rem,3.15vw,2.75rem)]">
                   What will you practice today?
                 </h2>
-                <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
+                <p className="mt-3 max-w-[47ch] text-sm leading-relaxed text-muted-foreground">
                   Build a short study session or find a problem by topic, difficulty, and platform.
                 </p>
+              </div>
+              <div className="workspace-hero-graphic hidden @min-[60rem]:block" aria-hidden="true">
+                <span />
+                <span />
+                <span />
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button asChild className="min-h-10">
@@ -276,7 +284,10 @@ function Dashboard() {
           {ready ? (
             <>
               {/* Overall progress */}
-              <div className="md:flex-[1] flex flex-col justify-center rounded-xl border border-border/70 bg-surface px-4 sm:px-5 py-[clamp(0.75rem,1.8vh,1.5rem)]">
+              <div
+                data-studio-accent="clay"
+                className="studio-accent-panel md:flex-[1] flex flex-col justify-center rounded-xl border border-border/70 bg-surface px-4 sm:px-5 py-[clamp(0.75rem,1.8vh,1.5rem)]"
+              >
                 <div className="flex flex-wrap items-end justify-between gap-2">
                   <div>
                     <div className="text-fluid-xs font-medium uppercase tracking-wide text-muted-foreground">
