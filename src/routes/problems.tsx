@@ -1,6 +1,6 @@
 import { useMemo, type FormEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, LibraryBig, Search, Shuffle } from "lucide-react";
+import { ArrowLeft, ArrowRight, Search, Shuffle } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { EmptyState } from "@/components/EmptyState";
 import { ProblemTable } from "@/components/ProblemTable";
@@ -98,12 +98,9 @@ function ProblemLibraryPage() {
   return (
     <AppShell title="Problems">
       <div className="mx-auto w-full max-w-6xl space-y-4 pb-6">
-        <section className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm">
-          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 bg-primary/5 px-4 py-5 sm:px-6 sm:py-6">
+        <section className="workspace-panel overflow-hidden">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b px-4 py-5 sm:px-6 sm:py-6">
             <div>
-              <div className="mb-3 hidden size-10 place-items-center rounded-lg bg-primary/10 text-primary sm:grid">
-                <LibraryBig aria-hidden="true" className="size-5" />
-              </div>
               <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">Problem Library</h2>
               <p className="mt-1 text-sm text-muted-foreground">
                 Find practice problems by topic, difficulty, platform, or progress.

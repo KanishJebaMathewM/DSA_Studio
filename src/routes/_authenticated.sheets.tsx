@@ -305,6 +305,11 @@ function SheetEditor({
       description !== sheet.description ||
       ids.join("|") !== sheet.problemIds.join("|")
     : Boolean(title || description || ids.length);
+
+  useEffect(() => {
+    onDirty(dirty);
+  }, [dirty, onDirty]);
+
   const term = query.trim().toLowerCase();
   const matches = term
     ? UNIQUE_PROBLEM_IDS.flatMap((id) => {
@@ -315,7 +320,6 @@ function SheetEditor({
 
   function changeIds(next: string[]) {
     setIds(next);
-    onDirty(true);
   }
 
   function move(index: number, offset: number) {
@@ -426,7 +430,6 @@ function SheetEditor({
               value={title}
               onChange={(e) => {
                 setTitle(e.target.value);
-                onDirty(true);
               }}
             />
           </label>
@@ -438,7 +441,6 @@ function SheetEditor({
               value={description}
               onChange={(e) => {
                 setDescription(e.target.value);
-                onDirty(true);
               }}
             />
           </label>
