@@ -10,6 +10,9 @@ export interface World {
 }
 
 export interface GameScene {
+  setCalm?: (value: boolean) => void;
+  shadows?: boolean;
+  dispose?: () => void;
   release?: (x: number, y: number) => void;
   action?: (command: FarmAction) => void;
   camera: T.Camera;

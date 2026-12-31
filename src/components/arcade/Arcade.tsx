@@ -1,7 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useReducedMotion } from "@/hooks/use-reduced-motion";
+import {
+  Component,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowLeft,
+  Feather,
   Gamepad2,
   Heart,
   Pause,
@@ -11,28 +23,169 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { games, type GameId, type Player, type Stats } from "./catalog";
+import { gameOrder, games, type Game3DId, type GameId, type Player, type Stats } from "./catalog";
+import { sites } from "./farm/garden";
 import { FarmPanel } from "./farm/FarmPanel";
 import "./arcade.css";
+
+const loadGame2048 = () => import("./game2048/Game2048");
+const loadHeapHarbor = () => import("./heap-harbor/HeapHarbor");
+
+function createLazyGame2048() {
+  return lazy(loadGame2048);
+}
+
+function createLazyHeapHarbor() {
+  return lazy(loadHeapHarbor);
+}
+
+interface GameErrorBoundaryProps {
+  children: ReactNode;
+  title: string;
+  onRetry: () => void;
+  onBack: () => void;
+}
+
+interface GameErrorBoundaryState {
+  hasError: boolean;
+}
+
+class GameErrorBoundary extends Component<GameErrorBoundaryProps, GameErrorBoundaryState> {
+  state: GameErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): GameErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <>
+          <div className="arcade-toolbar">
+            <button
+              className="arcade-icon"
+              aria-label="All games"
+              title="All games"
+              onClick={this.props.onBack}
+            >
+              <ArrowLeft />
+            </button>
+            <strong>{this.props.title}</strong>
+          </div>
+          <div className="arcade-stage">
+            <div className="arcade-overlay" role="alert">
+              <strong>Couldn’t load the game</strong>
+              <span>Check your connection and try again, or reload the page.</span>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    this.setState({ hasError: false });
+                    this.props.onRetry();
+                  }}
+                >
+                  Try again
+                </button>
+                <button type="button" onClick={this.props.onBack}>
+                  All games
+                </button>
+                <button type="button" onClick={() => window.location.reload()}>
+                  Reload page
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export function Arcade() {
   const [game, setGame] = useState<GameId | null>(null);
   const [round, setRound] = useState(0);
   const [audio, setAudio] = useState(false);
+  const [game2048Attempt, setGame2048Attempt] = useState(0);
+  const [LazyGame2048, setLazyGame2048] = useState(createLazyGame2048);
+  const [heapHarborAttempt, setHeapHarborAttempt] = useState(0);
+  const [LazyHeapHarbor, setLazyHeapHarbor] = useState(createLazyHeapHarbor);
+  const escapeHandlerRef = useRef<((repeat: boolean) => boolean) | null>(null);
+  const registerEscape = useCallback((handler: ((repeat: boolean) => boolean) | null) => {
+    escapeHandlerRef.current = handler;
+  }, []);
+  const retryGame2048 = useCallback(() => {
+    setLazyGame2048(createLazyGame2048());
+    setGame2048Attempt((attempt) => attempt + 1);
+  }, []);
+  const retryHeapHarbor = useCallback(() => {
+    setLazyHeapHarbor(createLazyHeapHarbor());
+    setHeapHarborAttempt((attempt) => attempt + 1);
+  }, []);
   return (
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm motion-safe:animate-in motion-safe:fade-in" />
-      <Dialog.Content className="arcade" data-playing={!!game}>
+      <Dialog.Content
+        className="arcade"
+        data-playing={!!game}
+        data-game={game ?? undefined}
+        onEscapeKeyDown={(event) => {
+          if (escapeHandlerRef.current?.(event.repeat)) event.preventDefault();
+        }}
+      >
         {game && <Dialog.Title className="sr-only">{games[game].name}</Dialog.Title>}
         <Dialog.Description className="sr-only">
           {game ? games[game].controls : "Choose a game to play without leaving your workspace."}
         </Dialog.Description>
-        {game ? (
+        {game === "2048" ? (
+          <GameErrorBoundary
+            key={game2048Attempt}
+            title="2048"
+            onRetry={retryGame2048}
+            onBack={() => setGame(null)}
+          >
+            <Suspense
+              fallback={
+                <div className="arcade-overlay" role="status">
+                  Loading game…
+                </div>
+              }
+            >
+              <LazyGame2048
+                audio={audio}
+                toggleAudio={() => setAudio((enabled) => !enabled)}
+                back={() => setGame(null)}
+                registerEscape={registerEscape}
+              />
+            </Suspense>
+          </GameErrorBoundary>
+        ) : game === "heap-harbor" ? (
+          <GameErrorBoundary
+            key={heapHarborAttempt}
+            title="Heap Harbor"
+            onRetry={retryHeapHarbor}
+            onBack={() => setGame(null)}
+          >
+            <Suspense
+              fallback={
+                <div className="arcade-overlay" role="status">
+                  Loading game…
+                </div>
+              }
+            >
+              <LazyHeapHarbor
+                audio={audio}
+                toggleAudio={() => setAudio((enabled) => !enabled)}
+                back={() => setGame(null)}
+              />
+            </Suspense>
+          </GameErrorBoundary>
+        ) : game ? (
           <Game
             key={game + round}
             id={game}
             audio={audio}
-            toggleAudio={() => setAudio(!audio)}
+            toggleAudio={() => setAudio((enabled) => !enabled)}
             back={() => setGame(null)}
             restart={() => setRound(round + 1)}
           />
@@ -43,7 +196,7 @@ export function Arcade() {
             </div>
             <Dialog.Title>Mini games</Dialog.Title>
             <div className="arcade-cards">
-              {(Object.keys(games) as GameId[]).map((id) => {
+              {gameOrder.map((id) => {
                 const item = games[id];
                 return (
                   <button
@@ -79,8 +232,62 @@ export function Arcade() {
   );
 }
 
+const volumeKey = "dsa-studio:bloom-volume";
+
+function readVolume() {
+  try {
+    const stored = localStorage.getItem(volumeKey);
+    const value = Number(stored);
+    if (stored?.trim() && Number.isInteger(value) && value >= 0 && value <= 100) return value;
+  } catch {
+    // Storage can be unavailable in private browsing.
+  }
+  return 100;
+}
+
+function BloomControls({ player, audio }: { player: Player; audio: boolean }) {
+  const [motion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
+  const [calm, setCalm] = useState(motion.matches);
+  const [volume, setVolume] = useState(readVolume);
+
+  useEffect(() => {
+    const sync = () => setCalm(motion.matches);
+    motion.addEventListener("change", sync);
+    return () => motion.removeEventListener("change", sync);
+  }, [motion]);
+  useEffect(() => player.setCalm?.(calm), [player, calm]);
+  useEffect(() => player.setVolume(volume / 100), [player, volume]);
+
+  return (
+    <div className="bloom-controls">
+      <button aria-pressed={calm} onClick={() => setCalm(!calm)}>
+        <Feather size={15} aria-hidden="true" /> Calm mode
+      </button>
+      <label>
+        Volume
+        <input
+          type="range"
+          min="0"
+          max="100"
+          value={volume}
+          aria-valuetext={volume + "%" + (audio ? "" : " (game muted)")}
+          onChange={(event) => {
+            setVolume(event.target.valueAsNumber);
+            try {
+              localStorage.setItem(volumeKey, event.target.value);
+            } catch {
+              // Keep the in-memory setting for this round.
+            }
+          }}
+        />
+        <span aria-hidden="true">{volume}%</span>
+      </label>
+    </div>
+  );
+}
+
 interface GameProps {
-  id: GameId;
+  id: Game3DId;
   audio: boolean;
   toggleAudio: () => void;
   back: () => void;
@@ -90,10 +297,29 @@ interface GameProps {
 function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const player = useRef<Player | null>(null);
-  const [paused, setPaused] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const summaryId = useId();
+  const [paused, setPaused] = useState(reducedMotion);
+  const startButton = useRef<HTMLButtonElement>(null);
+  const [started, setStarted] = useState(!reducedMotion);
+  const resume = () => {
+    setStarted(true);
+    setPaused(false);
+  };
+  useEffect(() => {
+    if (reducedMotion) setPaused(true);
+  }, [reducedMotion]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [stats, update] = useState<Stats>({ score: 0 });
   const config = games[id];
+  const [expiredPop, setExpiredPop] = useState(0);
+
+  // The score overlay unmounts on pause, but the last pop should still expire.
+  useEffect(() => {
+    if (id !== "bloom" || stats.score === 0) return;
+    const timer = window.setTimeout(() => setExpiredPop(stats.score), 650);
+    return () => window.clearTimeout(timer);
+  }, [id, stats.score]);
 
   useEffect(() => {
     let cancelled = false;
@@ -110,7 +336,6 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
           fail,
         );
         setStatus("ready");
-        canvas.current.focus({ preventScroll: true });
       })
       .catch(fail);
     function autoPause() {
@@ -127,6 +352,7 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
 
   useEffect(() => {
     player.current?.pause(paused || !!stats.over || status !== "ready");
+    if (paused && status === "ready") startButton.current?.focus({ preventScroll: true });
     if (!paused && !stats.over && status === "ready")
       canvas.current?.focus({ preventScroll: true });
   }, [paused, stats.over, status]);
@@ -163,14 +389,37 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
           className="arcade-icon"
           aria-label={paused ? "Resume game" : "Pause game"}
           title={paused ? "Resume" : "Pause"}
-          disabled={!ready}
-          onClick={() => setPaused(!paused)}
+          disabled={!ready || !started}
+          onClick={paused ? resume : () => setPaused(true)}
         >
           {paused ? <Play /> : <Pause />}
         </button>
       </div>
+      {id === "bloom" && status === "ready" && player.current && (
+        <BloomControls player={player.current} audio={audio} />
+      )}
       <div className="arcade-stage" data-farm={id === "farm"}>
-        <canvas ref={canvas} tabIndex={0} aria-label={config.name + " — " + config.controls} />
+        <canvas
+          ref={canvas}
+          tabIndex={ready && !paused ? 0 : -1}
+          aria-label={config.name + " — " + config.controls}
+          aria-describedby={summaryId}
+        />
+        <p id={summaryId} className="sr-only" aria-live="polite" aria-atomic="true">
+          {ready && !paused && (
+            <>
+              {config.name}. {stats.score} {config.unit.toLowerCase()}.
+              {stats.lives !== undefined && " Lives remaining: " + stats.lives + "."}
+              {stats.perfect && " Perfect!"}
+              {stats.farm && (
+                <>
+                  {" "}
+                  {sites[stats.farm.index]?.name}. {stats.farm.ready} ready to harvest.
+                </>
+              )}
+            </>
+          )}
+        </p>
         {ready && !paused && stats.farm && (
           <FarmPanel
             info={stats.farm}
@@ -181,6 +430,11 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
         {ready && !paused && !stats.farm && (
           <div className="arcade-score">
             {config.unit} <b>{stats.score}</b>
+            {id === "bloom" && stats.score > expiredPop && (
+              <span key={stats.score} className="bloom-pop" aria-hidden="true">
+                +1
+              </span>
+            )}
             {stats.lives !== undefined && (
               <span aria-label={stats.lives + " lives"} className="flex gap-1 text-pink-300">
                 {[1, 2, 3].map((n) => (
@@ -215,9 +469,11 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
               </>
             ) : (
               <>
-                <strong>Paused</strong>
-                {id === "farm" && <span>Your crops keep growing.</span>}
-                <button onClick={() => setPaused(false)}>Resume</button>
+                <strong>{started ? "Paused" : "Ready to play"}</strong>
+                {id === "farm" && <span>Ferries and crops keep going.</span>}
+                <button ref={startButton} onClick={resume}>
+                  {started ? "Resume" : "Start game"}
+                </button>
               </>
             )}
           </div>
