@@ -169,7 +169,7 @@ test("workspace and study tools collapse independently", async ({ page }) => {
 });
 
 const surfaceHues = {
-  "clean-slate": 242,
+  "clean-slate": 0,
   "cozy-room": 13,
   "greenhouse-studio": 180,
   "mountain-observatory": 280,
@@ -196,7 +196,7 @@ for (const mode of ["light", "dark"]) {
         await expect(page.locator("html")).toHaveAttribute("data-theme", preset);
         const isCleanSlate = preset === "clean-slate";
         const tones = isCleanSlate
-          ? { light: "0.987 0.004", dark: "0.245 0.018" }
+          ? { light: "1 0", dark: "0.2 0" }
           : { light: "0.96 0.014", dark: "0.285 0.023" };
         const opacity = isCleanSlate ? "" : " / 0.96";
         const tone = tones[mode];
