@@ -52,7 +52,7 @@ Open the URL printed by Vite. Go to `/visualizations/binary-search?step=2` for a
 
 | Command            | Purpose                                                               |
 | ------------------ | --------------------------------------------------------------------- |
-| `npm test`         | Run the progress, visualization, and authentication regression suites |
+| `npm test`         | Run community program, product metrics, data safety, cross-tab, visualization, and authentication tests |
 | `npx tsc --noEmit` | Check TypeScript                                                      |
 | `npm run lint`     | Run ESLint                                                            |
 | `npm run build`    | Build the client and Nitro server bundle                              |
