@@ -124,7 +124,7 @@ export function Arcade() {
   }, []);
   return (
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm motion-safe:animate-in motion-safe:fade-in" />
+      <Dialog.Overlay className="fixed inset-0 z-50 bg-overlay backdrop-blur-sm motion-safe:animate-in motion-safe:fade-in" />
       <Dialog.Content
         className="arcade"
         data-playing={!!game}

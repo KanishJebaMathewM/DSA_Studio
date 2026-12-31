@@ -508,7 +508,7 @@ export function Game2048({
           }}
         >
           <AlertDialogPrimitive.Portal>
-            <AlertDialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-slate-950/55 backdrop-blur-xs" />
+            <AlertDialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-overlay backdrop-blur-xs" />
             <AlertDialogPrimitive.Content
               className="fixed left-1/2 top-1/2 z-[61] grid w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border border-border bg-card p-5 text-card-foreground shadow-2xl focus:outline-none"
               onOpenAutoFocus={(event) => {

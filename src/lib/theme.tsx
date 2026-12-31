@@ -52,8 +52,8 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: "Sculpted apricot sandstone paired with a cool, sea-glass teal accent.",
     hasArtwork: true,
     accentColor: {
-      light: "#176B62",
-      dark: "#78D8C0",
+      light: "oklch(0.49 0.145 174)",
+      dark: "oklch(0.77 0.13 174)",
     },
     background: {
       light: "/themes/cozy-room/day.webp",
@@ -71,8 +71,8 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: "A misty cedar valley reflected in still water, from sunrise to moonlight.",
     hasArtwork: true,
     accentColor: {
-      light: "#059669",
-      dark: "#34D399",
+      light: "oklch(0.49 0.145 155)",
+      dark: "oklch(0.77 0.13 155)",
     },
     background: {
       light: "/themes/greenhouse-studio/day.webp",
@@ -90,8 +90,8 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: "Cobalt glass and quiet rail platforms at sunrise and after dark.",
     hasArtwork: true,
     accentColor: {
-      light: "#2563EB",
-      dark: "#81B6EC",
+      light: "oklch(0.49 0.145 250)",
+      dark: "oklch(0.77 0.13 250)",
     },
     background: {
       light: "/themes/mountain-observatory/day.webp",
@@ -109,8 +109,8 @@ export const THEME_PRESETS: ThemePreset[] = [
     description: "Classic distraction-free dark and light surfaces without illustration.",
     hasArtwork: false,
     accentColor: {
-      light: "#4F46E5",
-      dark: "#6366F1",
+      light: "oklch(0.49 0.145 271)",
+      dark: "oklch(0.77 0.13 271)",
     },
   },
 ];

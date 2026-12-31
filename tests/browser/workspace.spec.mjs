@@ -137,7 +137,7 @@ for (const mode of ["light", "dark"]) {
       }, preset);
       await page.reload();
       await expect(page.locator("html")).toHaveAttribute("data-theme", preset);
-      const tone = mode === "light" ? "0.96 0.014" : "0.285 0.023";
+      const tone = mode === "light" ? "0.965 0.014" : "0.33 0.025";
       const opacity = preset === "clean-slate" ? "" : " / 0.96";
       const surface = `oklch(${tone} ${hue}${opacity})`;
       await expect(progress).toHaveCSS("background-color", surface);

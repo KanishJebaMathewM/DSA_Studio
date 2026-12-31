@@ -45,7 +45,7 @@ export function VisualizationDialog({
             expanded.dispatchEvent(new Event("cancel", { bubbles: true, cancelable: true }));
           }
         }}
-        className="max-h-[92vh] w-[calc(100%-1rem)] max-w-3xl overflow-y-auto p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-6 bg-white dark:bg-surface text-slate-900 dark:text-foreground border border-border shadow-2xl"
+        className="max-h-[92vh] w-[calc(100%-1rem)] max-w-3xl overflow-y-auto p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-6 bg-popover text-popover-foreground border border-border shadow-2xl"
       >
         <DialogHeader className="space-y-2 border-b border-border/60 pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
