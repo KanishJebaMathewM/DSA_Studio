@@ -24,11 +24,7 @@ repository; the external textures and data sources are attributed above.
 
 ## Loading and cleanup
 
-After a player selects a 3D game, the Arcade dynamically imports `./engine`.
-For Pocket Earth it also dynamically imports `./farm/farm`. Those modules,
-including Three.js, are deferred until game selection. The Arcade statically
-imports the `garden` data and `FarmPanel`, so those parts are included with the
-Arcade module and are not deferred until Pocket Earth is selected.
+After a player selects a 3D game, the Arcade dynamically imports `./engine`. For Pocket Earth, it also dynamically imports `./farm/farm`. Dynamic imports defer module execution until the corresponding game is selected. However, the service worker precaches emitted JavaScript assets, including game chunks, before game selection, so downloading those chunks is not necessarily deferred. The Arcade statically imports the `garden` data and `FarmPanel`, so those parts are included with the Arcade module and are not deferred until Pocket Earth is selected.
 
 The game engine starts a requestAnimationFrame loop and registers keyboard,
 pointer, WebGL context, and resize observer handlers on the active canvas. Its
@@ -41,9 +37,7 @@ the animation frame and resuming starts it again.
 Keyboard and pointer input are handled on the focused game canvas; the game
 also provides button controls in its HUD for touch users. The engine reads the
 reduced-motion preference and pauses on launch when it is enabled; game scene
-motion also checks that preference. The dynamic imports defer the renderer and
-Three.js, while the statically imported garden data and panel remain in the
-Arcade module. A production bundle measurement still needs a local build.
+motion also checks that preference.The dynamic imports defer execution of the renderer and Three.js until the corresponding game is selected. However, the service worker precaches emitted JavaScript assets, including game chunks, before game selection, so their downloads are not necessarily deferred. The statically imported garden data and panel remain in the Arcade module. A production bundle measurement still needs a local build.
 
 ## Verification checklist
 
