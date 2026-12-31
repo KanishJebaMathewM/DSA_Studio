@@ -246,6 +246,45 @@ describe("live-data fallback states", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("ignores repeated clicks while advancing to the next problem", () => {
+    const DashboardPage = DashboardRoute.options.component!;
+    let progress: ProgressMap = {};
+    const listeners = new Set<() => void>();
+    const snapshot = { progress, status: "idle" as const };
+    const repository = {
+      getSnapshot: () => snapshot,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      patch: vi.fn((id: string, changes: Partial<ProgressEntry>) => {
+        progress = { ...progress, [id]: { ...progressEntry(), ...progress[id], ...changes } };
+        snapshot.progress = progress;
+        listeners.forEach((listener) => listener());
+        return true;
+      }),
+    } as unknown as NonNullable<React.ContextType<typeof ProgressAccessContext>>["repository"];
+
+    render(
+      <ProgressAccessContext.Provider value={{ owner: "account:test", ready: true, repository }}>
+        <DashboardPage />
+      </ProgressAccessContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Mark solved/i }));
+    expect(repository.patch).toHaveBeenCalledTimes(1);
+    expect(repository.patch).toHaveBeenCalledWith(
+      "fizz-buzz",
+      expect.objectContaining({ completed: true }),
+    );
+    expect(screen.getByRole("link", { name: /Start solving/i }).getAttribute("href")).not.toBe(
+      "https://leetcode.com/problems/fizz-buzz/",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Mark solved/i }), { detail: 2 });
+    expect(repository.patch).toHaveBeenCalledTimes(1);
+  });
+
   it("shows a save error when marking the up-next problem solved fails", () => {
     const DashboardPage = DashboardRoute.options.component!;
     const repository = createMockRepository({});

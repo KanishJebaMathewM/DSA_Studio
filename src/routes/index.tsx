@@ -1,6 +1,6 @@
 import { useReviewDay } from "@/hooks/use-review-day";
 import { isDue } from "@/lib/revision-schedule";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Check, ExternalLink } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -59,6 +59,7 @@ function Dashboard() {
   const { query, setQuery } = useGlobalSearch();
   const [showAllProblems, setShowAllProblems] = useState(false);
   const [markFailedId, setMarkFailedId] = useState<string | null>(null);
+  const lastMarkedAt = useRef(0);
   const q = query.trim().toLowerCase();
 
   const total = UNIQUE_PROBLEM_IDS.length;
@@ -276,11 +277,15 @@ function Dashboard() {
                         type="button"
                         variant="outline"
                         className="h-12 text-fluid-base"
-                        onClick={() => {
+                        onClick={(event) => {
+                          const now = Date.now();
+                          // Ignore the second click of a double click after the card advances.
+                          if (event.detail > 1 || now - lastMarkedAt.current < 500) return;
                           if (!progressActions.markCompleted(nextProblem.id)) {
                             setMarkFailedId(nextProblem.id);
                             return;
                           }
+                          lastMarkedAt.current = now;
                           setMarkFailedId(null);
                         }}
                       >
