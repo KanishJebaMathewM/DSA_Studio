@@ -1,7 +1,8 @@
-﻿import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, renderHook, act } from "@testing-library/react";
+﻿import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, renderHook, act, screen } from "@testing-library/react";
 import { ALL_PLACEMENTS, getProblem } from "@/data/problems";
-import { defaultEntry } from "@/lib/progress-store";
+import { ReviewRatings } from "@/components/ReviewRatings";
+import { defaultEntry, useProgress, useProgressActions } from "@/lib/progress-store";
 import {
   buildStudyPlan,
   parseStudySession,
@@ -15,7 +16,9 @@ const options: StudyOptions = { mode: "mixed", topic: "all", difficulty: "all", 
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   sessionStorage.clear();
+  vi.useRealTimers();
 });
 
 describe("buildStudyPlan", () => {
@@ -133,5 +136,37 @@ describe("persisted study sessions", () => {
     expect(guest.result.current.session).toEqual(session);
     act(() => guest.result.current.save(null));
     expect(sessionStorage.getItem(studySessionKey("guest"))).toBeNull();
+  });
+
+  it("persists click-time schedule when rating through the Study rating flow across midnight", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 23, 23, 59, 59));
+
+    function StudyRatingHarness() {
+      const progress = useProgress();
+      const { markReviewed } = useProgressActions();
+      return (
+        <ReviewRatings
+          title="Two Sum"
+          entry={progress["gfg-dfs"]}
+          disabled={false}
+          onRate={(rating) => markReviewed("gfg-dfs", rating)}
+        />
+      );
+    }
+
+    const { unmount } = render(<StudyRatingHarness />);
+    const goodBtn = screen.getByRole("button", { name: /Good In 3 days · 26 December 2026/ });
+
+    const clickTime = new Date(2026, 11, 24, 0, 0, 1);
+    vi.setSystemTime(clickTime);
+    act(() => {
+      fireEvent.click(goodBtn);
+    });
+
+    const saved = JSON.parse(localStorage.getItem("dsa-sheet-progress-v1") || "{}");
+    expect(saved["gfg-dfs"].nextReviewAt).toBe("2026-12-27");
+    expect(saved["gfg-dfs"].lastRevisedAt).toBe(clickTime.toISOString());
+    unmount();
   });
 });

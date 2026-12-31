@@ -10,13 +10,18 @@ export function useReviewDay() {
       const now = new Date();
       setToday(reviewDay(now));
       const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-      timer = setTimeout(refresh, midnight.getTime() - now.getTime());
+      timer = setTimeout(refresh, Math.max(1, midnight.getTime() - now.getTime()));
+    }
+    function onVisibilityChange() {
+      if (document.visibilityState === "visible") refresh();
     }
     refresh();
     window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       clearTimeout(timer);
       window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, []);
   return today;

@@ -296,7 +296,7 @@ describe("RevisionPage queue groups and rating preview", () => {
     expect(saved["p-legacy"].nextReviewAt).toBe("2026-12-26");
   });
 
-  it("persists the exact previewed date even when the clock crosses midnight before clicking", () => {
+  it("uses the click-time local day for nextReviewAt and lastRevisedAt when clicked after midnight", () => {
     vi.setSystemTime(new Date(2026, 11, 23, 23, 59, 59));
     seedStorage({
       "p-legacy": { needsRevision: true, nextReviewAt: null },
@@ -309,7 +309,7 @@ describe("RevisionPage queue groups and rating preview", () => {
       name: /Good In 3 days · 26 December 2026/,
     })[0];
 
-    // Advance the clock past midnight without triggering a re-render
+    // Advance the clock past midnight without re-rendering before clicking
     const clickTime = new Date(2026, 11, 24, 0, 0, 1);
     vi.setSystemTime(clickTime);
     act(() => {
@@ -317,8 +317,31 @@ describe("RevisionPage queue groups and rating preview", () => {
     });
 
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-    expect(saved["p-legacy"].nextReviewAt).toBe("2026-12-26");
+    expect(saved["p-legacy"].nextReviewAt).toBe("2026-12-27");
     expect(saved["p-legacy"].lastRevisedAt).toBe(clickTime.toISOString());
+  });
+
+  it("refreshes the visible rating preview automatically when local midnight passes", () => {
+    vi.setSystemTime(new Date(2026, 11, 23, 23, 59, 59));
+    seedStorage({
+      "p-legacy": { needsRevision: true, nextReviewAt: null },
+    });
+
+    render(<RevisionPage />);
+
+    const dueToday = screen.getByRole("region", { name: /Due today \(1\)/i });
+    expect(
+      within(dueToday).getAllByRole("button", { name: /Good In 3 days · 26 December 2026/ }).length,
+    ).toBeGreaterThan(0);
+
+    // Advance timers across local midnight so useReviewDay() triggers a re-render
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    expect(
+      within(dueToday).getAllByRole("button", { name: /Good In 3 days · 27 December 2026/ }).length,
+    ).toBeGreaterThan(0);
   });
 
   it("records click-time lastRevisedAt for a delayed click within the same day", () => {
