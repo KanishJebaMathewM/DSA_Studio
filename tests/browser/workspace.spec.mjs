@@ -169,7 +169,7 @@ test("workspace and study tools collapse independently", async ({ page }) => {
 });
 
 const surfaceHues = {
-  "clean-slate": null,
+  "clean-slate": 0,
   "cozy-room": 32,
   "greenhouse-studio": 152,
   "mountain-observatory": 258,
