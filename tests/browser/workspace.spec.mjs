@@ -202,7 +202,11 @@ for (const mode of ["light", "dark"]) {
         const tone = tones[mode];
         const surface = `oklch(${tone} ${hue}${opacity})`;
         await expect(progress).toHaveCSS("background-color", surface);
-        await expect(banner).not.toHaveCSS("background-color", surface);
+        if (isCleanSlate) {
+          await expect(banner).toHaveCSS("background-color", surface);
+        } else {
+          await expect(banner).not.toHaveCSS("background-color", surface);
+        }
       }
     },
   );
