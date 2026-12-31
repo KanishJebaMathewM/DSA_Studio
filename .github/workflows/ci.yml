@@ -39,6 +39,9 @@ jobs:
       - name: Run unit & regression tests
         run: npm test
 
+      - name: Run revision schedule tests in DST timezone
+        run: TZ=America/New_York npx vitest run tests/revision-schedule.test.tsx
+
       - name: Build production bundle
         run: npm run build
 
