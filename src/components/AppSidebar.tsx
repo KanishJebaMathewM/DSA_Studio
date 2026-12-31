@@ -106,11 +106,13 @@ const sectionLabelClass =
   "h-8 px-2.5 text-xs font-semibold tracking-wide text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden pointer-coarse:h-9";
 
 function SidebarSection({
+  accent,
   label,
   open,
   onOpenChange,
   children,
 }: {
+  accent: "forest" | "amber";
   label: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -120,7 +122,7 @@ function SidebarSection({
   const expanded = open || (state === "collapsed" && !isMobile);
 
   return (
-    <nav aria-label={label}>
+    <nav aria-label={label} data-studio-accent={accent}>
       <Collapsible open={expanded} onOpenChange={onOpenChange}>
         <SidebarGroup className="p-0">
           <SidebarGroupLabel
@@ -206,7 +208,12 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent className="gap-1 px-2 pt-2 pb-2">
-        <SidebarSection label="Workspace" open={workspaceOpen} onOpenChange={setWorkspaceOpen}>
+        <SidebarSection
+          accent="forest"
+          label="Workspace"
+          open={workspaceOpen}
+          onOpenChange={setWorkspaceOpen}
+        >
           <SidebarMenu>
             {workspaceLinks.map(({ to, label, icon: Icon }) => (
               <SidebarMenuItem key={to}>
@@ -221,7 +228,12 @@ export function AppSidebar() {
           </SidebarMenu>
         </SidebarSection>
 
-        <SidebarSection label="Study tools" open={studyToolsOpen} onOpenChange={setStudyToolsOpen}>
+        <SidebarSection
+          accent="amber"
+          label="Study tools"
+          open={studyToolsOpen}
+          onOpenChange={setStudyToolsOpen}
+        >
           <SidebarMenu>
             {studyToolLinks.map(({ to, label, icon: Icon }) => (
               <SidebarMenuItem key={to}>
@@ -236,7 +248,11 @@ export function AppSidebar() {
           </SidebarMenu>
         </SidebarSection>
 
-        <nav aria-label="Topics" className="mt-1 border-t border-sidebar-border pt-1">
+        <nav
+          aria-label="Topics"
+          data-studio-accent="clay"
+          className="mt-1 border-t border-sidebar-border pt-1"
+        >
           <SidebarGroup className="p-0">
             <SidebarGroupLabel className={sectionLabelClass}>Topics</SidebarGroupLabel>
             <SidebarGroupContent>
