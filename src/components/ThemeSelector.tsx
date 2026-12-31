@@ -16,6 +16,7 @@ export function ThemeSelector() {
     mode,
     preset,
     isArtworkEnabled,
+    isSnowfallEnabled,
     isPreferenceRestored,
     customBackgroundUrl,
     hasCustomBackground,
@@ -23,6 +24,7 @@ export function ThemeSelector() {
     setPreset,
     cyclePreset,
     setIsArtworkEnabled,
+    setIsSnowfallEnabled,
     setCustomBackground,
     removeCustomBackground,
   } = useTheme();
@@ -316,6 +318,23 @@ export function ThemeSelector() {
               />
             </div>
           )}
+
+          {/* Snowfall Effect (independent of the artwork background) */}
+          <div className="mt-3 flex items-center justify-between gap-2 border-t pt-3">
+            <div className="space-y-0.5">
+              <Label htmlFor="snowfall-toggle" className="text-xs font-medium cursor-pointer">
+                Snowfall
+              </Label>
+              <p className="text-[10px] text-muted-foreground">
+                Add a gentle snowfall to the study atmosphere.
+              </p>
+            </div>
+            <Switch
+              id="snowfall-toggle"
+              checked={isSnowfallEnabled}
+              onCheckedChange={setIsSnowfallEnabled}
+            />
+          </div>
 
           <div className="mt-3 space-y-2.5 border-t pt-3">
             <div className="flex items-center justify-between gap-2">

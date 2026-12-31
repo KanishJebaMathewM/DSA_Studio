@@ -12,8 +12,7 @@ import type { ReactNode } from "react";
 
 import { ThemeProvider, useTheme } from "@/lib/theme";
 import { ThemeBackground } from "@/components/ThemeBackground";
-import { AppSidebar } from "@/components/AppSidebar";
-import { SidebarProvider } from "@/components/ui/sidebar";
+import { ThemeSelector } from "@/components/ThemeSelector";
 
 const SNOWFALL_KEY = "dsa-studio-snowfall-enabled";
 
@@ -48,14 +47,6 @@ function renderWithTheme(ui: ReactNode) {
   return render(<ThemeProvider>{ui}</ThemeProvider>);
 }
 
-function renderWithSidebar(ui: ReactNode) {
-  return render(
-    <ThemeProvider>
-      <SidebarProvider defaultOpen>{ui}</SidebarProvider>
-    </ThemeProvider>,
-  );
-}
-
 beforeEach(() => {
   localStorage.removeItem(SNOWFALL_KEY);
   stubDefaultMotion();
@@ -74,36 +65,41 @@ describe("snowfall preference regressions", () => {
     });
     expect(result.current.isSnowfallEnabled).toBe(false);
 
-    renderWithSidebar(
+    renderWithTheme(
       <>
-        <AppSidebar />
+        <ThemeSelector />
         <ThemeBackground />
       </>,
     );
 
-    const snow = screen.getByRole("button", { name: /Snow/i });
-    expect(snow.getAttribute("aria-pressed")).toBe("false");
+    // Open the Theme Library so the Snowfall switch is in the DOM.
+    fireEvent.click(screen.getByRole("button", { name: /Open theme library/i }));
+
+    const snow = screen.getByRole("switch", { name: /Snowfall/i });
+    expect(snow.getAttribute("aria-checked")).toBe("false");
     expect(document.querySelector(".snowfall-layer")).toBeNull();
   });
 
   it("pauses and resumes the snowfall layer on document visibility change", async () => {
-    renderWithSidebar(
+    renderWithTheme(
       <>
-        <AppSidebar />
+        <ThemeSelector />
         <ThemeBackground />
       </>,
     );
 
-    const snow = screen.getByRole("button", { name: /Snow/i });
+    fireEvent.click(screen.getByRole("button", { name: /Open theme library/i }));
+
+    const snow = screen.getByRole("switch", { name: /Snowfall/i });
     await waitFor(() => {
-      expect(snow.getAttribute("aria-pressed")).toBe("false");
+      expect(snow.getAttribute("aria-checked")).toBe("false");
     });
 
     // Enable snowfall through the actual toggle.
     act(() => {
       fireEvent.click(snow);
     });
-    expect(snow.getAttribute("aria-pressed")).toBe("true");
+    expect(snow.getAttribute("aria-checked")).toBe("true");
 
     const layer = await waitFor(() => {
       const node = document.querySelector(".snowfall-layer");
@@ -148,34 +144,38 @@ describe("snowfall preference regressions", () => {
   });
 
   it("persists the enabled preference in localStorage and restores it after a reload", async () => {
-    renderWithSidebar(
+    renderWithTheme(
       <>
-        <AppSidebar />
+        <ThemeSelector />
         <ThemeBackground />
       </>,
     );
 
-    const snow = screen.getByRole("button", { name: /Snow/i });
-    expect(snow.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: /Open theme library/i }));
+
+    const snow = screen.getByRole("switch", { name: /Snowfall/i });
+    expect(snow.getAttribute("aria-checked")).toBe("false");
 
     act(() => {
       fireEvent.click(snow);
     });
-    expect(snow.getAttribute("aria-pressed")).toBe("true");
+    expect(snow.getAttribute("aria-checked")).toBe("true");
     expect(localStorage.getItem(SNOWFALL_KEY)).toBe("true");
 
     // Simulate a page reload: unmount everything, then remount.
     cleanup();
-    renderWithSidebar(
+    renderWithTheme(
       <>
-        <AppSidebar />
+        <ThemeSelector />
         <ThemeBackground />
       </>,
     );
 
-    const snowAgain = screen.getByRole("button", { name: /Snow/i });
+    fireEvent.click(screen.getByRole("button", { name: /Open theme library/i }));
+
+    const snowAgain = screen.getByRole("switch", { name: /Snowfall/i });
     await waitFor(() => {
-      expect(snowAgain.getAttribute("aria-pressed")).toBe("true");
+      expect(snowAgain.getAttribute("aria-checked")).toBe("true");
     });
     expect(localStorage.getItem(SNOWFALL_KEY)).toBe("true");
     await waitFor(() => {
@@ -186,23 +186,25 @@ describe("snowfall preference regressions", () => {
   it("suppresses the snowfall animation under prefers-reduced-motion: reduce", async () => {
     const { set } = stubMotion(true);
 
-    renderWithSidebar(
+    renderWithTheme(
       <>
-        <AppSidebar />
+        <ThemeSelector />
         <ThemeBackground />
       </>,
     );
 
-    const snow = screen.getByRole("button", { name: /Snow/i });
+    fireEvent.click(screen.getByRole("button", { name: /Open theme library/i }));
+
+    const snow = screen.getByRole("switch", { name: /Snowfall/i });
     await waitFor(() => {
-      expect(snow.getAttribute("aria-pressed")).toBe("false");
+      expect(snow.getAttribute("aria-checked")).toBe("false");
     });
 
-    // Enable snowfall through the actual preference mechanism (the sidebar toggle).
+    // Enable snowfall through the actual preference mechanism (the Theme Library switch).
     act(() => {
       fireEvent.click(snow);
     });
-    expect(snow.getAttribute("aria-pressed")).toBe("true");
+    expect(snow.getAttribute("aria-checked")).toBe("true");
     expect(localStorage.getItem(SNOWFALL_KEY)).toBe("true");
 
     // Even though the preference is enabled, reduced motion suppresses the layer.

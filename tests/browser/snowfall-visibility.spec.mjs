@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-// The Snow toggle lives in the sidebar footer, which is only visible on desktop
-// viewports. This test targets the desktop project only.
+// The Snow toggle lives in the Theme Library popover (compact mobile layout).
 test.describe("snowfall visibility pause (desktop)", () => {
   test.use({ viewport: { width: 1440, height: 900 }, hasTouch: false, isMobile: false });
 
@@ -10,13 +9,18 @@ test.describe("snowfall visibility pause (desktop)", () => {
   }) => {
     await page.goto("/", { waitUntil: "networkidle" });
 
-    // Wait for the Snow sidebar toggle to hydrate before interacting with it.
-    const snowToggle = page.getByRole("button", { name: /Snow/i });
+    // Open the Theme Library popover.
+    const themeLibraryTrigger = page.getByRole("button", { name: /Open theme library/i });
+    await expect(themeLibraryTrigger).toBeVisible();
+    await themeLibraryTrigger.click();
+
+    // Wait for the Snowfall switch to hydrate before interacting with it.
+    const snowToggle = page.getByRole("switch", { name: /Snowfall/i });
     await expect(snowToggle).toBeVisible();
 
-    await expect(snowToggle).toHaveAttribute("aria-pressed", "false");
+    await expect(snowToggle).toHaveAttribute("aria-checked", "false");
     await snowToggle.click();
-    await expect(snowToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(snowToggle).toHaveAttribute("aria-checked", "true");
 
     const snowfallLayer = page.locator(".snowfall-layer");
     const particle = page.locator(".snow-particle").first();
