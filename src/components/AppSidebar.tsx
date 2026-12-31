@@ -136,11 +136,14 @@ function SidebarSection({
               {label}
               <ChevronRight
                 aria-hidden="true"
-                className="group-aria-expanded/section:rotate-90 motion-safe:transition-transform"
+                className="group-aria-expanded/section:rotate-90 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out"
               />
             </CollapsibleTrigger>
           </SidebarGroupLabel>
-          <CollapsibleContent asChild>
+          <CollapsibleContent
+            asChild
+            className="overflow-hidden motion-safe:data-[state=open]:animate-collapsible-down motion-safe:data-[state=closed]:animate-collapsible-up"
+          >
             <SidebarGroupContent>{children}</SidebarGroupContent>
           </CollapsibleContent>
         </SidebarGroup>
