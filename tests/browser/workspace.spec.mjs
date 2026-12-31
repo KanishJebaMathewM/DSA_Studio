@@ -186,9 +186,9 @@ for (const mode of ["light", "dark"]) {
 
       const banner = page.getByRole("banner");
       const backdrop = page.locator(".workspace-backdrop");
-      const cleanSlateCanvas = mode === "dark" ? "rgb(0, 0, 0)" : "rgb(255, 255, 255)";
-      const cleanSlateSurface = mode === "dark" ? "rgb(17, 17, 17)" : "rgb(248, 248, 248)";
-      const cleanSlateCard = mode === "dark" ? "rgb(13, 13, 13)" : "rgb(255, 255, 255)";
+      const cleanSlateCanvas = mode === "dark" ? "rgb(21, 21, 21)" : "rgb(255, 255, 255)";
+      const cleanSlateSurface = mode === "dark" ? "rgb(37, 37, 37)" : "rgb(246, 246, 246)";
+      const cleanSlateCard = mode === "dark" ? "rgb(32, 32, 32)" : "rgb(255, 255, 255)";
       const palette =
         mode === "dark"
           ? ["rgb(167, 214, 176)", "rgb(237, 193, 131)", "rgb(240, 173, 161)"]
@@ -252,7 +252,7 @@ for (const mode of ["light", "dark"]) {
       await expect(nextMode).toHaveAttribute("aria-pressed", "true");
       await expect(preview).toHaveCSS(
         "background-color",
-        mode === "dark" ? "rgb(255, 255, 255)" : "rgb(0, 0, 0)",
+        mode === "dark" ? "rgb(255, 255, 255)" : "rgb(21, 21, 21)",
       );
       await expect(
         library.locator(

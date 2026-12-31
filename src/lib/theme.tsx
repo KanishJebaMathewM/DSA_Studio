@@ -48,8 +48,8 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: "clean-slate",
     name: "Clean Slate",
-    tagline: "Black & White",
-    description: "Soft forest, amber, and clay accents on white and black surfaces.",
+    tagline: "White & Charcoal",
+    description: "Soft forest, amber, and clay accents on white and charcoal surfaces.",
     hasArtwork: false,
     accentColor: {
       light: "#416A4D",
