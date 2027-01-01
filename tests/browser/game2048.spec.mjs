@@ -136,8 +136,12 @@ test("open 2048 from Arcade without WebGL, play, trap focus, cancel Escape, and 
   await page.keyboard.press("Shift+Tab");
   await expect(confirmBtn).toBeFocused();
 
-  await page.keyboard.press("Escape");
+  // Holding Escape must dismiss only the confirmation, even after focus returns to the board.
+  await page.keyboard.down("Escape");
   await expect(alertDialog).toHaveCount(0);
+  await expect(board).toBeFocused();
+  await page.keyboard.down("Escape");
+  await page.keyboard.up("Escape");
   await expect(board).toBeVisible();
   await expect(board).toBeFocused();
 
