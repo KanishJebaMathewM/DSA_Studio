@@ -169,11 +169,41 @@ test("workspace and study tools collapse independently", async ({ page }) => {
 });
 
 const surfaceHues = {
-  "clean-slate": 0,
+  "clean-slate": null,
   "cozy-room": 32,
   "greenhouse-studio": 152,
   "mountain-observatory": 258,
 };
+
+// Resolve a design token the way the browser renders it, instead of copying
+// its current value into the test. Palette tweaks then only need the token
+// to stay neutral, not an exact colour string to be updated in two places.
+async function resolvedTokenColors(page, tokens) {
+  return page.evaluate((names) => {
+    const probe = document.createElement("div");
+    document.body.append(probe);
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const resolved = {};
+    for (const name of names) {
+      probe.style.backgroundColor = `var(${name})`;
+      const color = getComputedStyle(probe).backgroundColor;
+      let channelSpread = null;
+      if (context) {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+        channelSpread = Math.max(red, green, blue) - Math.min(red, green, blue);
+      }
+      resolved[name] = { color, channelSpread };
+    }
+    probe.remove();
+    return resolved;
+  }, tokens);
+}
 
 for (const mode of ["light", "dark"]) {
   test(
@@ -189,11 +219,8 @@ for (const mode of ["light", "dark"]) {
       const slate = {
         light: {
           canvas: "rgb(239, 239, 235)",
-          surface: "rgb(250, 251, 247)",
-          card: "rgb(253, 253, 249)",
           hero: "rgb(36, 57, 52)",
           accent: "rgb(37, 73, 65)",
-          selected: "rgb(224, 237, 207)",
           goalIcon: "rgb(181, 216, 237)",
           goalSurface: "rgb(222, 237, 247)",
           stats: {
@@ -205,11 +232,8 @@ for (const mode of ["light", "dark"]) {
         },
         dark: {
           canvas: "rgb(24, 28, 29)",
-          surface: "rgb(35, 41, 42)",
-          card: "rgb(37, 43, 44)",
           hero: "rgb(38, 61, 54)",
           accent: "rgb(181, 217, 176)",
-          selected: "rgb(44, 65, 49)",
           goalIcon: "rgb(53, 83, 106)",
           goalSurface: "rgb(37, 54, 64)",
           stats: {
@@ -230,20 +254,36 @@ for (const mode of ["light", "dark"]) {
         }, preset);
         await page.reload();
         await expect(page.locator("html")).toHaveAttribute("data-theme", preset);
+        await expect(banner).toBeVisible();
+        await expect(progress).toBeVisible();
         const isCleanSlate = preset === "clean-slate";
-        const tones = isCleanSlate
-          ? { light: "1 0", dark: "0.2 0" }
-          : { light: "0.975 0.01", dark: "0.245 0.017" };
-        const opacity = isCleanSlate ? "" : " / 0.96";
-        const tone = tones[mode];
-        const surface = `oklch(${tone} ${hue}${opacity})`;
+        let cleanSlateTokens = null;
+        let surface;
+        if (isCleanSlate) {
+          cleanSlateTokens = await resolvedTokenColors(page, [
+            "--canvas",
+            "--surface",
+            "--sidebar-accent",
+          ]);
+          for (const [token, { color, channelSpread }] of Object.entries(cleanSlateTokens)) {
+            expect(
+              channelSpread,
+              `${token} should stay neutral in ${mode} mode, got ${color}`,
+            ).not.toBeNull();
+            expect(
+              channelSpread,
+              `${token} should stay neutral in ${mode} mode, got ${color}`,
+            ).toBeLessThanOrEqual(12);
+          }
+          surface = cleanSlateTokens["--surface"].color;
+        } else {
+          const tone = mode === "dark" ? "0.245 0.017" : "0.975 0.01";
+          surface = `oklch(${tone} ${hue} / 0.96)`;
+        }
         await expect(progress).toHaveCSS("background-color", surface);
         await expect(backdrop).toHaveCSS("background-image", "none");
         if (isCleanSlate) {
-          await expect(backdrop).toHaveCSS(
-            "background-color",
-            mode === "dark" ? "oklch(0.16 0 0)" : "oklch(0.985 0 0)",
-          );
+          await expect(backdrop).toHaveCSS("background-color", cleanSlateTokens["--canvas"].color);
           await expect(banner).toHaveCSS("background-color", surface);
           await expect(banner).toHaveCSS("background-image", "none");
           const hero = page.locator(".dashboard-hero");
@@ -279,7 +319,7 @@ for (const mode of ["light", "dark"]) {
             .getByRole("link", { name: "Dashboard" });
           await expect(dashboard).toHaveCSS(
             "background-color",
-            mode === "dark" ? "oklch(0.28 0 0)" : "oklch(0.94 0 0)",
+            cleanSlateTokens["--sidebar-accent"].color,
           );
           if (mobile) await page.getByRole("button", { name: "Close sidebar" }).click();
         } else {

@@ -114,6 +114,7 @@ async function neutralTokenChroma(page) {
       "--accent",
       "--ring",
       "--canvas",
+      "--surface",
       "--sidebar",
       "--sidebar-primary",
       "--sidebar-accent",
