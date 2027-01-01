@@ -1,4 +1,4 @@
-import { isDue, reviewDay } from "./revision-schedule";
+import { isDue, isValidReviewDay, reviewDay } from "./revision-schedule";
 import { z } from "zod";
 import { ALL_PLACEMENTS, PROBLEM_MAP, type Difficulty } from "@/data/problems";
 import type { ProgressMap } from "@/lib/progress-store";
@@ -73,11 +73,13 @@ export function buildStudyPlan(
   }
   const lastReviewed = ({ problemId }: StudyItem) =>
     Date.parse(progress[problemId]?.lastRevisedAt ?? "") || 0;
+  const sortKey = (problemId: string) => {
+    const value = progress[problemId]?.nextReviewAt;
+    return isValidReviewDay(value) ? value : "";
+  };
   revision.sort(
     (a, b) =>
-      (progress[a.problemId]?.nextReviewAt ?? "").localeCompare(
-        progress[b.problemId]?.nextReviewAt ?? "",
-      ) || lastReviewed(a) - lastReviewed(b),
+      sortKey(a.problemId).localeCompare(sortKey(b.problemId)) || lastReviewed(a) - lastReviewed(b),
   );
 
   // Alternate topics while keeping each topic's original roadmap order.

@@ -145,25 +145,25 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
     if (ready && preview.length > 0) save({ version: 1, mode: options.mode, items: preview });
   }
 
-  function advance(action: "done" | "skipped" | "flag", rating?: Rating) {
-    if (!ready || !session || !current) return;
+  function advance(action: "done" | "skipped" | "flag", rating?: Rating, reviewedAt?: Date): boolean {
+    if (!ready || !session || !current) return false;
     setActionError(null);
     if (action === "done") {
       if (current.kind === "revision") {
-        if (!rating) return;
-        if (!markReviewed(current.problemId, rating)) {
+        if (!rating) return false;
+        if (!markReviewed(current.problemId, rating, reviewedAt)) {
           setActionError({
             problemId: current.problemId,
             message: "Could not save your review. Try again.",
           });
-          return;
+          return false;
         }
       } else if (!markCompleted(current.problemId)) {
         setActionError({
           problemId: current.problemId,
           message: "Could not mark this problem solved. Try again.",
         });
-        return;
+        return false;
       }
     }
     if (action === "flag" && !flagForRevision(current.problemId)) {
@@ -171,13 +171,14 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
         problemId: current.problemId,
         message: "Could not save this problem for revision. Try again.",
       });
-      return;
+      return false;
     }
     const status = action === "done" ? "done" : "skipped";
     save({
       ...session,
       items: session.items.map((item) => (item === current ? { ...item, status } : item)),
     });
+    return true;
   }
 
   const solved =
@@ -356,7 +357,7 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
                     title={problem.title}
                     entry={progress[current.problemId]}
                     disabled={!ready}
-                    onRate={(rating) => advance("done", rating)}
+                    onRate={(rating, reviewedAt) => advance("done", rating, reviewedAt)}
                   />
                 ) : (
                   <Button type="button" disabled={!ready} onClick={() => advance("done")}>
