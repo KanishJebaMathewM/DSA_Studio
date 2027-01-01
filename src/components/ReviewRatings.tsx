@@ -18,7 +18,7 @@ export function ReviewRatings({
   title: string;
   entry?: ReviewSchedule;
   disabled: boolean;
-  onRate: (rating: Rating) => boolean | void | Promise<boolean | void>;
+  onRate: (rating: Rating, reviewedAt: Date) => boolean | void | Promise<boolean | void>;
 }) {
   const renderDay = reviewDay();
   const [dayOverride, setDayOverride] = useState<string | null>(null);
@@ -62,7 +62,7 @@ export function ReviewRatings({
     setPendingRating(null);
     let result: boolean | void | Promise<boolean | void>;
     try {
-      result = onRate(rating);
+      result = onRate(rating, clickNow);
     } catch (error) {
       submittingRef.current = false;
       throw error;

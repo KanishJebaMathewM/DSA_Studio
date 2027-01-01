@@ -178,7 +178,7 @@ it("previews each interval with its absolute local calendar date and passes the 
   expect(screen.getByRole("button", { name: /Easy In 4 days · 26 December 2026/ })).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: /Good In 3 days/ }));
-  expect(onRate).toHaveBeenCalledWith("Good");
+  expect(onRate).toHaveBeenCalledWith("Good", new Date(2026, 11, 22, 23, 59, 59));
 
   // Crossing local midnight updates the previewed calendar dates
   vi.setSystemTime(new Date(2026, 11, 23, 0, 0, 1));

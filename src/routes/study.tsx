@@ -145,13 +145,13 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
     if (ready && preview.length > 0) save({ version: 1, mode: options.mode, items: preview });
   }
 
-  function advance(action: "done" | "skipped" | "flag", rating?: Rating): boolean {
+  function advance(action: "done" | "skipped" | "flag", rating?: Rating, reviewedAt?: Date): boolean {
     if (!ready || !session || !current) return false;
     setActionError(null);
     if (action === "done") {
       if (current.kind === "revision") {
         if (!rating) return false;
-        if (!markReviewed(current.problemId, rating)) {
+        if (!markReviewed(current.problemId, rating, reviewedAt)) {
           setActionError({
             problemId: current.problemId,
             message: "Could not save your review. Try again.",
@@ -357,7 +357,7 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
                     title={problem.title}
                     entry={progress[current.problemId]}
                     disabled={!ready}
-                    onRate={(rating) => advance("done", rating)}
+                    onRate={(rating, reviewedAt) => advance("done", rating, reviewedAt)}
                   />
                 ) : (
                   <Button type="button" disabled={!ready} onClick={() => advance("done")}>

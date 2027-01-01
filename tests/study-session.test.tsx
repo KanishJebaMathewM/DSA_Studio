@@ -151,9 +151,9 @@ describe("persisted study sessions", () => {
           title="Two Sum"
           entry={progress["gfg-dfs"]}
           disabled={false}
-          onRate={(rating) => {
-            onRateSpy(rating);
-            markReviewed("gfg-dfs", rating);
+          onRate={(rating, reviewedAt) => {
+            onRateSpy(rating, reviewedAt);
+            markReviewed("gfg-dfs", rating, reviewedAt);
           }}
         />
       );
@@ -357,6 +357,55 @@ describe("persisted study sessions", () => {
       fireEvent.click(hardBtn);
     });
 
+    unmount();
+  });
+
+  it("propagates captured clickNow through onRate to markReviewed even if midnight passes before persistence", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 23, 23, 59, 59));
+
+    const confirmTime = new Date(2026, 11, 24, 23, 59, 59);
+    let capturedClickTime: Date | undefined;
+
+    function MidnightRaceHarness() {
+      const progress = useProgress();
+      const { markReviewed } = useProgressActions();
+      return (
+        <ReviewRatings
+          title="Two Sum"
+          entry={progress["gfg-dfs"]}
+          disabled={false}
+          onRate={(rating, reviewedAt) => {
+            capturedClickTime = reviewedAt;
+            // Simulate system clock crossing midnight between validation in ReviewRatings and persistence
+            vi.setSystemTime(new Date(2026, 11, 25, 0, 0, 1));
+            return markReviewed("gfg-dfs", rating, reviewedAt);
+          }}
+        />
+      );
+    }
+
+    const { unmount } = render(<MidnightRaceHarness />);
+    const goodBtn = screen.getByRole("button", { name: /Good In 3 days · 26 December 2026/ });
+
+    // Stale click at Dec 24 00:00:01 refreshes preview to Dec 27 without saving
+    vi.setSystemTime(new Date(2026, 11, 24, 0, 0, 1));
+    act(() => {
+      fireEvent.click(goodBtn);
+    });
+
+    const refreshedBtn = screen.getByRole("button", { name: /Good In 3 days · 27 December 2026/ });
+
+    // Confirm at Dec 24 23:59:59; clock rolls to Dec 25 inside onRate before markReviewed runs
+    vi.setSystemTime(confirmTime);
+    act(() => {
+      fireEvent.click(refreshedBtn);
+    });
+
+    expect(capturedClickTime).toEqual(confirmTime);
+    const saved = JSON.parse(localStorage.getItem("dsa-sheet-progress-v1") || "{}");
+    expect(saved["gfg-dfs"].nextReviewAt).toBe("2026-12-27");
+    expect(saved["gfg-dfs"].lastRevisedAt).toBe(confirmTime.toISOString());
     unmount();
   });
 });
