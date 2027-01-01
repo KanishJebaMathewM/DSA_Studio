@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 
 import { AuthContext } from "../src/lib/auth/auth-context";
@@ -229,6 +229,39 @@ afterEach(() => {
 // ==========================================
 
 describe("authenticated progress integration", () => {
+  it("routes restores to the bound account and rejects stale actions after switching", async () => {
+    let restore!: ReturnType<typeof useProgressActions>["importProgress"];
+    function Capture() {
+      restore = useProgressActions().importProgress;
+      return <Probe />;
+    }
+    function tree(id: string) {
+      return (
+        <AuthContext.Provider value={auth(id)}>
+          <ProgressSyncProvider>
+            <Capture />
+          </ProgressSyncProvider>
+        </AuthContext.Provider>
+      );
+    }
+
+    const { rerender } = render(tree(USER_A));
+    await screen.findByText("private A");
+    const guestBefore = localStorage.getItem(GUEST_KEY);
+    const restoreA = restore;
+    const backup = { "two-sum": { ...defaultEntry(), notes: "restored" } };
+    expect(restoreA(backup, "replace")).toBe(false);
+    act(() => {
+      expect(restoreA(backup, "merge")).toBe(true);
+    });
+    expect(screen.getByTestId("note").textContent).toBe("restored");
+    rerender(tree(USER_B));
+    await screen.findByText("private B");
+    expect(restoreA(backup, "merge")).toBe(false);
+    expect(createOfflineQueue(USER_B, localStorage).read()).toEqual([]);
+    expect(localStorage.getItem(GUEST_KEY)).toBe(guestBefore);
+  });
+
   it("syncs an account drawing and restores it from the server for the same account", async () => {
     const first = render(<Tree id={USER_A} />);
     await waitFor(() => expect(screen.getByTestId("note").textContent).toBe("private A"));
@@ -466,6 +499,56 @@ describe("authenticated progress integration", () => {
     expect((screen.getByRole("button", { name: "Edit note" }) as HTMLButtonElement).disabled).toBe(
       true,
     );
+  });
+
+  it("keeps the row another device creates after the empty guest-transfer snapshot", async () => {
+    const uid = "00000000-0000-4000-8000-000000000099";
+    const records = new Map<string, ProgressEntry>();
+    server.set(uid, records);
+    localStorage.setItem(
+      GUEST_KEY,
+      JSON.stringify({
+        "two-sum": { ...defaultEntry(), notes: "guest" },
+      }),
+    );
+    const remote = { ...defaultEntry(), notes: "other device", whiteboard: DRAWING };
+    transport.save.mockImplementationOnce(async (operation) => {
+      // A second device wins the insert before this queued operation reaches the RPC.
+      records.set("two-sum", remote);
+      return { problemId: operation.problemId, entry: remote };
+    });
+
+    render(<Tree id={uid} />);
+    await screen.findByText("other device");
+    expect(transport.save).toHaveBeenCalledTimes(1);
+    const [operation] = transport.save.mock.calls[0];
+    expect(operation).toMatchObject({
+      guestTransfer: true,
+      expectedUserId: uid,
+      problemId: "two-sum",
+      patch: { notes: "guest" },
+    });
+    expect(operation.patch).not.toHaveProperty("whiteboard");
+    expect(screen.getByTestId("drawing").textContent).toBe(DRAWING);
+    expect(createOfflineQueue(uid, localStorage).read()).toEqual([]);
+  });
+
+  it("keeps an invalid guest transfer retryable without partially filling the account", async () => {
+    const uid = "00000000-0000-4000-8000-000000000099";
+    server.set(uid, new Map());
+    const guest = JSON.stringify({
+      valid: { ...defaultEntry(), notes: "local note" },
+      ["x".repeat(1025)]: { ...defaultEntry(), completed: true },
+    });
+    localStorage.setItem(GUEST_KEY, guest);
+    render(<Tree id={uid} />);
+    await screen.findByText(/Guest progress could not be transferred/);
+    expect(JSON.parse(localStorage.getItem("dsa-studio:guest-migrated-v1") ?? "[]")).not.toContain(
+      uid,
+    );
+    expect(createOfflineQueue(uid, localStorage).read()).toEqual([]);
+    expect(localStorage.getItem(GUEST_KEY)).toBe(guest);
+    expect(transport.save).not.toHaveBeenCalled();
   });
 
   it("skips guest migration and stays usable across remounts when localStorage.setItem fails", async () => {

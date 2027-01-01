@@ -95,6 +95,72 @@ beforeEach(() => {
 });
 
 describe("cloud progress repository", () => {
+  it("drains a durable import and a later edit when receipt storage fills up", async () => {
+    const { repository, queue, save, server } = setup();
+    expect(repository.importProgress({ a: entry(), b: entry(), c: entry() })).toBe(true);
+    queue.enqueuePatch("later", { notes: "unrelated" });
+    const admitted = createOfflineQueue(USER_A, localStorage).read();
+    expect(admitted).toHaveLength(4);
+
+    const original = Storage.prototype.setItem;
+    const rejected: string[] = [];
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      if (key.includes(":ack:")) {
+        rejected.push(key);
+        throw new DOMException("Storage full", "QuotaExceededError");
+      }
+      original.call(this, key, value);
+    });
+    try {
+      expect(await repository.sync()).toBe(true);
+      expect(rejected).toHaveLength(2);
+      expect(rejected[0]).toContain(admitted[0].id);
+      expect(save.mock.calls.map(([op]) => op.id)).toEqual(admitted.map((op) => op.id));
+      expect(server.get("later")?.notes).toBe("unrelated");
+      expect(createOfflineQueue(USER_A, localStorage).read()).toEqual([]);
+      expect(localStorage.length).toBe(0);
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it("replays only import rows without durable receipts after a reload", async () => {
+    const { repository, queue, transport, server, save } = setup();
+    const backup = { a: entry({ notes: "first" }), b: entry({ completed: true }), c: entry() };
+    expect(repository.importProgress(backup)).toBe(true);
+    const [first, second, last] = queue.read();
+    if (first.kind !== "patch" || second.kind !== "patch") throw new Error("Expected patches");
+
+    await transport.save(first);
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      throw new DOMException("Storage full", "QuotaExceededError");
+    });
+    try {
+      queue.acknowledge(first.id);
+      expect(write).toHaveBeenCalledWith(expect.stringContaining(":ack:" + first.id), "1");
+    } finally {
+      write.mockRestore();
+    }
+    await transport.save(second);
+    queue.acknowledge(second.id);
+    expect(queue.read()).toEqual([last]);
+    repository.dispose();
+
+    const reloaded = createOfflineQueue(USER_A, localStorage);
+    expect(reloaded.read()).toEqual([first, last]);
+    const resumed = createCloudRepository({ userId: USER_A, queue: reloaded, transport });
+    save.mockClear();
+    expect(await resumed.sync()).toBe(true);
+    expect(save.mock.calls.map(([op]) => op.id)).toEqual([first.id, last.id]);
+    expect(Object.fromEntries(server)).toEqual(backup);
+    expect(reloaded.read()).toEqual([]);
+    expect(localStorage.length).toBe(0);
+  });
+
   it("loads confirmed progress from the server", async () => {
     const { repository, load } = setup({
       "two-sum": entry({

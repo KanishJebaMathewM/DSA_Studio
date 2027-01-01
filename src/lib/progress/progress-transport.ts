@@ -21,6 +21,7 @@ export const supabaseProgressTransport: ProgressTransport = {
         problemId: operation.problemId,
 
         patch: operation.patch,
+        ...(operation.guestTransfer ? { guestTransfer: true as const } : {}),
       },
     });
   },

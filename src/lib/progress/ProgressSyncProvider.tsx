@@ -56,6 +56,7 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
   const userId = auth.status === "authenticated" ? (auth.user?.id ?? null) : null;
 
   const [binding, setBinding] = useState<Binding | null>(null);
+  const [failedMigration, setFailedMigration] = useState<Binding | null>(null);
   const migratedUsersRef = useRef(new Set<string>());
 
   useEffect(() => {
@@ -95,7 +96,13 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
   );
 
   useEffect(() => {
-    if (!binding || !state?.hasSynced || state.offline || state.status !== "idle") {
+    if (
+      !binding ||
+      failedMigration === binding ||
+      !state?.hasSynced ||
+      state.offline ||
+      state.status !== "idle"
+    ) {
       return;
     }
 
@@ -142,23 +149,18 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
 
       if (cancelled) return;
 
-      // Persist the migration decision only after the guest snapshot is in
-      // hand, so an interrupted read cannot consume the one-time import.
-      // A storage failure still skips automatic import to avoid re-imports.
+      // Check marker storage before admitting work, without marking this user done.
       try {
-        localStorage.setItem(GUEST_MIGRATED_KEY, JSON.stringify([...migratedIds, uid]));
+        // A different tab may have finished while IndexedDB was loading.
+        const current = localStorage.getItem(GUEST_MIGRATED_KEY) ?? "[]";
+        const ids: unknown = JSON.parse(current);
+        if (!Array.isArray(ids) || ids.includes(uid)) return;
+        localStorage.setItem(GUEST_MIGRATED_KEY, current);
       } catch {
-        // Storage may be full or restricted; skip automatic import when the
-        // migration decision cannot be persisted.
         return;
       }
 
-      // Mark migrated in memory to prevent double-run if the effect fires again
-      // before the state reflects the enqueued patches.
-      migratedUsersRef.current.add(uid);
-
-      if (!guestMap || Object.keys(guestMap).length === 0) return;
-
+      const transfer: Record<string, ProgressPatch> = Object.create(null);
       for (const [problemId, entry] of Object.entries(guestMap)) {
         if (!entry || typeof entry !== "object") continue;
         const e = entry as ProgressEntry;
@@ -179,14 +181,30 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
         if (e.interval !== undefined) patch.interval = e.interval;
         if (e.easeFactor !== undefined) patch.easeFactor = e.easeFactor;
         if (e.lastRevisedAt !== undefined) patch.lastRevisedAt = e.lastRevisedAt;
-        repo.patch(problemId, patch);
+        transfer[problemId] = patch;
+      }
+
+      // Validate and publish together. A partial transfer would make the account
+      // nonempty and prevent the next sign-in from retrying the remaining rows.
+      if (Object.keys(transfer).length && !repo.importProgress(transfer, "guest_transfer")) {
+        setFailedMigration(binding);
+        return;
+      }
+      migratedUsersRef.current.add(uid);
+      try {
+        const current = JSON.parse(localStorage.getItem(GUEST_MIGRATED_KEY) ?? "[]");
+        if (Array.isArray(current) && !current.includes(uid)) {
+          localStorage.setItem(GUEST_MIGRATED_KEY, JSON.stringify([...current, uid]));
+        }
+      } catch {
+        // The accepted batch remains queued even if marker storage became unavailable.
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [state, binding]);
+  }, [state, binding, failedMigration]);
 
   const isGuest = !userId && auth.status !== "loading" && auth.status !== "authenticated";
 
@@ -205,6 +223,32 @@ export function ProgressSyncProvider({ children }: ProgressSyncProviderProps) {
         repository,
       }}
     >
+      {repository && failedMigration === binding && (
+        <div role="alert" className="relative z-10 bg-background p-3">
+          Guest progress could not be transferred. Your data is still on this device. Sign out to
+          export your guest backup and check its problem IDs before retrying.
+        </div>
+      )}
+      {repository && state && state.skippedCount > 0 && (
+        <div role="alert" className="relative z-10 bg-background p-3">
+          {state.skippedCount} local change(s) have oversized problem IDs and cannot sync. Other
+          changes can still sync.{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => {
+              const data = JSON.stringify(repository.getSkipped(), null, 2);
+              const link = document.createElement("a");
+              link.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+              link.download = "unsynced-progress-changes.json";
+              link.click();
+              window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+            }}
+          >
+            Download skipped changes
+          </button>
+        </div>
+      )}
       {children}
     </ProgressAccessContext.Provider>
   );

@@ -75,6 +75,45 @@ async function test(name, fn) {
 
 console.log("\n🔀 Cross-tab, failed-save and notes draft tests\n");
 
+await test("failed guest imports retry when account ownership changes", async () => {
+  for (const recoverBeforeSignIn of [true, false]) {
+    const tab = await openTab();
+    const id = recoverBeforeSignIn ? "attach" : "detach";
+    quotaExceeded = true;
+    tab.progressRepo.importProgress({ [id]: validEntry("keep me") }, "merge");
+    grantAll();
+    assert.equal(saved()[id], undefined);
+    quotaExceeded = !recoverBeforeSignIn;
+    const detach = tab.attachCloudProgress({ subscribe: () => () => {} });
+    grantAll();
+    assert.equal(Boolean(saved()[id]), recoverBeforeSignIn);
+    quotaExceeded = false;
+    detach();
+    grantAll();
+    assert.equal(saved()[id].notes, "keep me");
+  }
+});
+
+await test("guest backups retain keys beyond the cloud byte limit", async () => {
+  const { progressExportSchema, progressRepo } = await openTab();
+  const accepts = (id) =>
+    progressExportSchema.safeParse({
+      version: 1,
+      progress: { [id]: validEntry() },
+    }).success;
+  assert.equal(accepts("a".repeat(1024)), true);
+  const longId = "a".repeat(1025);
+  const backup = progressExportSchema.parse({
+    version: 1,
+    progress: { [longId]: validEntry("local"), other: validEntry("also local") },
+  });
+  progressRepo.importProgress(backup.progress, "replace");
+  grantAll();
+  assert.equal(saved()[longId].notes, "local");
+  assert.equal(saved().other.notes, "also local");
+  assert.equal(accepts("\u20ac".repeat(342)), true);
+});
+
 await test("toggle flips the latest stored value, not a stale cached one", async () => {
   const a = await openTab();
   a.getAllProgress(); // prime the cache

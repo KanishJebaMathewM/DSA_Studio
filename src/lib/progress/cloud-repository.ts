@@ -64,6 +64,7 @@ export function applyOperations(
       continue;
     }
     const id = operation.problemId;
+    if (operation.guestTransfer && result[id]) continue;
     result[id] = { ...EMPTY_ENTRY, ...result[id], ...operation.patch };
   }
   return result;
@@ -122,10 +123,11 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
     }
   }
 
-  function refreshLocal(): void {
+  function refreshLocal(clearImportError = false): void {
     if (disposed) return;
     try {
-      publish(snapshot.status, snapshot.error);
+      if (clearImportError && snapshot.error === importError) publish("idle");
+      else publish(snapshot.status, snapshot.error);
     } catch {
       reportError("Unable to read pending progress.");
     }
@@ -140,6 +142,23 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
       return false;
     }
     refreshLocal();
+    return true;
+  }
+
+  const importError = "Could not queue the full backup. Check your progress before retrying.";
+
+  function importProgress(
+    progress: Record<string, ProgressPatch>,
+    source: "backup" | "guest_transfer" = "backup",
+  ): boolean {
+    if (disposed) return false;
+    try {
+      queue.enqueueImport(progress, source);
+    } catch {
+      reportError(importError);
+      return false;
+    }
+    refreshLocal(true);
     return true;
   }
 
@@ -278,6 +297,7 @@ export function createCloudRepository(options: CloudRepositoryOptions) {
 
   return {
     patch,
+    importProgress,
     reset,
     sync,
     refreshLocal,
