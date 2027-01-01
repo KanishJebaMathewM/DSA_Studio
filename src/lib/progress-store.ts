@@ -1,10 +1,4 @@
-import {
-  rateRevision,
-  scheduleFields,
-  setRevision,
-  type Rating,
-  type ReviewSchedule,
-} from "./revision-schedule.ts";
+import { rateRevision, scheduleFields, setRevision, type Rating } from "./revision-schedule.ts";
 import { z } from "zod";
 import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 
@@ -34,17 +28,9 @@ import {
   type GuestRecoveryOp,
 } from "./progress/guest-progress-indexeddb.ts";
 
-export interface ProgressEntry extends ReviewSchedule {
-  completed: boolean;
-  needsRevision: boolean;
-  bookmarked: boolean;
-  notes: string;
-  whiteboard: string;
-  completedAt: string | null;
-  lastRevisedAt: string | null;
-}
+import type { ProgressEntry, ProgressMap } from "./progress/progress.types";
 
-export type ProgressMap = Record<string, ProgressEntry>;
+export type { ProgressEntry, ProgressMap } from "./progress/progress.types";
 
 const exportEntrySchema = z.object({
   ...scheduleFields,
@@ -86,12 +72,14 @@ let activeCloud: BrowserProgressRepository | null = null;
 export interface ProgressAccess {
   owner: string;
   ready: boolean;
+  failed?: boolean;
   repository: BrowserProgressRepository | null;
 }
 
 const GUEST_ACCESS: ProgressAccess = {
   owner: "guest",
   ready: true,
+  failed: false,
   repository: null,
 };
 
@@ -1169,8 +1157,8 @@ export function useProgressActions() {
         apply(id, (entry) => setRevision(!entry.needsRevision));
       },
 
-      markCompleted(id: string): void {
-        apply(id, (entry) => ({
+      markCompleted(id: string): boolean {
+        return apply(id, (entry) => ({
           completed: true,
           completedAt: entry.completedAt ?? new Date().toISOString(),
         }));

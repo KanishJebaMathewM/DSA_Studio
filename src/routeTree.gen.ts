@@ -40,6 +40,7 @@ import { Route as VisualizationsCustomRouteImport } from './routes/visualization
 import { Route as ApiTelemetryIndexRouteImport } from './routes/api.telemetry.index'
 import { Route as ApiTelemetryDatasetRouteImport } from './routes/api.telemetry.$dataset'
 import { Route as ApiTelemetryGithubWebhookRouteImport } from './routes/api.telemetry.github-webhook'
+import { Route as CommunityBadgeGithubIdRoleRouteImport } from './routes/community.badge.$githubId.$role'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -196,6 +197,12 @@ const ApiTelemetryGithubWebhookRoute =
     path: '/api/telemetry/github-webhook',
     getParentRoute: () => rootRouteImport,
   } as any)
+const CommunityBadgeGithubIdRoleRoute =
+  CommunityBadgeGithubIdRoleRouteImport.update({
+    id: '/community/badge/$githubId/$role',
+    path: '/community/badge/$githubId/$role',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -228,6 +235,7 @@ export interface FileRoutesByFullPath {
   '/api/telemetry/$dataset': typeof ApiTelemetryDatasetRoute
   '/api/telemetry/github-webhook': typeof ApiTelemetryGithubWebhookRoute
   '/api/telemetry/': typeof ApiTelemetryIndexRoute
+  '/community/badge/$githubId/$role': typeof CommunityBadgeGithubIdRoleRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -260,6 +268,7 @@ export interface FileRoutesByTo {
   '/api/telemetry/$dataset': typeof ApiTelemetryDatasetRoute
   '/api/telemetry/github-webhook': typeof ApiTelemetryGithubWebhookRoute
   '/api/telemetry': typeof ApiTelemetryIndexRoute
+  '/community/badge/$githubId/$role': typeof CommunityBadgeGithubIdRoleRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -294,6 +303,7 @@ export interface FileRoutesById {
   '/api/telemetry/$dataset': typeof ApiTelemetryDatasetRoute
   '/api/telemetry/github-webhook': typeof ApiTelemetryGithubWebhookRoute
   '/api/telemetry/': typeof ApiTelemetryIndexRoute
+  '/community/badge/$githubId/$role': typeof CommunityBadgeGithubIdRoleRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -328,6 +338,7 @@ export interface FileRouteTypes {
     | '/api/telemetry/$dataset'
     | '/api/telemetry/github-webhook'
     | '/api/telemetry/'
+    | '/community/badge/$githubId/$role'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -360,6 +371,7 @@ export interface FileRouteTypes {
     | '/api/telemetry/$dataset'
     | '/api/telemetry/github-webhook'
     | '/api/telemetry'
+    | '/community/badge/$githubId/$role'
   id:
     | '__root__'
     | '/'
@@ -393,6 +405,7 @@ export interface FileRouteTypes {
     | '/api/telemetry/$dataset'
     | '/api/telemetry/github-webhook'
     | '/api/telemetry/'
+    | '/community/badge/$githubId/$role'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -424,6 +437,7 @@ export interface RootRouteChildren {
   ApiTelemetryDatasetRoute: typeof ApiTelemetryDatasetRoute
   ApiTelemetryGithubWebhookRoute: typeof ApiTelemetryGithubWebhookRoute
   ApiTelemetryIndexRoute: typeof ApiTelemetryIndexRoute
+  CommunityBadgeGithubIdRoleRoute: typeof CommunityBadgeGithubIdRoleRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -645,6 +659,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTelemetryGithubWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/community/badge/$githubId/$role': {
+      id: '/community/badge/$githubId/$role'
+      path: '/community/badge/$githubId/$role'
+      fullPath: '/community/badge/$githubId/$role'
+      preLoaderRoute: typeof CommunityBadgeGithubIdRoleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -693,6 +714,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTelemetryDatasetRoute: ApiTelemetryDatasetRoute,
   ApiTelemetryGithubWebhookRoute: ApiTelemetryGithubWebhookRoute,
   ApiTelemetryIndexRoute: ApiTelemetryIndexRoute,
+  CommunityBadgeGithubIdRoleRoute: CommunityBadgeGithubIdRoleRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
