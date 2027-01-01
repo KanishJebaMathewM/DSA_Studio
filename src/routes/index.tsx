@@ -248,8 +248,7 @@ function Dashboard() {
             {ready ? (
               <section
                 aria-labelledby="up-next-heading"
-                data-studio-accent="forest"
-                className="workspace-panel studio-accent-panel flex flex-col justify-center gap-5 p-5 sm:p-7"
+                className="workspace-panel dashboard-hero flex flex-col justify-center gap-5 p-5 sm:p-7"
               >
                 {nextProblem && nextPlacement ? (
                   <>
@@ -269,7 +268,10 @@ function Dashboard() {
                       </div>
                     </div>
                     <div className="flex flex-col gap-2 sm:flex-row">
-                      <Button asChild className="h-12 flex-1 text-fluid-base font-semibold">
+                      <Button
+                        asChild
+                        className="dashboard-start h-12 flex-1 text-fluid-base font-semibold"
+                      >
                         <a href={nextProblem.url} target="_blank" rel="noopener noreferrer">
                           Start solving <ExternalLink aria-hidden="true" />
                         </a>
@@ -277,7 +279,7 @@ function Dashboard() {
                       <Button
                         type="button"
                         variant="outline"
-                        className="h-12 text-fluid-base"
+                        className="dashboard-browse h-12 text-fluid-base"
                         onClick={(event) => {
                           const now = Date.now();
                           // Ignore the second click of a double click after the card advances.
@@ -335,8 +337,7 @@ function Dashboard() {
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
               <section
                 aria-labelledby="progress-heading"
-                data-studio-accent="clay"
-                className="studio-accent-panel h-full rounded-xl border border-border/70 bg-surface px-4 py-[clamp(0.875rem,2vh,1.5rem)] sm:px-5"
+                className="dashboard-panel h-full rounded-xl border border-border/70 bg-surface px-4 py-[clamp(0.875rem,2vh,1.5rem)] sm:px-5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
