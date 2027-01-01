@@ -221,6 +221,7 @@ for (const mode of ["light", "dark"]) {
           canvas: "rgb(239, 239, 235)",
           hero: "rgb(36, 57, 52)",
           accent: "rgb(37, 73, 65)",
+          selected: "rgb(224, 237, 207)",
           goalIcon: "rgb(181, 216, 237)",
           goalSurface: "rgb(222, 237, 247)",
           stats: {
@@ -234,6 +235,7 @@ for (const mode of ["light", "dark"]) {
           canvas: "rgb(24, 28, 29)",
           hero: "rgb(38, 61, 54)",
           accent: "rgb(181, 217, 176)",
+          selected: "rgb(44, 65, 49)",
           goalIcon: "rgb(53, 83, 106)",
           goalSurface: "rgb(37, 54, 64)",
           stats: {
