@@ -138,9 +138,10 @@ describe("persisted study sessions", () => {
     expect(sessionStorage.getItem(studySessionKey("guest"))).toBeNull();
   });
 
-  it("persists click-time schedule when rating through the Study rating flow across midnight", () => {
+  it("refreshes stale preview before saving when rating through the Study flow across midnight", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 11, 23, 23, 59, 59));
+    const onRateSpy = vi.fn();
 
     function StudyRatingHarness() {
       const progress = useProgress();
@@ -150,7 +151,10 @@ describe("persisted study sessions", () => {
           title="Two Sum"
           entry={progress["gfg-dfs"]}
           disabled={false}
-          onRate={(rating) => markReviewed("gfg-dfs", rating)}
+          onRate={(rating) => {
+            onRateSpy(rating);
+            markReviewed("gfg-dfs", rating);
+          }}
         />
       );
     }
@@ -158,15 +162,201 @@ describe("persisted study sessions", () => {
     const { unmount } = render(<StudyRatingHarness />);
     const goodBtn = screen.getByRole("button", { name: /Good In 3 days · 26 December 2026/ });
 
-    const clickTime = new Date(2026, 11, 24, 0, 0, 1);
-    vi.setSystemTime(clickTime);
+    // First stale click refreshes preview without persisting
+    const firstClickTime = new Date(2026, 11, 24, 0, 0, 1);
+    vi.setSystemTime(firstClickTime);
     act(() => {
       fireEvent.click(goodBtn);
     });
+    expect(onRateSpy).not.toHaveBeenCalled();
+    expect(localStorage.getItem("dsa-sheet-progress-v1")).toBeNull();
 
+    const refreshedBtn = screen.getByRole("button", { name: /Good In 3 days · 27 December 2026/ });
+
+    // Confirming saves refreshed schedule and click-time lastRevisedAt; rapid second click does not double-save
+    const confirmTime = new Date(2026, 11, 24, 0, 0, 5);
+    vi.setSystemTime(confirmTime);
+    act(() => {
+      fireEvent.click(refreshedBtn);
+      fireEvent.click(refreshedBtn);
+    });
+
+    expect(onRateSpy).toHaveBeenCalledTimes(1);
     const saved = JSON.parse(localStorage.getItem("dsa-sheet-progress-v1") || "{}");
     expect(saved["gfg-dfs"].nextReviewAt).toBe("2026-12-27");
-    expect(saved["gfg-dfs"].lastRevisedAt).toBe(clickTime.toISOString());
+    expect(saved["gfg-dfs"].lastRevisedAt).toBe(confirmTime.toISOString());
+    unmount();
+  });
+
+  it("releases submission guard when onRate returns false or throws and allows retry without remounting", async () => {
+    // 1. Synchronous false followed by true
+    const syncRate = vi
+      .fn<(rating: string) => boolean>()
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+
+    const { unmount } = render(
+      <ReviewRatings title="Two Sum" disabled={false} onRate={syncRate} />,
+    );
+    const goodBtn = screen.getByRole("button", { name: /Good/ });
+
+    act(() => {
+      fireEvent.click(goodBtn);
+    });
+    expect(syncRate).toHaveBeenCalledTimes(1);
+
+    // Retry must succeed without remounting, and subsequent rapid click is still blocked
+    act(() => {
+      fireEvent.click(goodBtn);
+      fireEvent.click(goodBtn);
+    });
+    expect(syncRate).toHaveBeenCalledTimes(2);
+
+    // Even when entry does not change after a successful sync callback, future clicks are not permanently locked
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => {
+      fireEvent.click(goodBtn);
+    });
+    expect(syncRate).toHaveBeenCalledTimes(3);
+    unmount();
+
+    // 2. Synchronous throw releases guard for retry
+    let shouldThrow = true;
+    const throwingRate = vi.fn(() => {
+      if (shouldThrow) throw new Error("save failed");
+      return true;
+    });
+    const thrownView = render(
+      <ReviewRatings title="Two Sum" disabled={false} onRate={throwingRate} />,
+    );
+    const hardBtn = screen.getByRole("button", { name: /Hard/ });
+
+    const caughtErrors: string[] = [];
+    const onWindowError = (event: ErrorEvent) => {
+      caughtErrors.push(event.error instanceof Error ? event.error.message : String(event.message));
+      event.preventDefault();
+    };
+    window.addEventListener("error", onWindowError);
+    try {
+      act(() => {
+        fireEvent.click(hardBtn);
+      });
+    } finally {
+      window.removeEventListener("error", onWindowError);
+    }
+    expect(caughtErrors).toEqual(["save failed"]);
+    expect(throwingRate).toHaveBeenCalledTimes(1);
+
+    shouldThrow = false;
+    act(() => {
+      fireEvent.click(hardBtn);
+    });
+    expect(throwingRate).toHaveBeenCalledTimes(2);
+    thrownView.unmount();
+
+    // 3. Async pending promise stays locked until resolved false or rejected
+    let resolvePending!: (value: boolean) => void;
+    const asyncRate = vi
+      .fn<() => Promise<boolean>>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolvePending = resolve;
+          }),
+      )
+      .mockRejectedValueOnce(new Error("async error"))
+      .mockResolvedValueOnce(true);
+
+    const asyncView = render(
+      <ReviewRatings title="Two Sum" disabled={false} onRate={asyncRate} />,
+    );
+    const easyBtn = screen.getByRole("button", { name: /Easy/ });
+
+    act(() => {
+      fireEvent.click(easyBtn);
+      // Must stay locked while pending
+      fireEvent.click(easyBtn);
+    });
+    expect(asyncRate).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolvePending(false);
+      await Promise.resolve();
+    });
+
+    // Guard released after resolving false; next click triggers rejected promise
+    await act(async () => {
+      fireEvent.click(easyBtn);
+      await Promise.resolve();
+    });
+    expect(asyncRate).toHaveBeenCalledTimes(2);
+
+    // Guard released after rejection; retry succeeds
+    await act(async () => {
+      fireEvent.click(easyBtn);
+      await Promise.resolve();
+    });
+    expect(asyncRate).toHaveBeenCalledTimes(3);
+
+    // Even when entry does not change after a resolved true promise, future clicks are not permanently locked
+    await act(async () => {
+      fireEvent.click(easyBtn);
+      await Promise.resolve();
+    });
+    expect(asyncRate).toHaveBeenCalledTimes(4);
+    asyncView.unmount();
+  });
+
+  it("supports keyboard Enter and Space activation and switching rating after stale midnight click", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 23, 23, 59, 59));
+
+    const { unmount } = render(
+      <ReviewRatings
+        title="Two Sum"
+        disabled={false}
+        onRate={(rating) => {
+          // Simulate Study advance failure on first attempt by returning false once
+          return rating === "Hard" ? true : false;
+        }}
+      />,
+    );
+
+    const goodBtn = screen.getByRole("button", {
+      name: /Good In 3 days · 26 December 2026/,
+    }) as HTMLButtonElement;
+
+    // Roll past midnight and activate via keyboard Enter -> refreshes preview without saving
+    vi.setSystemTime(new Date(2026, 11, 24, 0, 0, 1));
+    goodBtn.focus();
+    expect(document.activeElement).toBe(goodBtn);
+    act(() => {
+      fireEvent.keyDown(goodBtn, { key: "Enter" });
+      fireEvent.click(goodBtn);
+    });
+    expect(screen.getByText(/Day changed\. Good now schedules for 27 December 2026/)).toBeTruthy();
+
+    // Switch to Easy (returns false -> guard released), then confirm Hard via Space
+    const easyBtn = screen.getByRole("button", {
+      name: /Easy In 4 days · 28 December 2026/,
+    }) as HTMLButtonElement;
+    easyBtn.focus();
+    act(() => {
+      fireEvent.keyUp(easyBtn, { key: " " });
+      fireEvent.click(easyBtn);
+    });
+
+    const hardBtn = screen.getByRole("button", {
+      name: /Hard In 2 days · 26 December 2026/,
+    }) as HTMLButtonElement;
+    hardBtn.focus();
+    act(() => {
+      fireEvent.keyUp(hardBtn, { key: " " });
+      fireEvent.click(hardBtn);
+    });
+
     unmount();
   });
 });

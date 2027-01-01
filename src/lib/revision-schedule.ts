@@ -35,10 +35,15 @@ export function isValidReviewDay(value: unknown): value is string {
   return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
 }
 
+export function reviewDayDate(dateKey: string): Date {
+  if (!isValidReviewDay(dateKey)) return new Date();
+  const [year, month, day] = dateKey.split("-").map(Number);
+  return new Date(year, month - 1, day, 12);
+}
+
 export function formatReviewDay(dateKey: string): string {
   if (!isValidReviewDay(dateKey)) return "Unscheduled";
-  const [year, month, day] = dateKey.split("-").map(Number);
-  return reviewDayFormatter.format(new Date(year, month - 1, day, 12));
+  return reviewDayFormatter.format(reviewDayDate(dateKey));
 }
 
 // Store calendar days so a review stays due on the same date across time zones.

@@ -296,7 +296,7 @@ describe("RevisionPage queue groups and rating preview", () => {
     expect(saved["p-legacy"].nextReviewAt).toBe("2026-12-26");
   });
 
-  it("uses the click-time local day for nextReviewAt and lastRevisedAt when clicked after midnight", () => {
+  it("refreshes stale pre-midnight preview on first click without saving, then saves refreshed date on confirm", () => {
     vi.setSystemTime(new Date(2026, 11, 23, 23, 59, 59));
     seedStorage({
       "p-legacy": { needsRevision: true, nextReviewAt: null },
@@ -310,15 +310,32 @@ describe("RevisionPage queue groups and rating preview", () => {
     })[0];
 
     // Advance the clock past midnight without re-rendering before clicking
-    const clickTime = new Date(2026, 11, 24, 0, 0, 1);
-    vi.setSystemTime(clickTime);
+    const firstClickTime = new Date(2026, 11, 24, 0, 0, 1);
+    vi.setSystemTime(firstClickTime);
     act(() => {
       fireEvent.click(goodBtn);
     });
 
+    // First stale click must NOT save; it refreshes the preview and prompts for confirmation
+    const afterFirstClick = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    expect(afterFirstClick["p-legacy"].nextReviewAt).toBeNull();
+    expect(afterFirstClick["p-legacy"].lastRevisedAt).toBeUndefined();
+    const refreshedBtn = within(dueToday).getAllByRole("button", {
+      name: /Good In 3 days · 27 December 2026/,
+    })[0];
+    expect(screen.getByText(/Day changed\. Good now schedules for 27 December 2026/)).toBeTruthy();
+
+    // Confirming the refreshed preview saves the refreshed date and click-time lastRevisedAt
+    const confirmTime = new Date(2026, 11, 24, 0, 0, 5);
+    vi.setSystemTime(confirmTime);
+    act(() => {
+      fireEvent.click(refreshedBtn);
+      fireEvent.click(refreshedBtn);
+    });
+
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
     expect(saved["p-legacy"].nextReviewAt).toBe("2026-12-27");
-    expect(saved["p-legacy"].lastRevisedAt).toBe(clickTime.toISOString());
+    expect(saved["p-legacy"].lastRevisedAt).toBe(confirmTime.toISOString());
   });
 
   it("refreshes the visible rating preview automatically when local midnight passes", () => {
@@ -385,5 +402,71 @@ describe("RevisionPage queue groups and rating preview", () => {
 
     const upcoming = screen.getByRole("region", { name: /Upcoming \(1\)/i });
     expect(within(upcoming).getAllByText("Upcoming Tree Problem").length).toBeGreaterThan(0);
+  });
+
+  it("allows switching to a different rating after stale midnight rollover and saves the newly selected rating", () => {
+    vi.setSystemTime(new Date(2026, 11, 23, 23, 59, 59));
+    seedStorage({
+      "p-legacy": { needsRevision: true, nextReviewAt: null },
+    });
+
+    render(<RevisionPage />);
+
+    const dueToday = screen.getByRole("region", { name: /Due today \(1\)/i });
+    const goodBtn = within(dueToday).getAllByRole("button", {
+      name: /Good In 3 days · 26 December 2026/,
+    })[0];
+
+    vi.setSystemTime(new Date(2026, 11, 24, 0, 0, 1));
+    act(() => {
+      fireEvent.click(goodBtn);
+    });
+
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}")["p-legacy"].nextReviewAt).toBeNull();
+    expect(screen.getByText(/Day changed\. Good now schedules for 27 December 2026/)).toBeTruthy();
+
+    // User switches to Hard (2 days from Dec 24 -> Dec 26) instead of confirming Good
+    const hardBtn = within(dueToday).getAllByRole("button", {
+      name: /Hard In 2 days · 26 December 2026/,
+    })[0];
+    const confirmTime = new Date(2026, 11, 24, 0, 0, 5);
+    vi.setSystemTime(confirmTime);
+    act(() => {
+      fireEvent.click(hardBtn);
+    });
+
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    expect(saved["p-legacy"].nextReviewAt).toBe("2026-12-26");
+    expect(saved["p-legacy"].lastRevisedAt).toBe(confirmTime.toISOString());
+    expect(saved["p-legacy"].interval).toBe(2);
+  });
+
+  it("supports keyboard activation via Enter and Space without duplicate saves", () => {
+    seedStorage({
+      "p-legacy": { needsRevision: true, nextReviewAt: null },
+    });
+
+    render(<RevisionPage />);
+
+    const dueToday = screen.getByRole("region", { name: /Due today \(1\)/i });
+    const goodBtn = within(dueToday).getAllByRole("button", {
+      name: /Good In 3 days · 26 December 2026/,
+    })[0] as HTMLButtonElement;
+
+    expect(goodBtn.tagName).toBe("BUTTON");
+    expect(goodBtn.type).toBe("button");
+    goodBtn.focus();
+    expect(document.activeElement).toBe(goodBtn);
+
+    act(() => {
+      fireEvent.keyDown(goodBtn, { key: "Enter" });
+      fireEvent.click(goodBtn);
+      fireEvent.keyUp(goodBtn, { key: " " });
+      fireEvent.click(goodBtn);
+    });
+
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    expect(saved["p-legacy"].nextReviewAt).toBe("2026-12-26");
+    expect(saved["p-legacy"].interval).toBe(3);
   });
 });

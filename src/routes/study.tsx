@@ -133,19 +133,20 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
     if (ready && preview.length > 0) save({ version: 1, mode: options.mode, items: preview });
   }
 
-  function advance(action: "done" | "skipped" | "flag", rating?: Rating) {
-    if (!ready || !session || !current) return;
+  function advance(action: "done" | "skipped" | "flag", rating?: Rating): boolean {
+    if (!ready || !session || !current) return false;
     if (action === "done") {
       if (current.kind === "revision") {
-        if (!rating || !markReviewed(current.problemId, rating)) return;
+        if (!rating || !markReviewed(current.problemId, rating)) return false;
       } else markCompleted(current.problemId);
     }
-    if (action === "flag" && !flagForRevision(current.problemId)) return;
+    if (action === "flag" && !flagForRevision(current.problemId)) return false;
     const status = action === "done" ? "done" : "skipped";
     save({
       ...session,
       items: session.items.map((item) => (item === current ? { ...item, status } : item)),
     });
+    return true;
   }
 
   const solved =
