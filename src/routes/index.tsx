@@ -1,6 +1,6 @@
 import { useReviewDay } from "@/hooks/use-review-day";
 import { isDue } from "@/lib/revision-schedule";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Check, ExternalLink } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -60,6 +60,8 @@ function Dashboard() {
   const [showAllProblems, setShowAllProblems] = useState(false);
   const [markFailedId, setMarkFailedId] = useState<string | null>(null);
   const lastMarkedAt = useRef(0);
+  const completionHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusCompletionOnAdvance = useRef(false);
   const q = query.trim().toLowerCase();
 
   const total = UNIQUE_PROBLEM_IDS.length;
@@ -126,6 +128,12 @@ function Dashboard() {
 
     return { topics, problems };
   }, [q]);
+
+  useEffect(() => {
+    if (!focusCompletionOnAdvance.current || !ready) return;
+    focusCompletionOnAdvance.current = false;
+    if (!nextProblem) completionHeadingRef.current?.focus();
+  }, [ready, nextProblem]);
 
   return (
     <AppShell title="Dashboard">
@@ -290,6 +298,7 @@ function Dashboard() {
                           }
                           lastMarkedAt.current = now;
                           setMarkFailedId(null);
+                          if (remaining === 1) focusCompletionOnAdvance.current = true;
                         }}
                       >
                         <Check aria-hidden="true" /> Mark solved
@@ -304,12 +313,18 @@ function Dashboard() {
                 ) : (
                   <div>
                     <h2
+                      ref={completionHeadingRef}
                       id="up-next-heading"
+                      tabIndex={-1}
+                      aria-describedby="all-caught-up-detail"
                       className="text-fluid-2xl leading-tight font-semibold tracking-tight"
                     >
                       All caught up
                     </h2>
-                    <p className="mt-2 text-fluid-sm text-muted-foreground">
+                    <p
+                      id="all-caught-up-detail"
+                      className="mt-2 text-fluid-sm text-muted-foreground"
+                    >
                       🎉 All problems completed. Excellent work.
                     </p>
                   </div>
@@ -337,7 +352,7 @@ function Dashboard() {
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
               <section
                 aria-labelledby="progress-heading"
-                className="dashboard-panel h-full rounded-xl border border-border/70 bg-surface px-4 py-[clamp(0.875rem,2vh,1.5rem)] sm:px-5"
+                className="dashboard-panel dashboard-progress h-full rounded-xl border border-border/70 bg-surface px-4 py-[clamp(0.875rem,2vh,1.5rem)] sm:px-5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -367,7 +382,9 @@ function Dashboard() {
                       of {total} solved
                     </span>
                   </div>
-                  <div className="text-fluid-sm font-medium text-primary">{pct}%</div>
+                  <div className="dashboard-progress-percent text-fluid-sm font-medium text-primary">
+                    {pct}%
+                  </div>
                 </div>
                 <ProgressBar
                   label="Overall problem progress"

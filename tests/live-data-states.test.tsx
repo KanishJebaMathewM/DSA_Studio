@@ -285,6 +285,51 @@ describe("live-data fallback states", () => {
     expect(repository.patch).toHaveBeenCalledTimes(1);
   });
 
+  it("moves focus to the completion heading when the final problem is marked solved", () => {
+    const DashboardPage = DashboardRoute.options.component!;
+    const lastId = UNIQUE_PROBLEM_IDS[UNIQUE_PROBLEM_IDS.length - 1];
+    const completedAt = "2026-12-31T10:00:00.000Z";
+    let progress: ProgressMap = Object.fromEntries(
+      UNIQUE_PROBLEM_IDS.filter((id) => id !== lastId).map((id) => [
+        id,
+        progressEntry({ completed: true, completedAt }),
+      ]),
+    );
+    const listeners = new Set<() => void>();
+    const snapshot = { progress, status: "idle" as const };
+    const repository = {
+      getSnapshot: () => snapshot,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      patch: vi.fn((id: string, changes: Partial<ProgressEntry>) => {
+        progress = { ...progress, [id]: { ...progressEntry(), ...progress[id], ...changes } };
+        snapshot.progress = progress;
+        listeners.forEach((listener) => listener());
+        return true;
+      }),
+    } as unknown as NonNullable<React.ContextType<typeof ProgressAccessContext>>["repository"];
+
+    render(
+      <ProgressAccessContext.Provider value={{ owner: "account:test", ready: true, repository }}>
+        <DashboardPage />
+      </ProgressAccessContext.Provider>,
+    );
+
+    const markSolved = screen.getByRole("button", { name: /Mark solved/i });
+    markSolved.focus();
+    fireEvent.click(markSolved);
+
+    const heading = screen.getByRole("heading", { name: "All caught up" });
+    expect(document.activeElement).toBe(heading);
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+    expect(heading.getAttribute("aria-describedby")).toBe("all-caught-up-detail");
+    expect(document.getElementById("all-caught-up-detail")?.textContent).toContain(
+      "All problems completed",
+    );
+  });
+
   it("shows a save error when marking the up-next problem solved fails", () => {
     const DashboardPage = DashboardRoute.options.component!;
     const repository = createMockRepository({});
