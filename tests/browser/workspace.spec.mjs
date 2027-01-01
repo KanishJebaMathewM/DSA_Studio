@@ -194,9 +194,14 @@ for (const mode of ["light", "dark"]) {
           hero: "rgb(36, 57, 52)",
           accent: "rgb(37, 73, 65)",
           selected: "rgb(224, 237, 207)",
-          goal: "rgb(222, 238, 246)",
-          library: "rgb(238, 231, 250)",
-          review: "rgb(247, 236, 211)",
+          goalIcon: "rgb(181, 216, 237)",
+          goalSurface: "rgb(222, 237, 247)",
+          stats: {
+            library: ["rgb(229, 213, 245)", "rgb(214, 191, 240)"],
+            solved: ["rgb(215, 233, 200)", "rgb(196, 222, 192)"],
+            remaining: ["rgb(207, 230, 243)", "rgb(181, 216, 237)"],
+            review: ["rgb(247, 227, 175)", "rgb(237, 208, 146)"],
+          },
         },
         dark: {
           canvas: "rgb(24, 28, 29)",
@@ -205,9 +210,14 @@ for (const mode of ["light", "dark"]) {
           hero: "rgb(38, 61, 54)",
           accent: "rgb(181, 217, 176)",
           selected: "rgb(44, 65, 49)",
-          goal: "rgb(44, 70, 83)",
-          library: "rgb(61, 53, 78)",
-          review: "rgb(73, 61, 44)",
+          goalIcon: "rgb(53, 83, 106)",
+          goalSurface: "rgb(37, 54, 64)",
+          stats: {
+            library: ["rgb(47, 40, 59)", "rgb(78, 65, 100)"],
+            solved: ["rgb(39, 56, 46)", "rgb(55, 87, 69)"],
+            remaining: ["rgb(37, 54, 64)", "rgb(53, 83, 106)"],
+            review: ["rgb(56, 47, 35)", "rgb(96, 74, 48)"],
+          },
         },
       };
       const palette = slate[mode];
@@ -223,15 +233,58 @@ for (const mode of ["light", "dark"]) {
         const isCleanSlate = preset === "clean-slate";
         const tones = isCleanSlate
           ? { light: "1 0", dark: "0.2 0" }
-          : { light: "0.96 0.014", dark: "0.285 0.023" };
+          : { light: "0.975 0.01", dark: "0.245 0.017" };
         const opacity = isCleanSlate ? "" : " / 0.96";
         const tone = tones[mode];
         const surface = `oklch(${tone} ${hue}${opacity})`;
         await expect(progress).toHaveCSS("background-color", surface);
+        await expect(backdrop).toHaveCSS("background-image", "none");
         if (isCleanSlate) {
+          await expect(backdrop).toHaveCSS(
+            "background-color",
+            mode === "dark" ? "oklch(0.16 0 0)" : "oklch(0.985 0 0)",
+          );
           await expect(banner).toHaveCSS("background-color", surface);
+          await expect(banner).toHaveCSS("background-image", "none");
+          const hero = page.locator(".dashboard-hero");
+          await expect(hero).toHaveCSS("background-color", palette.hero);
+          await expect(hero.getByRole("link", { name: "Study sessions" })).toHaveCSS(
+            "background-color",
+            "rgb(197, 230, 143)",
+          );
+          const goal = page.locator(".dashboard-goal");
+          await expect(goal).toHaveCSS("background-color", palette.goalSurface);
+          await expect(goal.locator(".dashboard-goal-icon")).toHaveCSS(
+            "background-color",
+            palette.goalIcon,
+          );
+
+          for (const [name, [surfaceColor, iconColor]] of Object.entries(palette.stats)) {
+            const stat = page.locator(`.dashboard-stat[data-tone="${name}"]`);
+            await expect(stat).toHaveCSS("background-color", surfaceColor);
+            await expect(stat).toHaveCSS("background-image", "none");
+            await expect(stat.locator(".dashboard-stat-icon")).toHaveCSS(
+              "background-color",
+              iconColor,
+            );
+          }
+          for (const panel of [hero, goal, progress]) {
+            await expect(panel).toHaveCSS("background-image", "none");
+          }
+
+          const mobile = page.viewportSize().width < 768;
+          if (mobile) await page.getByRole("button", { name: "Toggle sidebar" }).click();
+          const dashboard = page
+            .getByRole("navigation", { name: "Workspace", exact: true })
+            .getByRole("link", { name: "Dashboard" });
+          await expect(dashboard).toHaveCSS(
+            "background-color",
+            mode === "dark" ? "oklch(0.28 0 0)" : "oklch(0.94 0 0)",
+          );
+          if (mobile) await page.getByRole("button", { name: "Close sidebar" }).click();
         } else {
           await expect(banner).not.toHaveCSS("background-color", surface);
+          await expect(banner).toHaveCSS("background-image", "none");
         }
       }
 

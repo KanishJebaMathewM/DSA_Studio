@@ -62,10 +62,7 @@ async function blueIndigoAccents(page) {
       }
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
-      if (
-        (rect.width === 0 || rect.height === 0) &&
-        !(element instanceof SVGElement)
-      ) {
+      if ((rect.width === 0 || rect.height === 0) && !(element instanceof SVGElement)) {
         continue;
       }
       const properties = [
@@ -176,29 +173,22 @@ test("Clean Slate keyboard focus ring is neutral", async ({ page }) => {
       alphaOf(style.outlineColor) > 0;
     const shadowVisible =
       style.boxShadow !== "none" &&
-      style.boxShadow
-        .split(/,(?![^(]*\))/)
-        .some((layer) => {
-          const layerLengths = [...layer.matchAll(/-?[\d.]+px/g)].map(
-            (match) => Number.parseFloat(match[0]),
-          );
-          const layerAlphaMatches = [
-            ...layer.matchAll(
-              /rgba\([^)]*,\s*([\d.]+)\)|\/\s*([\d.]+)(%?)/g,
-            ),
-          ];
-          return (
-            layerLengths.some((length) => length !== 0) &&
-            (layerAlphaMatches.length === 0
-              ? !layer.includes("transparent")
-              : layerAlphaMatches.some(
-                  (match) =>
-                    Number(match[1] ?? match[2]) /
-                      (match[3] ? 100 : 1) >
-                    0,
-                ))
-          );
-        });
+      style.boxShadow.split(/,(?![^(]*\))/).some((layer) => {
+        const layerLengths = [...layer.matchAll(/-?[\d.]+px/g)].map((match) =>
+          Number.parseFloat(match[0]),
+        );
+        const layerAlphaMatches = [
+          ...layer.matchAll(/rgba\([^)]*,\s*([\d.]+)\)|\/\s*([\d.]+)(%?)/g),
+        ];
+        return (
+          layerLengths.some((length) => length !== 0) &&
+          (layerAlphaMatches.length === 0
+            ? !layer.includes("transparent")
+            : layerAlphaMatches.some(
+                (match) => Number(match[1] ?? match[2]) / (match[3] ? 100 : 1) > 0,
+              ))
+        );
+      });
     return {
       label: (element.getAttribute("aria-label") || element.textContent || "")
         .trim()
@@ -244,7 +234,7 @@ test("Clean Slate scan reports colored SVG fill and stroke", async ({ page }) =>
     expect.arrayContaining([
       expect.objectContaining({ element: "rect", property: "fill" }),
       expect.objectContaining({ element: "rect", property: "stroke" }),
-        expect.objectContaining({ element: "line", property: "stroke" }),
+      expect.objectContaining({ element: "line", property: "stroke" }),
     ]),
   );
 });
