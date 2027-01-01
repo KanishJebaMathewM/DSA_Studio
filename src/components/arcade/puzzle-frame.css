@@ -1,0 +1,177 @@
+.arcade[role="dialog"]:has(> .puzzle-toolbar) {
+  --puzzle-accent: #086677;
+  --puzzle-warn: #98400e;
+  --puzzle-good: #09664a;
+  --puzzle-soft: color-mix(in oklab, var(--puzzle-accent) 9%, var(--card));
+  --puzzle-line: color-mix(in oklab, var(--muted-foreground) 28%, var(--border));
+  width: min(96vw, 620px);
+  height: fit-content;
+  background: var(--card) !important;
+  color: var(--card-foreground) !important;
+  color-scheme: light;
+  border-color: var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.dark .arcade:has(> .puzzle-toolbar) {
+  --puzzle-accent: #6fe0ed;
+  --puzzle-warn: #ffbb85;
+  --puzzle-good: #71e3b5;
+  color-scheme: dark;
+}
+.arcade:has(> .puzzle-toolbar) .arcade-icon {
+  width: 44px;
+  height: 44px;
+  color: var(--foreground);
+}
+.arcade:has(> .puzzle-toolbar) .arcade-icon:hover {
+  background: var(--hover);
+}
+.arcade:has(> .puzzle-toolbar) .arcade-close {
+  top: 6px;
+  right: 5px;
+}
+.arcade:has(> .puzzle-toolbar) :is(button, select):focus-visible {
+  outline: 3px solid var(--foreground);
+  outline-offset: 2px;
+}
+.puzzle-toolbar {
+  padding: 6px 54px 6px 5px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+.puzzle-selector {
+  position: relative;
+  font-size: 14px;
+  font-weight: 600;
+}
+.puzzle-selector select {
+  appearance: none;
+  padding: 0 30px 0 12px;
+  min-height: 44px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--puzzle-line);
+  cursor: pointer;
+}
+.puzzle-selector svg {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.puzzle-body {
+  display: grid;
+  gap: clamp(14px, 2.4vh, 22px);
+  padding: clamp(14px, 4vw, 30px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.puzzle-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 11px;
+  font-weight: 750;
+  color: var(--muted-foreground);
+}
+.puzzle-body header .puzzle-label {
+  color: var(--puzzle-accent);
+}
+.puzzle-body h2 {
+  margin-block: 5px;
+  font-size: clamp(22px, 6vw, 32px);
+  font-weight: 750;
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+  outline-offset: 2px;
+}
+.puzzle-body header > p:last-child,
+.puzzle-footer span {
+  color: var(--muted-foreground);
+}
+.puzzle-feedback {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--puzzle-accent);
+  border: 1px solid color-mix(in oklab, currentColor 40%, var(--card));
+  background: color-mix(in oklab, currentColor 8%, var(--card));
+  padding: 12px;
+  border-radius: 14px;
+  font-weight: 550;
+}
+.puzzle-feedback svg {
+  flex: none;
+}
+.puzzle-feedback[data-tone="warning"] {
+  color: var(--puzzle-warn);
+}
+.puzzle-feedback[data-tone="success"] {
+  color: var(--puzzle-good);
+}
+.puzzle-feedback strong {
+  font-size: 17px;
+}
+.puzzle-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.puzzle-action {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 12px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 650;
+  border: 1px solid var(--puzzle-line);
+  border-radius: 12px;
+}
+.puzzle-action[data-primary="true"] {
+  background: var(--puzzle-accent);
+  border-color: var(--puzzle-accent);
+  color: var(--card);
+}
+.puzzle-body button[aria-disabled="true"] {
+  cursor: default;
+}
+@media (hover: hover) {
+  .puzzle-body button:not([aria-disabled="true"]):hover {
+    box-shadow: inset 0 0 0 2px var(--foreground);
+  }
+}
+@media (max-width: 360px) {
+  .puzzle-action {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+}
+
+@media (max-height: 660px) {
+  .arcade[role="dialog"]:has(> .puzzle-toolbar) {
+    max-height: 98dvh;
+  }
+  .arcade:has(> .puzzle-toolbar) .puzzle-body {
+    gap: 8px;
+    padding-block: 10px;
+  }
+  .puzzle-body h2 {
+    font-size: 21px;
+    margin-block: 2px;
+  }
+  .puzzle-feedback {
+    padding: 8px;
+    gap: 6px;
+    font-size: 13px;
+  }
+}

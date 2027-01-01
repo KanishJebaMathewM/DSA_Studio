@@ -1,5 +1,67 @@
 import { expect, test } from "@playwright/test";
 
+for (const name of [
+  "Pocket Earth",
+  "Bubble Bloom",
+  "Neon Rush",
+  "Sky Stack",
+  "2048",
+  "Heap Harbor",
+]) {
+  test(`${name} restores focus to its tile and the Mini games launcher`, async ({
+    page,
+    isMobile,
+  }) => {
+    // Software WebGL can take several seconds to start each scene.
+    test.slow();
+    await page.goto("/", { waitUntil: "networkidle" });
+    const launcher = page.getByRole("button", { name: "Mini games", exact: true });
+    const dialog = page.getByRole("dialog");
+    const tile = dialog.getByRole("button", { name });
+    const back = dialog.getByRole("button", { name: "All games" });
+    const close = dialog.getByRole("button", { name: "Close mini games" });
+    const activate = (button) => (isMobile ? button.tap() : button.press("Enter"));
+
+    async function enterGame(reducedMotion) {
+      await activate(launcher);
+      await activate(tile);
+      await expect(dialog).toHaveAccessibleName(name);
+      if (name === "2048") {
+        await expect(dialog.getByTestId("game2048-board")).toBeFocused();
+      } else if (name === "Heap Harbor") {
+        await expect(dialog.getByRole("application", { name })).toBeFocused();
+      } else {
+        if (reducedMotion === "reduce") {
+          const start = dialog.getByRole("button", { name: "Start game" });
+          await expect(start).toBeFocused({ timeout: 30_000 });
+          await activate(start);
+        }
+        await expect(dialog.locator("canvas")).toBeFocused({ timeout: 30_000 });
+      }
+    }
+
+    for (const [exit, reducedMotion] of [
+      ["Close", "reduce"],
+      ["Escape", "no-preference"],
+    ]) {
+      await page.emulateMedia({ reducedMotion });
+      for (const from of ["picker", "game"]) {
+        await test.step(`${exit} from ${from}`, async () => {
+          await enterGame(reducedMotion);
+          if (from === "picker") {
+            await activate(back);
+            await expect(tile).toBeFocused();
+          }
+          if (exit === "Escape") await page.keyboard.press("Escape");
+          else await activate(close);
+          await expect(dialog).toHaveCount(0);
+          await expect(launcher).toBeFocused();
+        });
+      }
+    }
+  });
+}
+
 test("play and leave the arcade without losing the workspace", async ({ page }) => {
   // Software WebGL in CI can take several seconds per scene.
   test.slow();
@@ -39,7 +101,10 @@ test("play and leave the arcade without losing the workspace", async ({ page }) 
   await expect(page).toHaveURL(/\/$/);
 });
 
-test("the corner reminder opens the same picker and stays dismissed", async ({ page }) => {
+test("the corner reminder opens the same picker and stays dismissed", async ({
+  page,
+  isMobile,
+}) => {
   await page.addInitScript(() => {
     const key = "dsa-studio:break-time";
     if (!sessionStorage.getItem(key)) sessionStorage.setItem(key, String(30 * 60_000));
@@ -47,10 +112,16 @@ test("the corner reminder opens the same picker and stays dismissed", async ({ p
   await page.goto("/");
   const reminder = page.getByRole("complementary", { name: "Break reminder" });
   await expect(reminder.getByText("Need a break?")).toBeVisible({ timeout: 30000 });
-  await reminder.getByRole("button", { name: "Try mini games" }).click();
-  await expect(page.getByRole("dialog", { name: "Mini games" })).toBeVisible();
-  await page.getByRole("button", { name: "Close mini games" }).click();
+  const tryGames = reminder.getByRole("button", { name: "Try mini games" });
+  if (isMobile) await tryGames.tap();
+  else await tryGames.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Mini games" });
+  await expect(dialog).toBeVisible();
+  if (isMobile) await dialog.getByRole("button", { name: "Close mini games" }).tap();
+  else await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
   await expect(reminder).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Mini games", exact: true })).toBeFocused();
   expect(await page.evaluate(() => sessionStorage.getItem("dsa-studio:break-time"))).toBe("done");
 });
 

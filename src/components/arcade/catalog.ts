@@ -50,10 +50,26 @@ export const games = {
     controls: "Tap or click boats to swap · arrows and Enter · X to send a boat out",
     unit: "Sailed",
   },
+  "signal-window": {
+    name: "Signal Window",
+    mood: "Sliding window",
+    color: "#7ce5f5",
+    summary: "Grow or shrink a run of numbers to match the energy target.",
+    controls: "Extend right or shrink left · Tap or use Tab and Enter",
+    unit: "Sum",
+  },
+  "launch-order": {
+    name: "Launch Order",
+    mood: "Topological sort",
+    color: "#c4b5fd",
+    summary: "Get ready for liftoff. Complete each task once its prerequisites are done.",
+    controls: "Choose ready tasks or inspect blocked ones · Tap or use Tab and Enter",
+    unit: "Tasks",
+  },
 } as const;
 
 export type GameId = keyof typeof games;
-export type Game3DId = Exclude<GameId, "2048" | "heap-harbor">;
+export type Game3DId = Exclude<GameId, "2048" | "heap-harbor" | "signal-window" | "launch-order">;
 
 // Explicit display order so integer-like keys such as "2048" do not jump to the front.
 export const gameOrder: readonly GameId[] = [
@@ -63,6 +79,8 @@ export const gameOrder: readonly GameId[] = [
   "stack",
   "2048",
   "heap-harbor",
+  "signal-window",
+  "launch-order",
 ];
 
 export interface Stats {

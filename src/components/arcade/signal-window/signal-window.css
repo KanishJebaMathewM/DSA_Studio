@@ -1,0 +1,77 @@
+.signal-sums,
+.signal-moves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.signal-sums > div {
+  border: 1px solid var(--puzzle-line);
+  border-radius: 14px;
+  padding: clamp(10px, 3vw, 16px);
+  background: var(--surface-muted);
+}
+.signal-sums > div:first-child {
+  background: var(--puzzle-soft);
+  color: var(--puzzle-accent);
+}
+.signal-sums dt {
+  color: inherit;
+}
+.signal-sums dd {
+  margin-top: 4px;
+  font-size: clamp(30px, 8vw, 44px);
+  font-weight: 750;
+  line-height: 1;
+}
+.signal-array {
+  display: grid;
+  gap: clamp(4px, 1.5vw, 10px);
+}
+.signal-array span {
+  display: grid;
+  place-items: center;
+  min-height: clamp(44px, 12vw, 72px);
+  border-radius: clamp(6px, 2vw, 12px);
+  border: 1px solid var(--puzzle-line);
+  background: var(--surface-muted);
+  font-size: clamp(18px, 5vw, 30px);
+  font-weight: 650;
+}
+.signal-array [data-selected="true"] {
+  color: var(--puzzle-accent);
+  background: var(--puzzle-soft);
+  border: 3px solid currentColor;
+}
+.signal-array i {
+  grid-row: 2;
+  height: 9px;
+  border: 3px solid var(--puzzle-accent);
+  border-top: none;
+  border-radius: 0 0 4px 4px;
+}
+.signal-window figcaption {
+  margin-top: 6px;
+  color: var(--puzzle-accent);
+  font-weight: 650;
+  font-size: 13px;
+  text-align: center;
+}
+.signal-moves button {
+  min-height: 50px;
+}
+.signal-moves button[aria-disabled="true"] {
+  color: var(--muted-foreground);
+  border-style: dashed;
+}
+@media (max-height: 660px) {
+  .signal-sums > div {
+    padding: 8px;
+  }
+  .signal-sums dd {
+    font-size: 26px;
+  }
+  .signal-array span,
+  .signal-moves button {
+    min-height: 44px;
+  }
+}

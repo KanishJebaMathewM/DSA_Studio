@@ -54,7 +54,7 @@ test("open 2048 from Arcade without WebGL, play, trap focus, cancel Escape, and 
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Mini games" })).toBeVisible();
 
-  // Explicit 5-card order without horizontal overflow.
+  // Explicit picker order without horizontal overflow.
   const cardTitles = await dialog.locator(".arcade-card strong").allTextContents();
   expect(cardTitles).toEqual([
     "Pocket Earth",
@@ -63,6 +63,8 @@ test("open 2048 from Arcade without WebGL, play, trap focus, cancel Escape, and 
     "Sky Stack",
     "2048",
     "Heap Harbor",
+    "Signal Window",
+    "Launch Order",
   ]);
   const card2048 = dialog.getByRole("button", { name: /2048/ });
   await expect
@@ -134,8 +136,12 @@ test("open 2048 from Arcade without WebGL, play, trap focus, cancel Escape, and 
   await page.keyboard.press("Shift+Tab");
   await expect(confirmBtn).toBeFocused();
 
-  await page.keyboard.press("Escape");
+  // Holding Escape must dismiss only the confirmation, even after focus returns to the board.
+  await page.keyboard.down("Escape");
   await expect(alertDialog).toHaveCount(0);
+  await expect(board).toBeFocused();
+  await page.keyboard.down("Escape");
+  await page.keyboard.up("Escape");
   await expect(board).toBeVisible();
   await expect(board).toBeFocused();
 

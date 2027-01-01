@@ -38,8 +38,17 @@ describe("2048 component and Arcade integration", () => {
     vi.restoreAllMocks();
   });
 
-  it("preserves explicit Arcade game order with 2048 placed deliberately last", async () => {
-    expect(gameOrder).toEqual(["farm", "bloom", "rush", "stack", "2048", "heap-harbor"]);
+  it("preserves explicit Arcade game order with 2048 after Sky Stack", async () => {
+    expect(gameOrder).toEqual([
+      "farm",
+      "bloom",
+      "rush",
+      "stack",
+      "2048",
+      "heap-harbor",
+      "signal-window",
+      "launch-order",
+    ]);
     expect(new Set(gameOrder)).toEqual(new Set(Object.keys(games)));
 
     render(<MiniGames />);
@@ -54,6 +63,8 @@ describe("2048 component and Arcade integration", () => {
       "Sky Stack",
       "2048",
       "Heap Harbor",
+      "Signal Window",
+      "Launch Order",
     ]);
   });
 
