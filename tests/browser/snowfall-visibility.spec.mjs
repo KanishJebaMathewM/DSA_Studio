@@ -9,15 +9,18 @@ test.describe("snowfall visibility and layering (desktop)", () => {
     isMobile: false,
   });
 
-  async function enableSnowfall(page) {
-    await page.goto("/", { waitUntil: "networkidle" });
-
-    const themeLibraryTrigger = page.getByRole("button", {
+  async function openThemeLibrary(page) {
+    const trigger = page.getByRole("button", {
       name: /Open theme library/i,
     });
 
-    await expect(themeLibraryTrigger).toBeVisible();
-    await themeLibraryTrigger.click();
+    await expect(trigger).toBeVisible();
+    await trigger.click();
+  }
+
+  async function enableSnowfall(page) {
+    await page.goto("/", { waitUntil: "networkidle" });
+    await openThemeLibrary(page);
 
     const snowToggle = page.getByRole("switch", {
       name: /Snowfall/i,
@@ -123,15 +126,28 @@ test.describe("snowfall visibility and layering (desktop)", () => {
   }) => {
     await enableSnowfall(page);
 
+    // Disable Background Artwork so the test covers the normal workspace.
+    const artworkToggle = page.getByRole("switch", {
+      name: /Background Artwork/i,
+    });
+
+    await expect(artworkToggle).toBeVisible();
+
+    if ((await artworkToggle.getAttribute("aria-checked")) === "true") {
+      await artworkToggle.click();
+    }
+
+    await expect(artworkToggle).toHaveAttribute("aria-checked", "false");
+
     const snowfallLayer = page.locator(".snowfall-layer");
 
     await expect(snowfallLayer).toBeVisible();
     await expect(page.locator(".snow-particle").first()).toBeVisible();
 
-    // Close Theme Library before testing workspace interactions.
+    // Close Theme Library.
     await page.keyboard.press("Escape");
 
-    // Find an opaque, visible workspace surface.
+    // Find an actual opaque workspace surface.
     const surfaceFound = await page.locator("#workspace-main").evaluate((main) => {
       const candidates = Array.from(main.querySelectorAll("*"))
         .filter((element) => {
@@ -139,11 +155,15 @@ test.describe("snowfall visibility and layering (desktop)", () => {
           const style = getComputedStyle(element);
           const background = style.backgroundColor;
 
+          const isOpaque =
+            background !== "transparent" &&
+            background !== "rgba(0, 0, 0, 0)" &&
+            !background.endsWith(" / 0)");
+
           return (
             rect.width > 100 &&
             rect.height > 60 &&
-            background !== "transparent" &&
-            background !== "rgba(0, 0, 0, 0)" &&
+            isOpaque &&
             style.visibility !== "hidden" &&
             style.display !== "none"
           );
@@ -162,20 +182,21 @@ test.describe("snowfall visibility and layering (desktop)", () => {
 
       if (!surface) return false;
 
-      surface.setAttribute("data-testid", "snowfall-workspace-surface");
+      surface.setAttribute("data-testid", "snowfall-opaque-surface");
       return true;
     });
 
     expect(
       surfaceFound,
-      "Expected a visible workspace surface with a background",
+      "Expected an opaque workspace surface with a visible background",
     ).toBe(true);
 
-    const surface = page.getByTestId("snowfall-workspace-surface");
+    const surface = page.getByTestId("snowfall-opaque-surface");
     await expect(surface).toBeVisible();
 
-    // Verify the snowfall layer is above the workspace stacking layer.
+    // Verify stacking ancestry, not just numeric z-index values.
     const layering = await snowfallLayer.evaluate((layer) => {
+      const backdrop = document.querySelector(".workspace-backdrop");
       const workspace = document.querySelector("#workspace-main")
         ?.closest(".z-10");
 
@@ -186,14 +207,55 @@ test.describe("snowfall visibility and layering (desktop)", () => {
         workspaceZIndex: workspace
           ? Number(getComputedStyle(workspace).zIndex)
           : -1,
+        insideBackdrop: Boolean(backdrop?.contains(layer)),
+        sharesParentWithWorkspace:
+          Boolean(workspace && layer.parentElement === workspace.parentElement),
       };
     });
 
     expect(layering.position).toBe("fixed");
+    expect(layering.insideBackdrop).toBe(false);
+    expect(layering.sharesParentWithWorkspace).toBe(true);
     expect(layering.zIndex).toBeGreaterThan(layering.workspaceZIndex);
     expect(layering.pointerEvents).toBe("none");
 
-    // Find a real interactive workspace control.
+    // Verify that a snow particle actually overlaps the opaque surface.
+    // The sibling stacking-context assertions above establish that the
+    // snowfall layer is painted above the workspace.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const surface = document.querySelector(
+              '[data-testid="snowfall-opaque-surface"]',
+            );
+
+            const particles = Array.from(
+              document.querySelectorAll(".snow-particle"),
+            );
+
+            if (!surface || particles.length === 0) return false;
+
+            const surfaceRect = surface.getBoundingClientRect();
+
+            return particles.some((particle) => {
+              const rect = particle.getBoundingClientRect();
+
+              return (
+                rect.width > 0 &&
+                rect.height > 0 &&
+                rect.right > surfaceRect.left &&
+                rect.left < surfaceRect.right &&
+                rect.bottom > surfaceRect.top &&
+                rect.top < surfaceRect.bottom
+              );
+            });
+          }),
+        { timeout: 15000 },
+      )
+      .toBe(true);
+
+    // Verify that clicks pass through the snowfall layer.
     const control = page
       .locator("#workspace-main")
       .locator("button:visible:not(:disabled), a:visible")
@@ -201,12 +263,16 @@ test.describe("snowfall visibility and layering (desktop)", () => {
 
     await expect(control).toBeVisible();
 
-    // Attach a listener so we can verify that the actual click reaches it.
+    // Store click delivery on window so it survives SPA route changes.
+    await page.evaluate(() => {
+      window.__snowfallClickDelivered = false;
+    });
+
     await control.evaluate((element) => {
       element.addEventListener(
         "click",
         () => {
-          element.setAttribute("data-snowfall-clicked", "true");
+          window.__snowfallClickDelivered = true;
         },
         { once: true },
       );
@@ -214,9 +280,10 @@ test.describe("snowfall visibility and layering (desktop)", () => {
 
     await control.click();
 
-    await expect(control).toHaveAttribute(
-      "data-snowfall-clicked",
-      "true",
-    );
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.__snowfallClickDelivered),
+      )
+      .toBe(true);
   });
 });
