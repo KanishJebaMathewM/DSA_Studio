@@ -50,10 +50,18 @@ export const games = {
     controls: "Tap or click boats to swap · arrows and Enter · X to send a boat out",
     unit: "Sailed",
   },
+  "signal-grid": {
+    name: "Signal Grid",
+    mood: "Strategy",
+    color: "#5eead4",
+    summary: "Claim weighted nodes vs the computer or a friend. First to 3 in a row wins.",
+    controls: "Tap or click a node · arrow keys and Enter · switch difficulty anytime",
+    unit: "Points",
+  },
 } as const;
 
 export type GameId = keyof typeof games;
-export type Game3DId = Exclude<GameId, "2048" | "heap-harbor">;
+export type Game3DId = Exclude<GameId, "2048" | "heap-harbor" | "signal-grid">;
 
 // Explicit display order so integer-like keys such as "2048" do not jump to the front.
 export const gameOrder: readonly GameId[] = [
@@ -63,6 +71,7 @@ export const gameOrder: readonly GameId[] = [
   "stack",
   "2048",
   "heap-harbor",
+  "signal-grid",
 ];
 
 export interface Stats {

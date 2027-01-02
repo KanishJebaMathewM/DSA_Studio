@@ -35,6 +35,7 @@ import "./arcade.css";
 
 const loadGame2048 = () => import("./game2048/Game2048");
 const loadHeapHarbor = () => import("./heap-harbor/HeapHarbor");
+const loadSignalGrid = () => import("./signal-grid/SignalGrid");
 
 function createLazyGame2048() {
   return lazy(loadGame2048);
@@ -42,6 +43,10 @@ function createLazyGame2048() {
 
 function createLazyHeapHarbor() {
   return lazy(loadHeapHarbor);
+}
+
+function createLazySignalGrid() {
+  return lazy(loadSignalGrid);
 }
 
 interface GameErrorBoundaryProps {
@@ -158,6 +163,8 @@ export function Arcade({ initialChallengeResult, onClearChallenge }: ArcadeProps
   const [LazyGame2048, setLazyGame2048] = useState(createLazyGame2048);
   const [heapHarborAttempt, setHeapHarborAttempt] = useState(0);
   const [LazyHeapHarbor, setLazyHeapHarbor] = useState(createLazyHeapHarbor);
+  const [signalGridAttempt, setSignalGridAttempt] = useState(0);
+  const [LazySignalGrid, setLazySignalGrid] = useState(createLazySignalGrid);
   const escapeHandlerRef = useRef<((repeat: boolean) => boolean) | null>(null);
   const registerEscape = useCallback((handler: ((repeat: boolean) => boolean) | null) => {
     escapeHandlerRef.current = handler;
@@ -169,6 +176,10 @@ export function Arcade({ initialChallengeResult, onClearChallenge }: ArcadeProps
   const retryHeapHarbor = useCallback(() => {
     setLazyHeapHarbor(createLazyHeapHarbor());
     setHeapHarborAttempt((attempt) => attempt + 1);
+  }, []);
+  const retrySignalGrid = useCallback(() => {
+    setLazySignalGrid(createLazySignalGrid());
+    setSignalGridAttempt((attempt) => attempt + 1);
   }, []);
   return (
     <Dialog.Portal>
@@ -233,6 +244,27 @@ export function Arcade({ initialChallengeResult, onClearChallenge }: ArcadeProps
                 }}
                 initialChallenge={activeChallenge}
                 onExitChallenge={exitChallenge}
+              />
+            </Suspense>
+          </GameErrorBoundary>
+        ) : game === "signal-grid" ? (
+          <GameErrorBoundary
+            key={signalGridAttempt}
+            title="Signal Grid"
+            onRetry={retrySignalGrid}
+            onBack={() => setGame(null)}
+          >
+            <Suspense
+              fallback={
+                <div className="arcade-overlay" role="status">
+                  Loading game…
+                </div>
+              }
+            >
+              <LazySignalGrid
+                audio={audio}
+                toggleAudio={() => setAudio((enabled) => !enabled)}
+                back={() => setGame(null)}
               />
             </Suspense>
           </GameErrorBoundary>
