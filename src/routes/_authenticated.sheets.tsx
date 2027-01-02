@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState, type FormEvent } from "react";
+﻿import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowDown,
@@ -299,6 +299,11 @@ function SheetEditor({
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const addButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  // Index of the result just added; its Add button leaves the list, so focus
+  // is handed to the result that takes its place once the list re-renders.
+  const [focusAfterAdd, setFocusAfterAdd] = useState<number | null>(null);
 
   const dirty = sheet
     ? title !== sheet.title ||
@@ -311,15 +316,39 @@ function SheetEditor({
   }, [dirty, onDirty]);
 
   const term = query.trim().toLowerCase();
-  const matches = term
-    ? UNIQUE_PROBLEM_IDS.flatMap((id) => {
-        const problem = getProblem(id);
-        return problem?.title.toLowerCase().includes(term) && !ids.includes(id) ? [problem] : [];
-      }).slice(0, 10)
-    : [];
+  const matches = useMemo(
+    () =>
+      term
+        ? UNIQUE_PROBLEM_IDS.flatMap((id) => {
+            const problem = getProblem(id);
+            return problem?.title.toLowerCase().includes(term) && !ids.includes(id)
+              ? [problem]
+              : [];
+          }).slice(0, 10)
+        : [],
+    [term, ids],
+  );
 
   function changeIds(next: string[]) {
     setIds(next);
+  }
+
+  useEffect(() => {
+    if (focusAfterAdd === null) return;
+    setFocusAfterAdd(null);
+    // Adding the last free slot disables every Add button, and adding the
+    // final match empties the list; both send focus back to the search field.
+    const next =
+      ids.length >= MAX_SHEET_PROBLEMS
+        ? undefined
+        : matches[Math.min(focusAfterAdd, matches.length - 1)];
+    const target = next ? addButtonRefs.current.get(next.id) : searchInputRef.current;
+    target?.focus();
+  }, [focusAfterAdd, ids, matches]);
+
+  function addProblem(problemId: string, index: number) {
+    setFocusAfterAdd(index);
+    changeIds([...ids, problemId]);
   }
 
   function move(index: number, offset: number) {
@@ -450,6 +479,7 @@ function SheetEditor({
                 <Search aria-hidden="true" className="size-4" /> Find a problem
               </span>
               <Input
+                ref={searchInputRef}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search the problem catalog"
@@ -457,7 +487,7 @@ function SheetEditor({
             </label>
             {term && (
               <ul className="divide-y rounded-lg border border-border">
-                {matches.map((problem) => (
+                {matches.map((problem, index) => (
                   <li
                     key={problem.id}
                     className="flex items-center justify-between gap-2 p-2 text-sm"
@@ -467,9 +497,13 @@ function SheetEditor({
                       type="button"
                       variant="ghost"
                       size="icon"
+                      ref={(node) => {
+                        if (node) addButtonRefs.current.set(problem.id, node);
+                        else addButtonRefs.current.delete(problem.id);
+                      }}
                       disabled={ids.length >= MAX_SHEET_PROBLEMS}
                       aria-label={`Add ${problem.title}`}
-                      onClick={() => changeIds([...ids, problem.id])}
+                      onClick={() => addProblem(problem.id, index)}
                     >
                       <Plus />
                     </Button>
