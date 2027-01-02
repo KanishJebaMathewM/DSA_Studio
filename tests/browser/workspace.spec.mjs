@@ -176,6 +176,36 @@ const surfaceHues = {
   christmas: 158,
 };
 
+// Resolve a design token the way the browser renders it, instead of copying
+// its current value into the test. Palette tweaks then only need the token
+// to stay neutral, not an exact colour string to be updated in two places.
+async function resolvedTokenColors(page, tokens) {
+  return page.evaluate((names) => {
+    const probe = document.createElement("div");
+    document.body.append(probe);
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const resolved = {};
+    for (const name of names) {
+      probe.style.backgroundColor = `var(${name})`;
+      const color = getComputedStyle(probe).backgroundColor;
+      let channelSpread = null;
+      if (context) {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+        channelSpread = Math.max(red, green, blue) - Math.min(red, green, blue);
+      }
+      resolved[name] = { color, channelSpread };
+    }
+    probe.remove();
+    return resolved;
+  }, tokens);
+}
+
 for (const mode of ["light", "dark"]) {
   test(
     "all five themes apply their expected surface tint in " + mode + " mode",
@@ -190,35 +220,11 @@ for (const mode of ["light", "dark"]) {
       const slate = {
         light: {
           canvas: "rgb(239, 239, 235)",
-          surface: "rgb(250, 251, 247)",
-          card: "rgb(253, 253, 249)",
-          hero: "rgb(36, 57, 52)",
           accent: "rgb(37, 73, 65)",
-          selected: "rgb(224, 237, 207)",
-          goalIcon: "rgb(181, 216, 237)",
-          goalSurface: "rgb(222, 237, 247)",
-          stats: {
-            library: ["rgb(229, 213, 245)", "rgb(214, 191, 240)"],
-            solved: ["rgb(215, 233, 200)", "rgb(196, 222, 192)"],
-            remaining: ["rgb(207, 230, 243)", "rgb(181, 216, 237)"],
-            review: ["rgb(247, 227, 175)", "rgb(237, 208, 146)"],
-          },
         },
         dark: {
           canvas: "rgb(24, 28, 29)",
-          surface: "rgb(35, 41, 42)",
-          card: "rgb(37, 43, 44)",
-          hero: "rgb(38, 61, 54)",
           accent: "rgb(181, 217, 176)",
-          selected: "rgb(44, 65, 49)",
-          goalIcon: "rgb(53, 83, 106)",
-          goalSurface: "rgb(37, 54, 64)",
-          stats: {
-            library: ["rgb(47, 40, 59)", "rgb(78, 65, 100)"],
-            solved: ["rgb(39, 56, 46)", "rgb(55, 87, 69)"],
-            remaining: ["rgb(37, 54, 64)", "rgb(53, 83, 106)"],
-            review: ["rgb(56, 47, 35)", "rgb(96, 74, 48)"],
-          },
         },
       };
       const palette = slate[mode];
@@ -231,36 +237,81 @@ for (const mode of ["light", "dark"]) {
         }, preset);
         await page.reload();
         await expect(page.locator("html")).toHaveAttribute("data-theme", preset);
+        await expect(banner).toBeVisible();
+        await expect(progress).toBeVisible();
         const isCleanSlate = preset === "clean-slate";
-        const tone = mode === "dark" ? "0.245 0.017" : "0.975 0.01";
-        const surface = isCleanSlate ? palette.surface : `oklch(${tone} ${hue} / 0.96)`;
+        let cleanSlateTokens = null;
+        let surface;
+        if (isCleanSlate) {
+          cleanSlateTokens = await resolvedTokenColors(page, [
+            "--canvas",
+            "--surface",
+            "--sidebar-accent",
+            "--dashboard-hero-bg",
+            "--dashboard-hero-action",
+            "--dashboard-goal-surface",
+            "--dashboard-sky-bg",
+            "--dashboard-violet-surface",
+            "--dashboard-violet-bg",
+            "--dashboard-green-surface",
+            "--dashboard-green-bg",
+            "--dashboard-sky-surface",
+            "--dashboard-amber-surface",
+            "--dashboard-amber-bg",
+          ]);
+          for (const [token, { color, channelSpread }] of Object.entries(cleanSlateTokens)) {
+            expect(
+              channelSpread,
+              `${token} should stay neutral in ${mode} mode, got ${color}`,
+            ).not.toBeNull();
+            expect(
+              channelSpread,
+              `${token} should stay neutral in ${mode} mode, got ${color}`,
+            ).toBeLessThanOrEqual(12);
+          }
+          surface = cleanSlateTokens["--surface"].color;
+        } else {
+          const tone = mode === "dark" ? "0.245 0.017" : "0.975 0.01";
+          surface = `oklch(${tone} ${hue} / 0.96)`;
+        }
         await expect(progress).toHaveCSS("background-color", surface);
-        await expect(banner).not.toHaveCSS("background-color", surface);
         await expect(backdrop).toHaveCSS("background-image", "none");
         if (isCleanSlate) {
-          await expect(backdrop).toHaveCSS("background-color", palette.canvas);
-          await expect(banner).toHaveCSS("background-color", palette.card);
+          await expect(backdrop).toHaveCSS("background-color", cleanSlateTokens["--canvas"].color);
+          await expect(banner).toHaveCSS("background-color", surface);
           await expect(banner).toHaveCSS("background-image", "none");
           const hero = page.locator(".dashboard-hero");
-          await expect(hero).toHaveCSS("background-color", palette.hero);
+          await expect(hero).toHaveCSS(
+            "background-color",
+            cleanSlateTokens["--dashboard-hero-bg"].color,
+          );
           await expect(hero.getByRole("link", { name: "Study sessions" })).toHaveCSS(
             "background-color",
-            "rgb(197, 230, 143)",
+            cleanSlateTokens["--dashboard-hero-action"].color,
           );
           const goal = page.locator(".dashboard-goal");
-          await expect(goal).toHaveCSS("background-color", palette.goalSurface);
+          await expect(goal).toHaveCSS(
+            "background-color",
+            cleanSlateTokens["--dashboard-goal-surface"].color,
+          );
           await expect(goal.locator(".dashboard-goal-icon")).toHaveCSS(
             "background-color",
-            palette.goalIcon,
+            cleanSlateTokens["--dashboard-sky-bg"].color,
           );
 
-          for (const [name, [surfaceColor, iconColor]] of Object.entries(palette.stats)) {
+          const statTokens = {
+            library: ["--dashboard-violet-surface", "--dashboard-violet-bg"],
+            solved: ["--dashboard-green-surface", "--dashboard-green-bg"],
+            remaining: ["--dashboard-sky-surface", "--dashboard-sky-bg"],
+            review: ["--dashboard-amber-surface", "--dashboard-amber-bg"],
+          };
+          for (const [name, [surfaceToken, iconToken]] of Object.entries(statTokens)) {
             const stat = page.locator(`.dashboard-stat[data-tone="${name}"]`);
-            await expect(stat).toHaveCSS("background-color", surfaceColor);
+            await expect(stat).toHaveCSS("background-color", cleanSlateTokens[surfaceToken].color);
             await expect(stat).toHaveCSS("background-image", "none");
             await expect(stat.locator(".dashboard-stat-icon")).toHaveCSS(
               "background-color",
-              iconColor,
+              cleanSlateTokens[iconToken].color,
             );
           }
           for (const panel of [hero, goal, progress]) {
@@ -272,9 +323,13 @@ for (const mode of ["light", "dark"]) {
           const dashboard = page
             .getByRole("navigation", { name: "Workspace", exact: true })
             .getByRole("link", { name: "Dashboard" });
-          await expect(dashboard).toHaveCSS("background-color", palette.selected);
+          await expect(dashboard).toHaveCSS(
+            "background-color",
+            cleanSlateTokens["--sidebar-accent"].color,
+          );
           if (mobile) await page.getByRole("button", { name: "Close sidebar" }).click();
         } else {
+          await expect(banner).not.toHaveCSS("background-color", surface);
           await expect(banner).toHaveCSS("background-image", "none");
         }
       }

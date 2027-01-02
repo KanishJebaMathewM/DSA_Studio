@@ -1748,3 +1748,136 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Clean Slate is the neutral default: keep its surfaces and accents gray. */
+:root[data-theme="clean-slate"] {
+  --surface-hue: 0;
+  --background: oklch(0.985 0 0);
+  --foreground: oklch(0.18 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.18 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.18 0 0);
+  --primary: oklch(0.25 0 0);
+  --primary-foreground: oklch(1 0 0);
+  --primary-soft: oklch(0.94 0 0);
+  --secondary: oklch(0.96 0 0);
+  --secondary-foreground: oklch(0.25 0 0);
+  --muted: oklch(0.96 0 0);
+  --muted-foreground: oklch(0.45 0 0);
+  --accent: oklch(0.94 0 0);
+  --accent-foreground: oklch(0.25 0 0);
+  --border: oklch(0.9 0 0);
+  --input: oklch(0.88 0 0);
+  --ring: oklch(0.45 0 0);
+  --canvas: oklch(0.985 0 0);
+  --surface: oklch(1 0 0);
+  --hover: oklch(0.94 0 0);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.25 0 0);
+  --sidebar-primary: oklch(0.25 0 0);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.94 0 0);
+  --sidebar-accent-foreground: oklch(0.25 0 0);
+  --sidebar-border: oklch(0.9 0 0);
+  --sidebar-ring: oklch(0.45 0 0);
+  --dashboard-sky: oklch(0.25 0 0);
+  --dashboard-sky-bg: oklch(0.92 0 0);
+  --dashboard-sky-surface: oklch(0.97 0 0);
+  --dashboard-goal-surface: oklch(0.97 0 0);
+  --dashboard-violet: oklch(0.25 0 0);
+  --dashboard-violet-bg: oklch(0.92 0 0);
+  --dashboard-violet-surface: oklch(0.97 0 0);
+  --dashboard-green: oklch(0.25 0 0);
+  --dashboard-green-bg: oklch(0.92 0 0);
+  --dashboard-green-surface: oklch(0.97 0 0);
+  --dashboard-amber: oklch(0.25 0 0);
+  --dashboard-amber-bg: oklch(0.92 0 0);
+  --dashboard-amber-surface: oklch(0.97 0 0);
+  --dashboard-progress-ink: oklch(0.25 0 0);
+  --dashboard-progress-wash: oklch(0.94 0 0);
+  --dashboard-hero-bg: oklch(0.25 0 0);
+  --dashboard-hero-border: oklch(0.35 0 0);
+  --dashboard-hero-text: oklch(0.98 0 0);
+  --dashboard-hero-muted: oklch(0.85 0 0);
+  --dashboard-hero-action: oklch(0.92 0 0);
+  --dashboard-hero-action-hover: oklch(0.97 0 0);
+}
+
+html.dark[data-theme="clean-slate"] {
+  --surface-hue: 0;
+  --background: oklch(0.16 0 0);
+  --foreground: oklch(0.96 0 0);
+  --card: oklch(0.2 0 0);
+  --card-foreground: oklch(0.96 0 0);
+  --popover: oklch(0.2 0 0);
+  --popover-foreground: oklch(0.96 0 0);
+  --primary: oklch(0.92 0 0);
+  --primary-foreground: oklch(0.18 0 0);
+  --primary-soft: oklch(0.28 0 0);
+  --secondary: oklch(0.26 0 0);
+  --secondary-foreground: oklch(0.96 0 0);
+  --muted: oklch(0.24 0 0);
+  --muted-foreground: oklch(0.72 0 0);
+  --accent: oklch(0.28 0 0);
+  --accent-foreground: oklch(0.96 0 0);
+  --border: oklch(0.3 0 0);
+  --input: oklch(0.32 0 0);
+  --ring: oklch(0.72 0 0);
+  --canvas: oklch(0.16 0 0);
+  --surface: oklch(0.2 0 0);
+  --hover: oklch(0.28 0 0);
+  --sidebar: oklch(0.18 0 0);
+  --sidebar-foreground: oklch(0.92 0 0);
+  --sidebar-primary: oklch(0.92 0 0);
+  --sidebar-primary-foreground: oklch(0.18 0 0);
+  --sidebar-accent: oklch(0.28 0 0);
+  --sidebar-accent-foreground: oklch(0.96 0 0);
+  --sidebar-border: oklch(0.3 0 0);
+  --sidebar-ring: oklch(0.72 0 0);
+  --dashboard-sky: oklch(0.92 0 0);
+  --dashboard-sky-bg: oklch(0.32 0 0);
+  --dashboard-sky-surface: oklch(0.24 0 0);
+  --dashboard-goal-surface: oklch(0.24 0 0);
+  --dashboard-violet: oklch(0.92 0 0);
+  --dashboard-violet-bg: oklch(0.32 0 0);
+  --dashboard-violet-surface: oklch(0.24 0 0);
+  --dashboard-green: oklch(0.92 0 0);
+  --dashboard-green-bg: oklch(0.32 0 0);
+  --dashboard-green-surface: oklch(0.24 0 0);
+  --dashboard-amber: oklch(0.92 0 0);
+  --dashboard-amber-bg: oklch(0.32 0 0);
+  --dashboard-amber-surface: oklch(0.24 0 0);
+  --dashboard-progress-ink: oklch(0.92 0 0);
+  --dashboard-progress-wash: oklch(0.28 0 0);
+  --dashboard-hero-bg: oklch(0.2 0 0);
+  --dashboard-hero-border: oklch(0.32 0 0);
+  --dashboard-hero-text: oklch(0.98 0 0);
+  --dashboard-hero-muted: oklch(0.85 0 0);
+  --dashboard-hero-action: oklch(0.92 0 0);
+  --dashboard-hero-action-hover: oklch(0.97 0 0);
+}
+
+/* Hard coded hero accents follow the same neutral tokens. */
+html[data-theme="clean-slate"] .dashboard-start {
+  color: oklch(0.18 0 0);
+}
+
+html[data-theme="clean-slate"] .dashboard-browse {
+  border-color: var(--dashboard-hero-muted);
+}
+
+html[data-theme="clean-slate"] .dashboard-hero .workspace-hero-graphic {
+  background: var(--dashboard-hero-border);
+  border-color: var(--dashboard-hero-muted);
+}
+
+html[data-theme="clean-slate"] .dashboard-hero .workspace-hero-graphic::before,
+html[data-theme="clean-slate"] .dashboard-hero .workspace-hero-graphic::after {
+  border-color: var(--dashboard-hero-muted);
+}
+
+html[data-theme="clean-slate"] .dashboard-hero .workspace-hero-graphic span:nth-child(2),
+html[data-theme="clean-slate"] .dashboard-hero .workspace-hero-graphic span:nth-child(3) {
+  --node-color: var(--dashboard-hero-action);
+}
