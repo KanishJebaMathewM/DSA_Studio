@@ -321,6 +321,94 @@ test("rejects oversized backups before preview and recovers with a valid file", 
   );
 });
 
+test("saves a conflicting draft as a copy and reopens both versions", async ({ page, context }) => {
+  await openNotes(page);
+  const dialog = page.getByRole("dialog");
+  await page.getByRole("button", { name: "New note", exact: true }).click();
+  await dialog.getByLabel("Title").fill("Conflict note");
+  await dialog.getByLabel("Note text").fill("Original version.");
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: "conflict.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Draft attachment"),
+  });
+  await dialog.getByRole("tab", { name: "Blackboard" }).click();
+  await dialog.getByRole("img", { name: "Blackboard drawing area" }).click({
+    position: { x: 40, y: 45 },
+  });
+  await dialog.getByRole("button", { name: "Save note" }).click();
+  await expect(page.getByRole("status")).toHaveText("Note saved.");
+  const [existing] = (await downloadBackup(page)).notes;
+
+  const otherTab = await context.newPage();
+  await openNotes(otherTab);
+  await page.getByRole("button", { name: /Conflict note/ }).click();
+  await otherTab.getByRole("button", { name: /Conflict note/ }).click();
+  const otherDialog = otherTab.getByRole("dialog");
+  await otherDialog.getByLabel("Title").fill("Newer original");
+  await otherDialog.getByRole("tab", { name: "Text & files" }).click();
+  await otherDialog.getByLabel("Note text").fill("Newer saved version.");
+  await otherDialog.getByRole("button", { name: "Save note" }).click();
+  await expect(otherTab.getByRole("status")).toHaveText("Note saved.");
+
+  await dialog.getByLabel("Title").fill("Draft copy");
+  await dialog.getByRole("tab", { name: "Text & files" }).click();
+  await dialog.getByLabel("Note text").fill("Conflicting draft version.");
+  await dialog.getByRole("button", { name: "Save note" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("changed in another tab");
+  await expect(dialog.getByRole("button", { name: "Save as copy" })).toBeVisible();
+
+  await page.evaluate((existingId) => {
+    const randomUUID = crypto.randomUUID.bind(crypto);
+    const state = window as typeof window & { failNoteCopy?: boolean };
+    state.failNoteCopy = true;
+    crypto.randomUUID = () =>
+      state.failNoteCopy ? (existingId as ReturnType<Crypto["randomUUID"]>) : randomUUID();
+  }, existing.id);
+  await dialog.getByRole("button", { name: "Save as copy" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "Couldn't save the copy. Your draft is still here. Try again.",
+  );
+  await expect(dialog.getByLabel("Title")).toHaveValue("Draft copy");
+  await expect(dialog.getByLabel("Note text")).toHaveValue("Conflicting draft version.");
+
+  await page.evaluate(() => {
+    (window as typeof window & { failNoteCopy?: boolean }).failNoteCopy = false;
+  });
+  await dialog.getByRole("button", { name: "Save as copy" }).click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Copy saved in your personal workspace as \u201cDraft copy\u201d.",
+  );
+  await expect(page.getByRole("button", { name: /Newer original/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Draft copy/ })).toBeVisible();
+
+  await page.getByRole("button", { name: /Newer original/ }).click();
+  await dialog.getByRole("tab", { name: "Text & files" }).click();
+  await expect(dialog.getByLabel("Note text")).toHaveValue("Newer saved version.");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  await page.getByRole("button", { name: /Draft copy/ }).click();
+  await dialog.getByRole("tab", { name: "Text & files" }).click();
+  await expect(dialog.getByLabel("Note text")).toHaveValue("Conflicting draft version.");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    dialog.getByRole("button", { name: "Download conflict.txt" }).click(),
+  ]);
+  expect(await readFile(await download.path(), "utf8")).toBe("Draft attachment");
+  await dialog.getByRole("tab", { name: "Blackboard" }).click();
+  const board = dialog.getByRole("img", { name: "Blackboard drawing area" });
+  await expect
+    .poll(() =>
+      board.evaluate((element: HTMLCanvasElement) => {
+        const pixels = element
+          .getContext("2d")!
+          .getImageData(0, 0, element.width, element.height).data;
+        return pixels.some((value, index) => index % 4 === 3 && value > 0);
+      }),
+    )
+    .toBe(true);
+});
+
 test("export rejects an oversized combined payload before encoding attachments", async ({
   page,
 }) => {

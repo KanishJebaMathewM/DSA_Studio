@@ -205,6 +205,11 @@ export async function restorePersonalNoteCopies(owner: string, drafts: readonly 
   return copies.map(summarizeNote);
 }
 
+export async function savePersonalNoteCopy(owner: string, draft: NoteDraft) {
+  const [copy] = await restorePersonalNoteCopies(owner, [draft]);
+  return copy;
+}
+
 export function deletePersonalNote(owner: string, id: string, revision: number) {
   return writeNote(owner, id, revision, (store) => store.delete([owner, id]));
 }
