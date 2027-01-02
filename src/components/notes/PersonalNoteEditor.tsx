@@ -1,5 +1,5 @@
-﻿import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { Download, Paperclip, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { Download, Paperclip, Pencil, Tag, Trash2, X } from "lucide-react";
 import { Blackboard } from "./Blackboard";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,9 +26,15 @@ import {
   deletePersonalNote,
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
+  MAX_NOTE_TAG_LENGTH,
+  MAX_NOTE_TAGS,
   MAX_NOTE_TEXT,
   MAX_NOTE_TITLE,
+  normalizeNoteTag,
+  normalizeNoteTags,
+  noteTagsEqual,
   NoteConflictError,
+  parseNoteTagInput,
   savePersonalNote,
   type NoteAttachment,
   type NoteDraft,
@@ -63,21 +69,166 @@ export function PersonalNoteEditor({
   onClose,
   restoreFocus,
 }: EditorProps) {
-  const [draft, setDraft] = useState(initial);
+  const [draft, setDraft] = useState(() => ({
+    ...initial,
+    tags: normalizeNoteTags(initial.tags),
+  }));
+  const [tagInput, setTagInput] = useState("");
+  const [editingTag, setEditingTag] = useState<string | null>(null);
+  const [tagFeedback, setTagFeedback] = useState("");
   const [busy, setBusy] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState<"discard" | "delete" | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const tagInputRef = useRef<HTMLInputElement>(null);
   const confirmationTrigger = useRef<HTMLElement | null>(null);
+  const pendingTagText = normalizeNoteTag(tagInput);
+  const hasPendingTagChange =
+    Boolean(pendingTagText) && (editingTag === null || pendingTagText !== editingTag);
   const dirty =
     draft.title !== initial.title ||
     draft.text !== initial.text ||
+    !noteTagsEqual(draft.tags, initial.tags) ||
+    hasPendingTagChange ||
     draft.attachments !== initial.attachments ||
     draft.strokes !== initial.strokes;
   const hasContent = Boolean(
     draft.title.trim() || draft.text.trim() || draft.attachments.length || draft.strokes.length,
   );
+
+  function resolvePendingTags(raw: string): {
+    tags: string[];
+    remainingInput: string;
+    feedback: string;
+    ok: boolean;
+  } {
+    if (editingTag !== null) {
+      const normalizedRaw = normalizeNoteTag(raw);
+      if (!normalizedRaw) {
+        return { tags: draft.tags, remainingInput: "", feedback: "", ok: true };
+      }
+      // Leave an unchanged restored tag untouched (even if it contains commas like "A,B").
+      if (normalizedRaw === editingTag) {
+        return { tags: draft.tags, remainingInput: "", feedback: "", ok: true };
+      }
+      if (raw.includes(",")) {
+        return {
+          tags: draft.tags,
+          remainingInput: raw,
+          feedback: "Edit one tag at a time without commas.",
+          ok: false,
+        };
+      }
+      const editingKey = editingTag.toLocaleLowerCase();
+      const nextKey = normalizedRaw.toLocaleLowerCase();
+      const collision = draft.tags.some(
+        (existing) =>
+          existing.toLocaleLowerCase() === nextKey && existing.toLocaleLowerCase() !== editingKey,
+      );
+      if (collision) {
+        return {
+          tags: draft.tags,
+          remainingInput: raw,
+          feedback: `Tag "${normalizedRaw}" already exists.`,
+          ok: false,
+        };
+      }
+      return {
+        tags: draft.tags.map((tag) => (tag === editingTag ? normalizedRaw : tag)),
+        remainingInput: "",
+        feedback: "",
+        ok: true,
+      };
+    }
+
+    const candidates = parseNoteTagInput(raw);
+    if (!candidates.length) {
+      return { tags: draft.tags, remainingInput: "", feedback: "", ok: true };
+    }
+
+    let duplicate = "";
+    const skipped: string[] = [];
+    const next = [...draft.tags];
+    const seen = new Set(next.map((tag) => tag.toLocaleLowerCase()));
+    let limitHit = false;
+    for (const candidate of candidates) {
+      const key = candidate.toLocaleLowerCase();
+      if (seen.has(key)) {
+        duplicate = candidate;
+        skipped.push(candidate);
+        continue;
+      }
+      if (next.length >= MAX_NOTE_TAGS) {
+        limitHit = true;
+        skipped.push(candidate);
+        continue;
+      }
+      seen.add(key);
+      next.push(candidate);
+    }
+    const feedback = limitHit
+      ? `You can add up to ${MAX_NOTE_TAGS} tags.`
+      : duplicate
+        ? `Tag "${duplicate}" is already added.`
+        : "";
+    return {
+      tags: next,
+      remainingInput: skipped.join(", "),
+      feedback,
+      ok: !limitHit && !duplicate,
+    };
+  }
+
+  function addOrUpdateTags(raw: string) {
+    const result = resolvePendingTags(raw);
+    if (editingTag !== null && !result.ok) {
+      setTagFeedback(result.feedback);
+      return;
+    }
+    setDraft((prev) => ({ ...prev, tags: result.tags }));
+    setEditingTag(null);
+    setTagInput(result.remainingInput);
+    setTagFeedback(result.feedback);
+  }
+
+  function handleTagKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Enter" || event.key === ",") {
+      event.preventDefault();
+      addOrUpdateTags(tagInput);
+    } else if (event.key === "Escape" && editingTag !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      setEditingTag(null);
+      setTagInput("");
+      setTagFeedback("");
+    }
+  }
+
+  function startEditTag(tag: string) {
+    if (hasPendingTagChange) {
+      setTagFeedback(
+        editingTag !== null
+          ? `Finish or cancel renaming "${editingTag}" before editing "${tag}".`
+          : `Add or clear the pending tag text before editing "${tag}".`,
+      );
+      tagInputRef.current?.focus();
+      return;
+    }
+    setEditingTag(tag);
+    setTagInput(tag);
+    setTagFeedback("");
+    tagInputRef.current?.focus();
+  }
+
+  function removeTag(target: string) {
+    setDraft((prev) => ({ ...prev, tags: prev.tags.filter((tag) => tag !== target) }));
+    if (editingTag === target) {
+      setEditingTag(null);
+      setTagInput("");
+    }
+    setTagFeedback("");
+  }
 
   useEffect(() => {
     if (!dirty) return;
@@ -121,9 +272,28 @@ export function PersonalNoteEditor({
 
   async function save() {
     setError("");
+    let nextDraft = draft;
+    if (tagInput.trim()) {
+      const resolved = resolvePendingTags(tagInput);
+      if (!resolved.ok) {
+        // Preserve the complete pending input on rejection so valid entries alongside a duplicate aren't lost.
+        setTagFeedback(resolved.feedback);
+        if (confirm === "discard") {
+          setError(resolved.feedback);
+        } else {
+          tagInputRef.current?.focus();
+        }
+        return;
+      }
+      nextDraft = { ...draft, tags: resolved.tags };
+      setDraft(nextDraft);
+      setEditingTag(null);
+      setTagInput("");
+      setTagFeedback("");
+    }
     setBusy(true);
     try {
-      const saved = await savePersonalNote(owner, draft, revision);
+      const saved = await savePersonalNote(owner, nextDraft, revision);
       confirmationTrigger.current = null;
       onSave(saved);
     } catch (cause) {
@@ -187,6 +357,88 @@ export function PersonalNoteEditor({
             placeholder="Give it a title"
           />
         </label>
+
+        <div className="grid min-w-0 gap-1.5">
+          <label htmlFor="note-tag-input" className="text-sm font-medium">
+            Tags
+          </label>
+          <div className="flex gap-2">
+            <Input
+              id="note-tag-input"
+              ref={tagInputRef}
+              value={tagInput}
+              onChange={(event) => {
+                setTagInput(event.target.value);
+                if (tagFeedback) setTagFeedback("");
+              }}
+              onKeyDown={handleTagKeyDown}
+              maxLength={MAX_NOTE_TAG_LENGTH}
+              disabled={busy || (editingTag === null && draft.tags.length >= MAX_NOTE_TAGS)}
+              placeholder={editingTag !== null ? "Rename tag" : "Add a tag (e.g. dp, graphs)"}
+              aria-label="Note tag input"
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy || !normalizeNoteTag(tagInput)}
+              onClick={() => addOrUpdateTags(tagInput)}
+            >
+              {editingTag !== null ? "Update tag" : "Add tag"}
+            </Button>
+            {editingTag !== null && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setEditingTag(null);
+                  setTagInput("");
+                  setTagFeedback("");
+                }}
+              >
+                Cancel edit
+              </Button>
+            )}
+          </div>
+          {tagFeedback && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {tagFeedback}
+            </p>
+          )}
+          {draft.tags.length > 0 && (
+            <ul aria-label="Note tags" className="flex flex-wrap gap-1.5 pt-0.5">
+              {draft.tags.map((tag) => (
+                <li
+                  key={tag}
+                  className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-surface-muted px-2.5 py-0.5 text-xs font-medium"
+                >
+                  <Tag aria-hidden="true" className="size-3 text-muted-foreground" />
+                  <span>{tag}</span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => startEditTag(tag)}
+                    aria-label={"Edit tag " + tag}
+                    className="rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Pencil aria-hidden="true" className="size-3" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => removeTag(tag)}
+                    aria-label={"Remove tag " + tag}
+                    className="rounded p-0.5 text-muted-foreground hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <X aria-hidden="true" className="size-3" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
         <Tabs defaultValue={draft.kind === "board" || draft.strokes.length ? "board" : "text"}>
           <TabsList aria-label="Note editor" className="w-fit max-w-full">

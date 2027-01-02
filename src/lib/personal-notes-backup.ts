@@ -2,9 +2,12 @@ import {
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
   MAX_BOARD_STROKES,
+  MAX_NOTE_TAG_LENGTH,
+  MAX_NOTE_TAGS,
   MAX_NOTE_TEXT,
   MAX_NOTE_TITLE,
   MAX_STROKE_POINTS,
+  normalizeNoteTags,
   visitPersonalNotes,
   type BoardPoint,
   type BoardStroke,
@@ -65,32 +68,39 @@ export async function createPersonalNotesBackup(owner: string): Promise<Blob> {
   const notes: { updatedAt: number; parts: (string | Blob)[] }[] = [];
   let size = header.length + footer.length;
 
-  await visitPersonalNotes(owner, ({ id, kind, title, text, strokes, attachments, updatedAt }) => {
-    checkBackupNotes(notes.length + 1);
-    if (notes.length) ++size; // Comma between notes.
-    const parts: (string | Blob)[] = [];
-    function append(part: string | Blob) {
-      // The Blob size is the UTF-8 byte length. Binary parts will be written as base64.
-      size += typeof part === "string" ? new Blob([part]).size : base64Length(part.size);
-      checkBackupBytes(size);
-      parts.push(part);
-    }
+  await visitPersonalNotes(
+    owner,
+    ({ id, kind, title, text, tags, strokes, attachments, updatedAt }) => {
+      checkBackupNotes(notes.length + 1);
+      if (notes.length) ++size; // Comma between notes.
+      const parts: (string | Blob)[] = [];
+      function append(part: string | Blob) {
+        // The Blob size is the UTF-8 byte length. Binary parts will be written as base64.
+        size += typeof part === "string" ? new Blob([part]).size : base64Length(part.size);
+        checkBackupBytes(size);
+        parts.push(part);
+      }
 
-    append(JSON.stringify({ id, kind, title, text }).slice(0, -1) + ',"strokes":[');
-    strokes.forEach((stroke, index) => {
-      if (index) append(",");
-      append(JSON.stringify(stroke));
-    });
-    append('],"attachments":[');
-    attachments.forEach(({ id, name, blob }, index) => {
-      if (index) append(",");
-      append(JSON.stringify({ id, name, type: blob.type }).slice(0, -1) + ',"data":"');
-      append(blob);
-      append('"}');
-    });
-    append("]}");
-    notes.push({ updatedAt, parts });
-  });
+      const normalizedTags = normalizeNoteTags(tags);
+      append(
+        JSON.stringify({ id, kind, title, text, tags: normalizedTags }).slice(0, -1) +
+          ',"strokes":[',
+      );
+      strokes.forEach((stroke, index) => {
+        if (index) append(",");
+        append(JSON.stringify(stroke));
+      });
+      append('],"attachments":[');
+      attachments.forEach(({ id, name, blob }, index) => {
+        if (index) append(",");
+        append(JSON.stringify({ id, name, type: blob.type }).slice(0, -1) + ',"data":"');
+        append(blob);
+        append('"}');
+      });
+      append("]}");
+      notes.push({ updatedAt, parts });
+    },
+  );
 
   const archive = [header];
   for (const [index, note] of notes.sort((a, b) => b.updatedAt - a.updatedAt).entries()) {
@@ -154,6 +164,25 @@ function readStroke(value: unknown): BoardStroke {
   return { tool, width, points: points.map(readPoint) };
 }
 
+function readTags(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) invalidBackup();
+  const raw: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string" || item.length > MAX_NOTE_TAG_LENGTH) invalidBackup();
+    raw.push(item);
+  }
+  const normalized = normalizeNoteTags(raw);
+  if (value.length > MAX_NOTE_TAGS && normalized.length >= MAX_NOTE_TAGS) {
+    // Reject backups whose raw array exceeds the tag limit unless duplicates explain it.
+    const uniqueRaw = new Set(
+      raw.map((item) => item.trim().replace(/\s+/g, " ").toLocaleLowerCase()).filter(Boolean),
+    );
+    if (uniqueRaw.size > MAX_NOTE_TAGS) invalidBackup();
+  }
+  return normalized;
+}
+
 function readNote(value: unknown): NoteDraft {
   const note = object(value);
   const id = text(note.id);
@@ -161,6 +190,7 @@ function readNote(value: unknown): NoteDraft {
   if (!id || (kind !== "note" && kind !== "board")) invalidBackup();
   if (!Array.isArray(strokes) || strokes.length > MAX_BOARD_STROKES) invalidBackup();
   if (!Array.isArray(attachments) || attachments.length > MAX_ATTACHMENTS) invalidBackup();
+  const tags = readTags(note.tags);
   const files = attachments.map(decodeAttachment);
   if (files.reduce((total, file) => total + file.blob.size, 0) > MAX_ATTACHMENT_BYTES) {
     invalidBackup();
@@ -172,6 +202,7 @@ function readNote(value: unknown): NoteDraft {
     kind,
     title: text(note.title, MAX_NOTE_TITLE),
     text: text(note.text, MAX_NOTE_TEXT),
+    tags,
     strokes: strokes.map(readStroke),
     attachments: files,
   };
