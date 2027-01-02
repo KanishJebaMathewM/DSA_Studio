@@ -50,10 +50,18 @@ export const games = {
     controls: "Tap or click boats to swap · arrows and Enter · X to send a boat out",
     unit: "Sailed",
   },
+  "lantern-links": {
+    name: "Lantern Links",
+    mood: "Puzzle",
+    color: "#fbbf24",
+    summary: "Connect a nighttime village with disjoint-set union while skipping redundant loops.",
+    controls: "Click two towers or choose a path · Z undo · R restart · V algorithm view",
+    unit: "Links",
+  },
 } as const;
 
 export type GameId = keyof typeof games;
-export type Game3DId = Exclude<GameId, "2048" | "heap-harbor">;
+export type Game3DId = Exclude<GameId, "2048" | "heap-harbor" | "lantern-links">;
 
 // Explicit display order so integer-like keys such as "2048" do not jump to the front.
 export const gameOrder: readonly GameId[] = [
@@ -63,6 +71,7 @@ export const gameOrder: readonly GameId[] = [
   "stack",
   "2048",
   "heap-harbor",
+  "lantern-links",
 ];
 
 export interface Stats {
