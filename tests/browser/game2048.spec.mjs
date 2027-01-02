@@ -63,6 +63,7 @@ test("open 2048 from Arcade without WebGL, play, trap focus, cancel Escape, and 
     "Sky Stack",
     "2048",
     "Heap Harbor",
+    "Circuit Routes",
   ]);
   const card2048 = dialog.getByRole("button", { name: /2048/ });
   await expect

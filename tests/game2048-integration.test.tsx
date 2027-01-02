@@ -39,7 +39,15 @@ describe("2048 component and Arcade integration", () => {
   });
 
   it("preserves explicit Arcade game order with 2048 placed deliberately last", async () => {
-    expect(gameOrder).toEqual(["farm", "bloom", "rush", "stack", "2048", "heap-harbor"]);
+    expect(gameOrder).toEqual([
+      "farm",
+      "bloom",
+      "rush",
+      "stack",
+      "2048",
+      "heap-harbor",
+      "circuit-routes",
+    ]);
     expect(new Set(gameOrder)).toEqual(new Set(Object.keys(games)));
 
     render(<MiniGames />);
@@ -54,6 +62,7 @@ describe("2048 component and Arcade integration", () => {
       "Sky Stack",
       "2048",
       "Heap Harbor",
+      "Circuit Routes",
     ]);
   });
 

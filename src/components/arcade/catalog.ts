@@ -50,10 +50,19 @@ export const games = {
     controls: "Tap or click boats to swap · arrows and Enter · X to send a boat out",
     unit: "Sailed",
   },
+  "circuit-routes": {
+    name: "Circuit Routes",
+    mood: "Puzzle",
+    color: "#c084fc",
+    summary: "Trace the lowest-cost weighted path between start and destination relays.",
+    controls:
+      "Tap or click adjacent nodes · arrows and Enter · Backspace undoes · R resets · S submits",
+    unit: "Score",
+  },
 } as const;
 
 export type GameId = keyof typeof games;
-export type Game3DId = Exclude<GameId, "2048" | "heap-harbor">;
+export type Game3DId = Exclude<GameId, "2048" | "heap-harbor" | "circuit-routes">;
 
 // Explicit display order so integer-like keys such as "2048" do not jump to the front.
 export const gameOrder: readonly GameId[] = [
@@ -63,6 +72,7 @@ export const gameOrder: readonly GameId[] = [
   "stack",
   "2048",
   "heap-harbor",
+  "circuit-routes",
 ];
 
 export interface Stats {
