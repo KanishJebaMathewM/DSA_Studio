@@ -86,7 +86,7 @@ describe("after hydration the saved progress is shown", () => {
     const { container } = render(<Page />);
 
     expect(container.textContent).toContain(
-      `${SOLVED_IDS.length} / ${UNIQUE_PROBLEM_IDS.length} problems`,
+      `${SOLVED_IDS.length} of ${UNIQUE_PROBLEM_IDS.length} solved`,
     );
     expect(container.innerHTML).not.toContain("animate-shimmer");
   });

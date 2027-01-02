@@ -24,9 +24,9 @@ test("play Heap Harbor without WebGL and return to the picker", async ({ page })
 
   await dialog.getByRole("button", { name: "All games" }).click();
   await expect(dialog.getByRole("heading", { name: "Mini games" })).toBeVisible();
-  await expect(page.locator("main")).toContainText("What will you practice today?");
+  await expect(page.locator("main")).toContainText("Start solving");
   await page.getByRole("button", { name: "Close mini games" }).click();
   await expect(workspaceHeading).toBeVisible();
-  await expect(page.getByText("What will you practice today?")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Start solving/i })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
 });
