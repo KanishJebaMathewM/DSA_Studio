@@ -16,6 +16,7 @@ export function ThemeSelector() {
     mode,
     preset,
     isArtworkEnabled,
+    isSnowfallEnabled,
     isAmbientGlowEnabled,
     isPreferenceRestored,
     customBackgroundUrl,
@@ -25,15 +26,18 @@ export function ThemeSelector() {
     setPreset,
     cyclePreset,
     setIsArtworkEnabled,
+    setIsSnowfallEnabled,
     setIsAmbientGlowEnabled,
     setCustomBackground,
     removeCustomBackground,
   } = useTheme();
+
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState<ProcessedCustomBackground | null>(null);
   const [processing, setProcessing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [bgError, setBgError] = useState("");
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const draftUrlRef = useRef<string | null>(null);
   const prepareRequestRef = useRef(0);
@@ -43,10 +47,12 @@ export function ThemeSelector() {
 
   function clearDraft() {
     prepareRequestRef.current += 1;
+
     if (draftUrlRef.current) {
       URL.revokeObjectURL(draftUrlRef.current);
       draftUrlRef.current = null;
     }
+
     setDraft(null);
     setProcessing(false);
   }
@@ -54,6 +60,7 @@ export function ThemeSelector() {
   useEffect(() => {
     return () => {
       prepareRequestRef.current += 1;
+
       if (draftUrlRef.current) {
         URL.revokeObjectURL(draftUrlRef.current);
         draftUrlRef.current = null;
@@ -64,24 +71,31 @@ export function ThemeSelector() {
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
+
     if (!file || saving) return;
 
     const requestId = ++prepareRequestRef.current;
+
     setBgError("");
     setProcessing(true);
+
     try {
       const processed = await prepareCustomBackground(file);
+
       if (requestId !== prepareRequestRef.current) {
         URL.revokeObjectURL(processed.previewUrl);
         return;
       }
+
       if (draftUrlRef.current) {
         URL.revokeObjectURL(draftUrlRef.current);
       }
+
       draftUrlRef.current = processed.previewUrl;
       setDraft(processed);
     } catch (error) {
       if (requestId !== prepareRequestRef.current) return;
+
       setBgError(
         error instanceof Error
           ? error.message
@@ -96,8 +110,10 @@ export function ThemeSelector() {
 
   async function applyDraft() {
     if (!draft || saving) return;
+
     setBgError("");
     setSaving(true);
+
     try {
       await setCustomBackground({
         blob: draft.blob,
@@ -105,6 +121,7 @@ export function ThemeSelector() {
         width: draft.width,
         height: draft.height,
       });
+
       clearDraft();
     } catch (error) {
       setBgError(
@@ -119,8 +136,10 @@ export function ThemeSelector() {
 
   async function handleRemove() {
     if (saving) return;
+
     setBgError("");
     setSaving(true);
+
     try {
       await removeCustomBackground();
       clearDraft();
@@ -139,6 +158,7 @@ export function ThemeSelector() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
+
       if (
         target?.tagName === "INPUT" ||
         target?.tagName === "TEXTAREA" ||
@@ -146,11 +166,13 @@ export function ThemeSelector() {
       ) {
         return;
       }
+
       if ((e.key === "t" || e.key === "T") && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         cyclePreset();
       }
     };
+
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [cyclePreset]);
@@ -169,7 +191,10 @@ export function ThemeSelector() {
         {/* The saved mode is only known in the browser. Until it is restored,
             keep the slot empty so a dark-mode user never sees the moon flash (#17). */}
         {!isPreferenceRestored ? (
-          <span aria-hidden="true" className="inline-block h-[var(--icon-sm)] w-[var(--icon-sm)]" />
+          <span
+            aria-hidden="true"
+            className="inline-block h-[var(--icon-sm)] w-[var(--icon-sm)]"
+          />
         ) : isDark ? (
           <Sun className="h-[var(--icon-sm)] w-[var(--icon-sm)]" />
         ) : (
@@ -182,6 +207,7 @@ export function ThemeSelector() {
         open={isOpen}
         onOpenChange={(open) => {
           setIsOpen(open);
+
           if (!open) {
             clearDraft();
             setBgError("");
@@ -197,8 +223,10 @@ export function ThemeSelector() {
             title={`Atmosphere: ${currentPreset.name} (Press T to cycle)`}
           >
             <Palette className="h-[var(--icon-sm)] w-[var(--icon-sm)] text-primary shrink-0" />
+
             <span className="hidden sm:inline-flex items-center gap-1.5 font-medium text-foreground">
               {currentPreset.name}
+
               <span
                 className="h-[clamp(0.5rem,0.55vw,0.65rem)] w-[clamp(0.5rem,0.55vw,0.65rem)] rounded-full shrink-0 shadow-xs"
                 style={{
@@ -222,6 +250,7 @@ export function ThemeSelector() {
             <h3 id="theme-library-title" className="text-sm font-semibold tracking-tight">
               Theme Library
             </h3>
+
             <div role="group" aria-label="Color mode" className="flex rounded-lg bg-muted p-0.5">
               {(
                 [
@@ -300,6 +329,7 @@ export function ThemeSelector() {
                         />
                         <span className="truncate">{p.name}</span>
                       </div>
+
                       <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                         {p.tagline}
                       </p>
@@ -317,12 +347,14 @@ export function ThemeSelector() {
                 <Label htmlFor="artwork-toggle" className="text-xs font-medium cursor-pointer">
                   Background Artwork
                 </Label>
+
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
                   {hasCustomBackground && preset === "clean-slate"
                     ? "Show or hide your custom background without reselecting it."
                     : currentPreset.description}
                 </p>
               </div>
+
               <Switch
                 id="artwork-toggle"
                 checked={isArtworkEnabled}
@@ -330,6 +362,25 @@ export function ThemeSelector() {
               />
             </div>
           )}
+
+          {/* Snowfall Effect (independent of the artwork background) */}
+          <div className="mx-4 mt-3 flex items-center justify-between gap-2 border-t pt-3">
+            <div className="space-y-0.5">
+              <Label htmlFor="snowfall-toggle" className="text-xs font-medium cursor-pointer">
+                Snowfall
+              </Label>
+
+              <p className="text-[10px] text-muted-foreground">
+                Add a gentle snowfall to the study atmosphere.
+              </p>
+            </div>
+
+            <Switch
+              id="snowfall-toggle"
+              checked={isSnowfallEnabled}
+              onCheckedChange={setIsSnowfallEnabled}
+            />
+          </div>
 
           {/* Optional Ambient Glow Effect Toggle */}
           <div
@@ -341,10 +392,12 @@ export function ThemeSelector() {
               <Label htmlFor="ambient-glow-toggle" className="text-xs font-medium cursor-pointer">
                 Ambient Glow
               </Label>
+
               <p className="text-[11px] leading-relaxed text-muted-foreground">
                 Subtle theme-tinted light along the edges. Static with reduced motion.
               </p>
             </div>
+
             <Switch
               id="ambient-glow-toggle"
               checked={isAmbientGlowEnabled}
@@ -352,12 +405,14 @@ export function ThemeSelector() {
             />
           </div>
 
+          {/* Custom Background */}
           <div className="mx-4 mt-3 space-y-2.5 border-t py-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-medium text-foreground">Custom background</p>
                 <p className="text-[11px] text-muted-foreground">Stays on this device.</p>
               </div>
+
               <input
                 ref={fileInputRef}
                 type="file"
@@ -367,6 +422,7 @@ export function ThemeSelector() {
                 className="sr-only"
                 onChange={(event) => void handleFileChange(event)}
               />
+
               {!draft && !hasCustomBackground && (
                 <Button
                   type="button"
@@ -394,10 +450,12 @@ export function ThemeSelector() {
                   alt="Custom background preview"
                   className="h-16 w-full rounded border border-border object-cover"
                 />
+
                 <div className="flex items-center justify-between gap-2">
                   <span className="min-w-0 truncate text-[11px] text-muted-foreground">
                     {draft.name}
                   </span>
+
                   <div className="flex shrink-0 gap-1.5">
                     <Button
                       type="button"
@@ -409,6 +467,7 @@ export function ThemeSelector() {
                     >
                       Cancel
                     </Button>
+
                     <Button
                       type="button"
                       size="sm"
@@ -430,6 +489,7 @@ export function ThemeSelector() {
                     alt="Current custom background"
                     className="h-16 w-full rounded border border-border object-cover"
                   />
+
                   <div className="flex justify-end gap-1.5">
                     <Button
                       type="button"
@@ -441,6 +501,7 @@ export function ThemeSelector() {
                     >
                       Replace
                     </Button>
+
                     <Button
                       type="button"
                       size="sm"
