@@ -121,6 +121,34 @@ async function blueIndigoAccents(page) {
           });
         }
       }
+      const gradientStops =
+        style.backgroundImage.match(
+          /(?:rgba?|hsla?|oklch|oklab|lch|lab|color)\([^)]*\)/g,
+        ) ?? [];
+      for (const stop of gradientStops) {
+        const color = parse(stop);
+        if (color?.unsupported) {
+          findings.push({
+            element: element.tagName.toLowerCase(),
+            label: (element.getAttribute("aria-label") || element.textContent || "")
+              .trim()
+              .replace(/\s+/g, " ")
+              .slice(0, 80),
+            property: "backgroundImage",
+            value: `unsupported color format: ${stop}`,
+          });
+        } else if (color && isBlueIndigo(color)) {
+          findings.push({
+            element: element.tagName.toLowerCase(),
+            label: (element.getAttribute("aria-label") || element.textContent || "")
+              .trim()
+              .replace(/\s+/g, " ")
+              .slice(0, 80),
+            property: "backgroundImage",
+            value: style.backgroundImage,
+          });
+        }
+      }
     }
     return findings;
   });
@@ -325,6 +353,24 @@ test("Clean Slate scan reports colored SVG fill and stroke", async ({ page }) =>
       expect.objectContaining({ element: "rect", property: "fill" }),
       expect.objectContaining({ element: "rect", property: "stroke" }),
       expect.objectContaining({ element: "line", property: "stroke" }),
+    ]),
+  );
+});
+
+test("Clean Slate scan reports a coloured gradient", async ({ page }) => {
+  await openWithCleanSlate(page, "/", "light");
+  await page.evaluate(() => {
+    const button = document.createElement("button");
+    button.textContent = "Coloured gradient";
+    button.style.width = "24px";
+    button.style.height = "24px";
+    button.style.backgroundImage =
+      "linear-gradient(rgb(37, 99, 235), rgb(79, 70, 229))";
+    document.querySelector("main").append(button);
+  });
+  expect(await blueIndigoAccents(page)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ element: "button", property: "backgroundImage" }),
     ]),
   );
 });
