@@ -37,6 +37,8 @@ Two quick tours recorded in the app with sample guest progress. The previews loo
 
 Try [Binary Search](https://dsa-studio-nine.vercel.app/visualizations/binary-search) to see how a candidate range shrinks, or [Fenwick Tree Prefix Query](https://dsa-studio-nine.vercel.app/visualizations/fenwick-prefix-query) to see how disjoint ranges add up. Open workspace search with `Ctrl/Cmd + K` and use the arrow keys when the visualization player has focus.
 
+New to the Lab? Follow the [binary search walkthrough](docs/binary-search-lab.md) to try both a successful search and a missing target.
+
 ## Run locally
 
 Use **Node.js 22.12 or newer** and npm. Guest practice and the Lab run without a Supabase project.
