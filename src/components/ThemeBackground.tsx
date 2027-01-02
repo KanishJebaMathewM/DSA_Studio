@@ -1,4 +1,3 @@
-
 import { useTheme, getThemePreset } from "@/lib/theme";
 import { Snowfall } from "@/components/Snowfall";
 
@@ -8,6 +7,7 @@ export function ThemeBackground() {
     preset,
     isArtworkEnabled,
     isSnowfallEnabled,
+    isAmbientGlowEnabled,
     isPreferenceRestored,
     customBackgroundUrl,
   } = useTheme();
@@ -16,6 +16,8 @@ export function ThemeBackground() {
     isPreferenceRestored && isArtworkEnabled
       ? (customBackgroundUrl ?? getThemePreset(preset).background?.[mode])
       : undefined;
+
+  const showAmbientGlow = isPreferenceRestored && isAmbientGlowEnabled;
 
   return (
     <>
@@ -35,6 +37,14 @@ export function ThemeBackground() {
           </>
         )}
       </div>
+
+      {showAmbientGlow && (
+        <div
+          aria-hidden="true"
+          data-testid="ambient-glow-layer"
+          className="workspace-ambient-glow pointer-events-none absolute inset-0"
+        />
+      )}
 
       {isPreferenceRestored && (
         <Snowfall enabled={isSnowfallEnabled} />
