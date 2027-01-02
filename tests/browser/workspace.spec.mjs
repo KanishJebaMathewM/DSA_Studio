@@ -173,11 +173,12 @@ const surfaceHues = {
   "cozy-room": 32,
   "greenhouse-studio": 152,
   "mountain-observatory": 258,
+  christmas: 158,
 };
 
 for (const mode of ["light", "dark"]) {
   test(
-    "all four themes apply their expected surface tint in " + mode + " mode",
+    "all five themes apply their expected surface tint in " + mode + " mode",
     async ({ page }) => {
       await page.addInitScript((value) => {
         localStorage.setItem("dsa-sheet-theme", value);
@@ -309,6 +310,49 @@ for (const mode of ["light", "dark"]) {
     },
   );
 }
+
+test("christmas theme loads only selected full-size artwork and respects the artwork toggle", async ({
+  page,
+}) => {
+  const themeRequests = [];
+  page.on("request", (req) => {
+    const pathname = new URL(req.url()).pathname;
+    if (pathname.startsWith("/themes/")) {
+      themeRequests.push(pathname);
+    }
+  });
+
+  await page.addInitScript(() => {
+    localStorage.setItem("dsa-sheet-theme", "light");
+    localStorage.setItem("dsa-studio-theme-preset", "christmas");
+  });
+  await page.goto("/");
+
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "christmas");
+  await expect(page.locator("html")).toHaveAttribute("data-theme-artwork", "true");
+  await expect(page.locator('img[src="/themes/christmas/day.webp"]')).toHaveCount(1);
+  await expect(page.locator('img[src="/themes/christmas/night.webp"]')).toHaveCount(0);
+
+  // Only the selected preset's light full-size artwork should be requested on initial load.
+  expect(themeRequests).toEqual(["/themes/christmas/day.webp"]);
+
+  // Opening the Theme Library requests thumbnails only, not unselected full-size artwork.
+  themeRequests.length = 0;
+  await page.getByRole("button", { name: "Open theme library" }).click();
+  await expect(page.getByRole("button", { name: /Christmas/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator('img[src="/themes/christmas/thumb-day.webp"]')).toBeVisible();
+  expect(themeRequests.every((p) => p.includes("/thumb-"))).toBe(true);
+
+  // Toggling Background Artwork off removes the image while retaining the Christmas theme.
+  const toggle = page.getByRole("switch", { name: /Background Artwork/i });
+  await toggle.click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "christmas");
+  await expect(page.locator("html")).toHaveAttribute("data-theme-artwork", "false");
+  await expect(page.locator('img[src="/themes/christmas/day.webp"]')).toHaveCount(0);
+});
 
 test("wallpaper selections update the palette and live 3D scene", async ({ page }) => {
   await page.addInitScript(() => {
