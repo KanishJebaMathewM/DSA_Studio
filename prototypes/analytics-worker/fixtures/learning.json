@@ -1,0 +1,423 @@
+{
+  "source": "synthetic_learning",
+  "synthetic": true,
+  "version": 1,
+  "from": "2026-10-01",
+  "through": "2026-12-23",
+  "accounts": [
+    {
+      "id": "learner_0",
+      "signup": "2026-10-27",
+      "referral": "direct"
+    },
+    {
+      "id": "learner_1",
+      "signup": "2026-10-27",
+      "referral": "direct"
+    },
+    {
+      "id": "learner_2",
+      "signup": "2026-10-27",
+      "referral": "direct"
+    },
+    {
+      "id": "learner_3",
+      "signup": "2026-10-27",
+      "referral": "direct"
+    },
+    {
+      "id": "learner_4",
+      "signup": "2026-10-27",
+      "referral": "direct"
+    },
+    {
+      "id": "learner_5",
+      "signup": "2026-10-27",
+      "referral": "direct"
+    },
+    {
+      "id": "learner_6",
+      "signup": "2026-10-27",
+      "referral": "direct"
+    },
+    {
+      "id": "learner_7",
+      "signup": "2026-10-27",
+      "referral": "direct"
+    },
+    {
+      "id": "learner_8",
+      "signup": "2026-10-27",
+      "referral": "direct"
+    },
+    {
+      "id": "learner_9",
+      "signup": "2026-10-27",
+      "referral": "direct"
+    }
+  ],
+  "actions": [
+    {
+      "id": "event_0_0",
+      "account": "learner_0",
+      "day": "2026-10-27",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_0_1",
+      "account": "learner_0",
+      "day": "2026-10-28",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_0_2",
+      "account": "learner_0",
+      "day": "2026-11-03",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_0_3",
+      "account": "learner_0",
+      "day": "2026-11-26",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_0_4",
+      "account": "learner_0",
+      "day": "2026-12-01",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_1_0",
+      "account": "learner_1",
+      "day": "2026-10-27",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_1_1",
+      "account": "learner_1",
+      "day": "2026-10-28",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_1_2",
+      "account": "learner_1",
+      "day": "2026-11-03",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_1_3",
+      "account": "learner_1",
+      "day": "2026-11-26",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_1_4",
+      "account": "learner_1",
+      "day": "2026-12-01",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_2_0",
+      "account": "learner_2",
+      "day": "2026-10-27",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_2_1",
+      "account": "learner_2",
+      "day": "2026-10-28",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_2_2",
+      "account": "learner_2",
+      "day": "2026-11-03",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_2_3",
+      "account": "learner_2",
+      "day": "2026-11-26",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_2_4",
+      "account": "learner_2",
+      "day": "2026-12-01",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_3_0",
+      "account": "learner_3",
+      "day": "2026-10-27",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_3_1",
+      "account": "learner_3",
+      "day": "2026-10-28",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_3_2",
+      "account": "learner_3",
+      "day": "2026-11-03",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_3_3",
+      "account": "learner_3",
+      "day": "2026-11-26",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_3_4",
+      "account": "learner_3",
+      "day": "2026-12-01",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_4_0",
+      "account": "learner_4",
+      "day": "2026-10-27",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_4_1",
+      "account": "learner_4",
+      "day": "2026-10-28",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_4_2",
+      "account": "learner_4",
+      "day": "2026-11-03",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_4_3",
+      "account": "learner_4",
+      "day": "2026-11-26",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_4_4",
+      "account": "learner_4",
+      "day": "2026-12-01",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_5_0",
+      "account": "learner_5",
+      "day": "2026-10-27",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_5_1",
+      "account": "learner_5",
+      "day": "2026-10-28",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_5_2",
+      "account": "learner_5",
+      "day": "2026-11-03",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_5_3",
+      "account": "learner_5",
+      "day": "2026-11-26",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_5_4",
+      "account": "learner_5",
+      "day": "2026-12-01",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_6_0",
+      "account": "learner_6",
+      "day": "2026-10-27",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_6_1",
+      "account": "learner_6",
+      "day": "2026-10-28",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_6_2",
+      "account": "learner_6",
+      "day": "2026-11-03",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_6_3",
+      "account": "learner_6",
+      "day": "2026-11-26",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_6_4",
+      "account": "learner_6",
+      "day": "2026-12-01",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_7_0",
+      "account": "learner_7",
+      "day": "2026-10-27",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_7_1",
+      "account": "learner_7",
+      "day": "2026-10-28",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_7_2",
+      "account": "learner_7",
+      "day": "2026-11-03",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_7_3",
+      "account": "learner_7",
+      "day": "2026-11-26",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_7_4",
+      "account": "learner_7",
+      "day": "2026-12-01",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_8_0",
+      "account": "learner_8",
+      "day": "2026-10-27",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_8_1",
+      "account": "learner_8",
+      "day": "2026-10-28",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_8_2",
+      "account": "learner_8",
+      "day": "2026-11-03",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_8_3",
+      "account": "learner_8",
+      "day": "2026-11-26",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_8_4",
+      "account": "learner_8",
+      "day": "2026-12-01",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_9_0",
+      "account": "learner_9",
+      "day": "2026-10-27",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_9_1",
+      "account": "learner_9",
+      "day": "2026-10-28",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_9_2",
+      "account": "learner_9",
+      "day": "2026-11-03",
+      "kind": "completion",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_9_3",
+      "account": "learner_9",
+      "day": "2026-11-26",
+      "kind": "revision",
+      "topic": "arrays"
+    },
+    {
+      "id": "event_9_4",
+      "account": "learner_9",
+      "day": "2026-12-01",
+      "kind": "revision",
+      "topic": "arrays"
+    }
+  ],
+  "profiles": [
+    {
+      "id": "public_1",
+      "day": "2026-10-01",
+      "followers": 3
+    },
+    {
+      "id": "public_1",
+      "day": "2026-12-01",
+      "followers": 10
+    }
+  ]
+}
