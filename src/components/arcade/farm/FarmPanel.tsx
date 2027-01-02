@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
 import {
   Carrot,
   ChevronLeft,
@@ -6,9 +7,11 @@ import {
   CloudRain,
   Coins,
   Crosshair,
+  Download,
   LockKeyhole,
   Sun,
   Moon,
+  Upload,
   Vegan,
   Wheat,
   Globe2,
@@ -19,13 +22,36 @@ import {
   Sprout,
 } from "lucide-react";
 import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  createPocketEarthBackupBlob,
+  POCKET_EARTH_BACKUP_FILENAME,
+  PocketEarthBackupLimitError,
+  readPocketEarthBackup,
+  summarizeGarden,
+  type GardenSummary,
+  type PocketEarthBackup,
+} from "./backup";
+import {
   capacity,
   crops,
+  serializeGarden,
   sites,
   projects,
   type Crop,
   type FarmAction,
   type FarmView,
+  type Garden,
+  type RestoreExpectation,
+  type SaveResult,
+  type SaveSnapshot,
 } from "./garden";
 import "./farm.css";
 
@@ -33,6 +59,39 @@ interface Props {
   info: FarmView;
   coins: number;
   action: (command: FarmAction) => void;
+  exportGarden?: () => Promise<SaveSnapshot>;
+  restoreGarden?: (garden: Garden, options?: RestoreExpectation) => Promise<SaveResult>;
+  registerEscape?: (handler: ((repeat: boolean) => boolean) | null) => void;
+}
+
+interface PendingRestore {
+  backup: PocketEarthBackup;
+  incoming: GardenSummary;
+  current: GardenSummary;
+  expectedRaw: string | null;
+  expectedGarden: string;
+  seenVersion: number;
+  conflictNotice: string;
+}
+
+interface BackupNotice {
+  kind: "status" | "error";
+  text: string;
+}
+
+function formatSummaryLine(summary: GardenSummary) {
+  const fields = `${summary.unlockedFields}/${summary.totalFields} fields`;
+  const cropsLabel = `${summary.plantedCrops} ${summary.plantedCrops === 1 ? "crop" : "crops"}`;
+  const readyLabel = summary.readyFields > 0 ? ` (${summary.readyFields} ready)` : "";
+  const cityLabel = `${summary.upgradesBuilt}/${summary.totalUpgrades} upgrades`;
+  const ferryLabel =
+    summary.sailingFerries > 0
+      ? ` · ${summary.sailingFerries} ${summary.sailingFerries === 1 ? "ferry" : "ferries"} sailing`
+      : "";
+  return {
+    coins: `${summary.coins} coins`,
+    details: `${fields} · ${cropsLabel}${readyLabel} · ${cityLabel}${ferryLabel}`,
+  };
 }
 const icons = { wheat: Wheat, carrots: Carrot, pumpkins: Vegan };
 function duration(seconds: number) {
@@ -41,10 +100,167 @@ function duration(seconds: number) {
     : Math.floor(seconds / 60) + "m" + (seconds % 60 ? " " + (seconds % 60) + "s" : "");
 }
 export function FarmPanel(props: Props) {
-  const { info, action, coins } = props;
+  const { info, action, coins, exportGarden, restoreGarden, registerEscape } = props;
   const Zoom = info.zoomed ? Globe2 : MapPin;
   const Weather = info.rain ? CloudRain : info.night ? Moon : Sun;
   const Lighting = info.night ? Sun : Moon;
+  const [busy, setBusy] = useState<"export" | "read" | "restore" | null>(null);
+  const [notice, setNotice] = useState<BackupNotice | null>(null);
+  const [pending, setPending] = useState<PendingRestore | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const restoreButtonRef = useRef<HTMLButtonElement>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
+  const suppressEscapeRepeatRef = useRef(false);
+  const currentSaveVersion = info.saveVersion ?? 0;
+  const saveVersionRef = useRef(currentSaveVersion);
+  saveVersionRef.current = currentSaveVersion;
+
+  useEffect(() => {
+    if (!registerEscape) return;
+    registerEscape((repeat) => {
+      if (pending !== null) return true;
+      if (repeat && suppressEscapeRepeatRef.current) return true;
+      suppressEscapeRepeatRef.current = false;
+      return false;
+    });
+    return () => registerEscape(null);
+  }, [pending, registerEscape]);
+
+  useEffect(() => {
+    if (!pending || !exportGarden || busy === "restore") return;
+    if (currentSaveVersion === pending.seenVersion) return;
+    let cancelled = false;
+    const versionAtRefresh = currentSaveVersion;
+    void exportGarden().then(
+      (snapshot) => {
+        if (cancelled) return;
+        const now = Date.now();
+        setPending((prev) => {
+          if (!prev || prev.seenVersion === versionAtRefresh) return prev;
+          const nextGardenKey = serializeGarden(snapshot.garden);
+          const changed =
+            snapshot.raw !== prev.expectedRaw || nextGardenKey !== prev.expectedGarden;
+          return {
+            ...prev,
+            current: summarizeGarden(snapshot.garden, now),
+            expectedRaw: snapshot.raw,
+            expectedGarden: nextGardenKey,
+            seenVersion: versionAtRefresh,
+            conflictNotice: changed
+              ? "Your current save changed while this confirmation was open. Review the updated summary before restoring."
+              : prev.conflictNotice,
+          };
+        });
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [pending, currentSaveVersion, exportGarden, busy]);
+
+  async function handleExport() {
+    if (!exportGarden || busy !== null) return;
+    setNotice(null);
+    setBusy("export");
+    try {
+      const snapshot = await exportGarden();
+      const blob = createPocketEarthBackupBlob(snapshot.garden);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = POCKET_EARTH_BACKUP_FILENAME;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice({ kind: "status", text: "Backup downloaded." });
+    } catch {
+      setNotice({ kind: "error", text: "Couldn't export the Pocket Earth backup. Try again." });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleFileSelected(file: File) {
+    if (!exportGarden || !restoreGarden) return;
+    setNotice(null);
+    setBusy("read");
+    try {
+      const backup = await readPocketEarthBackup(file);
+      const snapshot = await exportGarden();
+      const now = Date.now();
+      setPending({
+        backup,
+        incoming: summarizeGarden(backup.garden, now),
+        current: summarizeGarden(snapshot.garden, now),
+        expectedRaw: snapshot.raw,
+        expectedGarden: serializeGarden(snapshot.garden),
+        seenVersion: saveVersionRef.current,
+        conflictNotice: "",
+      });
+    } catch (error) {
+      const reason =
+        error instanceof PocketEarthBackupLimitError
+          ? error.message
+          : "This file isn't a valid Pocket Earth backup.";
+      setNotice({ kind: "error", text: `${reason} Your current save is unchanged.` });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function cancelRestore() {
+    if (busy === "restore") return;
+    setPending(null);
+  }
+
+  async function confirmRestore() {
+    if (!pending || !restoreGarden || busy === "restore") return;
+    setBusy("restore");
+    let keepOpen = false;
+    try {
+      const result = await restoreGarden(pending.backup.garden, {
+        expectedRaw: pending.expectedRaw,
+        expectedGarden: pending.expectedGarden,
+      });
+      if (result.conflict) {
+        keepOpen = true;
+        const now = Date.now();
+        setPending((prev) =>
+          prev
+            ? {
+                ...prev,
+                current: summarizeGarden(result.garden, now),
+                expectedRaw: result.raw,
+                expectedGarden: serializeGarden(result.garden),
+                seenVersion: saveVersionRef.current,
+                conflictNotice:
+                  "Your saved game changed before this restore finished. Review the updated current save below, then confirm again to replace it.",
+              }
+            : null,
+        );
+      } else if (!result.saved) {
+        setNotice({
+          kind: "error",
+          text: "Storage unavailable · Couldn't save the restored backup. Your current save is unchanged.",
+        });
+      } else {
+        setNotice({ kind: "status", text: "Backup restored." });
+      }
+    } catch {
+      setNotice({
+        kind: "error",
+        text: "Couldn't restore the backup. Your current save is unchanged.",
+      });
+    } finally {
+      if (!keepOpen) setPending(null);
+      setBusy(null);
+    }
+  }
+
+  const incomingSummary = pending ? formatSummaryLine(pending.incoming) : null;
+  const currentSummary = pending ? formatSummaryLine(pending.current) : null;
+  const canBackup = !!exportGarden && !!restoreGarden;
+
   return (
     <>
       <div className="farm-hud">
@@ -107,16 +323,137 @@ export function FarmPanel(props: Props) {
         ) : (
           <FieldControls key={info.index} {...props} />
         )}
+        {canBackup && (
+          <div className="farm-backup">
+            <div className="farm-backup-actions">
+              <button type="button" disabled={busy !== null} onClick={() => void handleExport()}>
+                <Download size={14} aria-hidden="true" /> Export save
+              </button>
+              <button
+                ref={restoreButtonRef}
+                type="button"
+                disabled={busy !== null}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload size={14} aria-hidden="true" /> Restore save
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                aria-label="Pocket Earth backup file"
+                accept=".json,application/json"
+                hidden
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void handleFileSelected(file);
+                }}
+              />
+            </div>
+            {notice && (
+              <p
+                className="farm-backup-status"
+                data-kind={notice.kind}
+                role={notice.kind === "error" ? "alert" : "status"}
+              >
+                {notice.text}
+              </p>
+            )}
+          </div>
+        )}
         <p className="farm-note">
           {info.saved
             ? "Saved on this device"
-            : "Storage unavailable · Progress lasts until you leave"}
+            : info.storageError
+              ? "Storage unavailable · Progress lasts until you leave"
+              : "Save not found in storage · Progress lasts until you leave"}
           {" · "}
           <a href="/arcade/earth/credits.txt" target="_blank" rel="noreferrer">
             Map credits
           </a>
         </p>
       </div>
+
+      <AlertDialog
+        open={pending !== null}
+        onOpenChange={(open) => {
+          if (!open && busy !== "restore") cancelRestore();
+        }}
+      >
+        <AlertDialogPrimitive.Portal>
+          <AlertDialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-slate-950/55 backdrop-blur-xs" />
+          <AlertDialogPrimitive.Content
+            className="fixed left-1/2 top-1/2 z-[61] grid w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border border-border bg-card p-5 text-card-foreground shadow-2xl focus:outline-none"
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              cancelButtonRef.current?.focus({ preventScroll: true });
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              restoreButtonRef.current?.focus({ preventScroll: true });
+            }}
+            onEscapeKeyDown={(event) => {
+              event.preventDefault();
+              suppressEscapeRepeatRef.current = true;
+              cancelRestore();
+            }}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>Replace Pocket Earth save?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Restoring this backup replaces your current garden and city in this browser.
+                {pending?.backup.exportedAt
+                  ? ` Backup exported ${new Date(pending.backup.exportedAt).toLocaleString()}.`
+                  : ""}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {incomingSummary && currentSummary && (
+              <div className="grid gap-2 text-xs">
+                <div className="rounded-lg border border-border bg-muted/40 p-3">
+                  <div className="font-semibold text-foreground">
+                    Backup to restore · {incomingSummary.coins}
+                  </div>
+                  <div className="mt-0.5 text-muted-foreground">{incomingSummary.details}</div>
+                </div>
+                <div className="rounded-lg border border-border bg-muted/20 p-3">
+                  <div className="font-semibold text-foreground">
+                    Current save (replaced) · {currentSummary.coins}
+                  </div>
+                  <div className="mt-0.5 text-muted-foreground">{currentSummary.details}</div>
+                </div>
+              </div>
+            )}
+            {pending?.conflictNotice && (
+              <p role="alert" className="text-xs text-destructive">
+                {pending.conflictNotice}
+              </p>
+            )}
+            {info.storageError && (
+              <p role="alert" className="text-xs text-destructive">
+                Browser storage is currently unavailable. Restoring will leave your current save
+                unchanged unless storage becomes available.
+              </p>
+            )}
+            <AlertDialogFooter className="gap-2 sm:space-x-0">
+              <AlertDialogCancel
+                ref={cancelButtonRef}
+                className="mt-0"
+                disabled={busy === "restore"}
+                onClick={cancelRestore}
+              >
+                Cancel
+              </AlertDialogCancel>
+              <Button
+                type="button"
+                disabled={busy === "restore"}
+                onClick={() => void confirmRestore()}
+              >
+                {busy === "restore" ? "Restoring…" : "Restore backup"}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogPrimitive.Content>
+        </AlertDialogPrimitive.Portal>
+      </AlertDialog>
     </>
   );
 }

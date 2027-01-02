@@ -244,6 +244,7 @@ export function Arcade({ initialChallengeResult, onClearChallenge }: ArcadeProps
             toggleAudio={() => setAudio((enabled) => !enabled)}
             back={() => setGame(null)}
             restart={() => setRound(round + 1)}
+            registerEscape={registerEscape}
           />
         ) : (
           <div className="arcade-library">
@@ -414,9 +415,10 @@ interface GameProps {
   toggleAudio: () => void;
   back: () => void;
   restart: () => void;
+  registerEscape: (handler: ((repeat: boolean) => boolean) | null) => void;
 }
 
-function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
+function Game({ id, audio, toggleAudio, back, restart, registerEscape }: GameProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const player = useRef<Player | null>(null);
   const reducedMotion = useReducedMotion();
@@ -568,6 +570,9 @@ function Game({ id, audio, toggleAudio, back, restart }: GameProps) {
             info={stats.farm}
             coins={stats.score}
             action={(command) => player.current?.action(command)}
+            exportGarden={player.current?.exportGarden}
+            restoreGarden={player.current?.restoreGarden}
+            registerEscape={registerEscape}
           />
         )}
         {ready && !paused && !stats.farm && (

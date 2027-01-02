@@ -39,6 +39,10 @@ function newCities() {
   return sites.map(() => ({ level: 0, departed: null }));
 }
 
+function addCoins(balance: number, amount: number): number {
+  return amount >= Number.MAX_SAFE_INTEGER - balance ? Number.MAX_SAFE_INTEGER : balance + amount;
+}
+
 export function route(city: City, now: number) {
   const age = city.departed === null ? 0 : Math.max(0, (now - city.departed) / 1000);
   const limit = city.level >= 2 ? 12 : 1;
@@ -72,7 +76,7 @@ export function manage(garden: Garden, index: number, command: CityAction, now: 
     const departed =
       trip.trips === trip.limit ? null : city.departed! + trip.trips * tripSeconds * 1000;
     cities[index] = { ...city, departed };
-    return { ...garden, cities, coins: garden.coins + trip.income };
+    return { ...garden, cities, coins: addCoins(garden.coins, trip.income) };
   }
   const project = projects[city.level];
   if (!project || garden.coins < project.price || trip.income) return garden;
@@ -82,6 +86,90 @@ export function manage(garden: Garden, index: number, command: CityAction, now: 
 
 export const saveKey = "dsa-studio:pocket-earth:v1";
 export const capacity = 12;
+
+export interface StorageLike {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+}
+
+export interface LockManagerLike {
+  request: <T>(name: string, callback: () => Promise<T> | T) => Promise<T>;
+}
+
+export interface SaveSnapshot {
+  garden: Garden;
+  raw: string | null;
+}
+
+export interface StoredGardenEntry {
+  raw: string | null;
+  garden: Garden | null;
+  storageError: boolean;
+}
+
+export interface SaveResult {
+  saved: boolean;
+  storageError: boolean;
+  conflict?: boolean;
+  garden: Garden;
+  raw: string | null;
+}
+
+export interface RestoreExpectation {
+  expectedRaw?: string | null;
+  expectedGarden?: string;
+}
+
+export interface PersistGardenOptions extends RestoreExpectation {
+  storage?: StorageLike | null;
+  locks?: LockManagerLike | null;
+  readFromStorage?: boolean;
+  applyWhenUnsaved?: boolean;
+  requireExpectedRaw?: boolean;
+}
+
+function getDefaultStorage(): StorageLike | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function getDefaultLocks(): LockManagerLike | null {
+  try {
+    if (typeof navigator === "undefined") return null;
+    const locks = navigator.locks;
+    return locks && typeof locks.request === "function" ? locks : null;
+  } catch {
+    return null;
+  }
+}
+
+export function cloneGarden(garden: Garden): Garden {
+  return {
+    epoch: garden.epoch,
+    coins: garden.coins,
+    plots: garden.plots.map((plot) => (plot ? { crop: plot.crop, planted: plot.planted } : null)),
+    cities: garden.cities.map((city) => ({ level: city.level, departed: city.departed })),
+  };
+}
+
+export function serializeGarden(garden: Garden): string {
+  return JSON.stringify(cloneGarden(garden));
+}
+
+export async function withGardenLock<T>(
+  work: () => T | Promise<T>,
+  locks: LockManagerLike | null = getDefaultLocks(),
+): Promise<T> {
+  if (!locks) return work();
+  try {
+    return await locks.request(saveKey, () => work());
+  } catch {
+    return work();
+  }
+}
 export type FarmAction =
   | "previous"
   | "next"
@@ -109,6 +197,8 @@ export interface FarmView {
   weatherSeconds: number;
   secondsLeft: number;
   saved: boolean;
+  storageError?: boolean;
+  saveVersion?: number;
   zoomed: boolean;
 }
 
@@ -129,12 +219,13 @@ export function newGarden(now: number): Garden {
   };
 }
 
-export function readGarden(): Garden | null {
+function parseStoredGarden(raw: string): Garden | null {
   try {
-    const raw = localStorage.getItem(saveKey);
-    if (!raw) return null;
     const data: Garden = JSON.parse(raw);
     if (
+      !data ||
+      typeof data !== "object" ||
+      Array.isArray(data) ||
       !Number.isSafeInteger(data.epoch) ||
       !Number.isSafeInteger(data.coins) ||
       data.coins < 0 ||
@@ -144,6 +235,8 @@ export function readGarden(): Garden | null {
         p === null
           ? sites[i].price > 0
           : p &&
+            typeof p === "object" &&
+            !Array.isArray(p) &&
             Number.isFinite(p.planted) &&
             (p.crop === null || (typeof p.crop === "string" && Object.hasOwn(crops, p.crop))),
       )
@@ -151,22 +244,158 @@ export function readGarden(): Garden | null {
       return null;
     // Upgrade original farm saves without changing the crop clock or wallet.
     const cities = Array.isArray(data.cities) ? data.cities : [];
-    data.cities = newCities().map((fallback, i) => {
+    const normalizedCities = newCities().map((fallback, i) => {
       const city = cities[i];
       if (
         !city ||
+        typeof city !== "object" ||
+        Array.isArray(city) ||
         !Number.isInteger(city.level) ||
         city.level < 0 ||
         city.level > projects.length ||
         (city.departed !== null && (!Number.isSafeInteger(city.departed) || city.departed < 0))
       )
         return fallback;
-      return city;
+      return { level: city.level, departed: city.departed };
     });
-    return data;
+    return {
+      epoch: data.epoch,
+      coins: data.coins,
+      plots: data.plots.map((p) => (p ? { crop: p.crop, planted: p.planted } : null)),
+      cities: normalizedCities,
+    };
   } catch {
     return null;
   }
+}
+
+export function readGardenEntry(
+  storage: StorageLike | null = getDefaultStorage(),
+): StoredGardenEntry {
+  if (!storage) return { raw: null, garden: null, storageError: true };
+  try {
+    const raw = storage.getItem(saveKey);
+    if (!raw) return { raw: null, garden: null, storageError: false };
+    return { raw, garden: parseStoredGarden(raw), storageError: false };
+  } catch {
+    return { raw: null, garden: null, storageError: true };
+  }
+}
+
+export function readGardenFrom(storage: StorageLike | null = getDefaultStorage()): Garden | null {
+  return readGardenEntry(storage).garden;
+}
+
+export function readGarden(): Garden | null {
+  return readGardenFrom(getDefaultStorage());
+}
+
+function writeRawGarden(serialized: string, storage: StorageLike | null): boolean {
+  if (!storage) return false;
+  try {
+    storage.setItem(saveKey, serialized);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function writeGarden(
+  garden: Garden,
+  storage: StorageLike | null = getDefaultStorage(),
+): boolean {
+  return writeRawGarden(JSON.stringify(garden), storage);
+}
+
+export async function persistGarden(
+  mutate: (current: Garden) => Garden,
+  fallback: Garden,
+  options: PersistGardenOptions = {},
+): Promise<SaveResult & { changed: boolean }> {
+  const storage = options.storage === undefined ? getDefaultStorage() : options.storage;
+  const locks = options.locks === undefined ? getDefaultLocks() : options.locks;
+  const readFromStorage = options.readFromStorage ?? true;
+  const applyWhenUnsaved = options.applyWhenUnsaved ?? true;
+  const hasExpectedRaw = Object.hasOwn(options, "expectedRaw");
+  const expectedRaw = options.expectedRaw ?? null;
+  const hasExpectedGarden = typeof options.expectedGarden === "string";
+  const expectedGarden = options.expectedGarden;
+  const requireExpectedRaw = options.requireExpectedRaw ?? false;
+
+  return withGardenLock(() => {
+    const entry = readGardenEntry(storage);
+
+    if (requireExpectedRaw && (entry.storageError || storage === null)) {
+      return {
+        saved: false,
+        storageError: true,
+        changed: false,
+        garden: fallback,
+        raw: expectedRaw,
+      };
+    }
+
+    if (requireExpectedRaw && entry.raw !== expectedRaw) {
+      return {
+        saved: entry.garden !== null,
+        storageError: false,
+        conflict: true,
+        changed: false,
+        garden: entry.garden ?? fallback,
+        raw: entry.raw,
+      };
+    }
+
+    if (requireExpectedRaw && hasExpectedGarden) {
+      const liveSerialized = serializeGarden(fallback);
+      if (liveSerialized !== expectedGarden) {
+        return {
+          saved: entry.garden !== null && liveSerialized === serializeGarden(entry.garden),
+          storageError: false,
+          conflict: true,
+          changed: false,
+          garden: fallback,
+          raw: entry.raw,
+        };
+      }
+    }
+
+    const externalChange = hasExpectedRaw && !entry.storageError && entry.raw !== expectedRaw;
+    const current = externalChange
+      ? (entry.garden ?? fallback)
+      : ((readFromStorage ? entry.garden : null) ?? fallback);
+    const next = mutate(current);
+
+    if (next === current) {
+      return {
+        saved: entry.garden !== null && storage !== null,
+        storageError: entry.storageError || storage === null,
+        changed: false,
+        garden: current,
+        raw: entry.garden !== null ? entry.raw : (expectedRaw ?? entry.raw),
+      };
+    }
+
+    const serialized = JSON.stringify(next);
+    const saved = writeRawGarden(serialized, storage);
+    const observedRaw = entry.garden !== null ? entry.raw : (expectedRaw ?? entry.raw);
+    if (!saved && !applyWhenUnsaved) {
+      return {
+        saved: false,
+        storageError: true,
+        changed: false,
+        garden: current,
+        raw: observedRaw,
+      };
+    }
+    return {
+      saved,
+      storageError: !saved,
+      changed: true,
+      garden: next,
+      raw: saved ? serialized : observedRaw,
+    };
+  }, locks);
 }
 
 // Count the first 18 seconds of every minute twice, including while the app is closed.
@@ -219,7 +448,7 @@ export function tend(
   if (!plot) return garden;
   const { harvests } = yieldAt(plot, growth);
   if (plot.crop && harvests === 0) return garden;
-  const coins = garden.coins + (plot.crop ? crops[plot.crop].value * harvests : 0);
+  const coins = addCoins(garden.coins, plot.crop ? crops[plot.crop].value * harvests : 0);
   // Collecting the same crop keeps any progress toward its next harvest.
   const keep = plot.crop === action && harvests < capacity;
   plots[index] = {

@@ -85,3 +85,130 @@ test("fund the first city upgrade entirely from an offline ferry", async ({ page
   await page.getByRole("button", { name: "Next region" }).click();
   await expect(page.getByText("Wind park")).toBeVisible();
 });
+
+test("export, validate, cancel, restore across tabs, and report unavailable storage", async ({
+  context,
+  page,
+}) => {
+  test.slow();
+  const openEarth = async (target) => {
+    await target.goto("/");
+    await target.getByRole("button", { name: "Mini games", exact: true }).click();
+    await target.getByRole("button", { name: /Pocket Earth/ }).click();
+    const panel = target.locator(".farm-panel");
+    await expect(panel.getByText("Congo Grove")).toBeVisible({ timeout: 30000 });
+    return panel;
+  };
+
+  const panel = await openEarth(page);
+
+  // Seed a richer save so the export contains recognizable progress.
+  await page.evaluate(() => {
+    const key = "dsa-studio:pocket-earth:v1";
+    const data = JSON.parse(localStorage.getItem(key));
+    data.coins = 175;
+    data.cities[0] = { level: 2, departed: null };
+    localStorage.setItem(key, JSON.stringify(data));
+  });
+  await expect(page.locator(".farm-balance")).toHaveText("175 coins");
+
+  // Export backup JSON file.
+  const downloadPromise = page.waitForEvent("download");
+  await panel.getByRole("button", { name: "Export save" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("dsa-studio-pocket-earth-backup.json");
+  const downloadPath = await download.path();
+  const fs = await import("node:fs/promises");
+  const exportedJson = await fs.readFile(downloadPath, "utf8");
+
+  // Change current save after export.
+  await page.evaluate(() => {
+    const key = "dsa-studio:pocket-earth:v1";
+    const data = JSON.parse(localStorage.getItem(key));
+    data.coins = 5;
+    data.cities[0] = { level: 0, departed: null };
+    localStorage.setItem(key, JSON.stringify(data));
+  });
+  await expect(page.locator(".farm-balance")).toHaveText("5 coins");
+
+  // Open a second tab on the same browser context.
+  const secondTab = await context.newPage();
+  const secondPanel = await openEarth(secondTab);
+  await expect(secondTab.locator(".farm-balance")).toHaveText("5 coins");
+  await page.bringToFront();
+  const resumePageBtn = page.getByRole("button", { name: "Resume", exact: true });
+  if (await resumePageBtn.isVisible().catch(() => false)) {
+    await resumePageBtn.click();
+  }
+
+  // Invalid file leaves current save intact and shows error.
+  const input = panel.getByLabel("Pocket Earth backup file");
+  await input.setInputFiles({
+    name: "invalid.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ format: "wrong", version: 1 })),
+  });
+  await expect(panel.getByRole("alert")).toContainText("isn't a valid Pocket Earth backup");
+  await expect(page.locator(".farm-balance")).toHaveText("5 coins");
+
+  // Valid file shows confirmation summary; Cancel leaves save intact.
+  await input.setInputFiles({
+    name: "backup.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(exportedJson),
+  });
+  const confirmDialog = page.getByRole("alertdialog");
+  await expect(confirmDialog).toContainText("Backup to restore · 175 coins");
+  await expect(confirmDialog).toContainText("Current save (replaced) · 5 coins");
+  await confirmDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirmDialog).toBeHidden();
+  await expect(page.locator(".farm-balance")).toHaveText("5 coins");
+
+  // Valid file -> Restore backup updates both Tab 1 and already-open Tab 2.
+  await input.setInputFiles({
+    name: "backup.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(exportedJson),
+  });
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole("button", { name: "Restore backup" }).click();
+  await expect(panel.getByRole("status")).toContainText("Backup restored.");
+  await expect(page.locator(".farm-balance")).toHaveText("175 coins");
+  await secondTab.bringToFront();
+  const resumeBtn = secondTab.getByRole("button", { name: "Resume", exact: true });
+  if (await resumeBtn.isVisible().catch(() => false)) {
+    await resumeBtn.click();
+  }
+  await expect(secondTab.locator(".farm-balance")).toHaveText("175 coins");
+  await expect(secondPanel.getByText("Skyline")).toBeVisible();
+
+  // Reload confirms persistence.
+  await page.reload();
+  await openEarth(page);
+  await expect(page.locator(".farm-balance")).toHaveText("175 coins");
+
+  // Storage unavailable during restore reports error and leaves save intact.
+  await page.evaluate(() => {
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function () {
+      throw new DOMException("QuotaExceededError", "QuotaExceededError");
+    };
+    window.__restoreSetItem = orig;
+  });
+  const weaker = JSON.parse(exportedJson);
+  weaker.garden.coins = 9;
+  await page
+    .locator(".farm-panel")
+    .getByLabel("Pocket Earth backup file")
+    .setInputFiles({
+      name: "weaker.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(weaker)),
+    });
+  await page.getByRole("alertdialog").getByRole("button", { name: "Restore backup" }).click();
+  await expect(page.locator(".farm-panel").getByRole("alert")).toContainText("Storage unavailable");
+  await expect(page.locator(".farm-balance")).toHaveText("175 coins");
+  await page.evaluate(() => {
+    if (window.__restoreSetItem) Storage.prototype.setItem = window.__restoreSetItem;
+  });
+});

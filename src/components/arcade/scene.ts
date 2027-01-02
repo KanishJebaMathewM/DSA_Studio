@@ -1,6 +1,12 @@
 import * as T from "three";
 import type { Stats } from "./catalog";
-import type { FarmAction } from "./farm/garden";
+import type {
+  FarmAction,
+  Garden,
+  RestoreExpectation,
+  SaveResult,
+  SaveSnapshot,
+} from "./farm/garden";
 
 export interface World {
   scene: T.Scene;
@@ -16,6 +22,8 @@ export interface GameScene {
   dispose?: () => void;
   release?: (x: number, y: number) => void;
   action?: (command: FarmAction) => void;
+  exportGarden?: () => Promise<SaveSnapshot>;
+  restoreGarden?: (garden: Garden, options?: RestoreExpectation) => Promise<SaveResult>;
   camera: T.Camera;
   resize: (aspect: number) => void;
   tick: (dt: number, time: number) => void;

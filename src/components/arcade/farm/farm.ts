@@ -3,17 +3,23 @@ import type { GameScene, World } from "../scene";
 import { makeEarth, rad } from "./earth";
 import { makeCity } from "./city";
 import {
+  cloneGarden,
   manage,
   newGarden,
-  readGarden,
+  persistGarden,
+  readGardenEntry,
   route,
   saveKey,
   sites,
   tend,
   weather,
+  writeGarden,
   yieldAt,
   type FarmAction,
   type FarmView,
+  type Garden,
+  type SaveResult,
+  type SaveSnapshot,
 } from "./garden";
 
 export function farm(world: World): GameScene {
@@ -37,16 +43,104 @@ export function farm(world: World): GameScene {
   mist.frustumCulled = false;
   mist.renderOrder = 100;
   scene.add(mist);
-  let garden = readGarden() ?? newGarden(Date.now());
-  let saved = true;
-  function save() {
-    try {
-      localStorage.setItem(saveKey, JSON.stringify(garden));
-    } catch {
-      saved = false;
+  const initialEntry = readGardenEntry();
+  let garden = initialEntry.garden ?? newGarden(Date.now());
+  let saved = false;
+  let storageError = initialEntry.storageError;
+  let lastRaw: string | null = initialEntry.garden ? initialEntry.raw : null;
+  let saveVersion = 0;
+
+  if (initialEntry.garden) {
+    saved = true;
+    storageError = false;
+  } else {
+    const serialized = JSON.stringify(garden);
+    saved = writeGarden(garden);
+    storageError = !saved;
+    if (saved) lastRaw = serialized;
+  }
+
+  let disposed = false;
+  let pending = 0;
+  let viewRevision = 0;
+  let queue: Promise<void> = Promise.resolve();
+
+  function persist(
+    mutate: (current: Garden) => Garden,
+    options: {
+      applyWhenUnsaved: boolean;
+      expectedRaw?: string | null;
+      expectedGarden?: string;
+      requireExpectedRaw?: boolean;
+    },
+  ): Promise<SaveResult & { changed: boolean }> {
+    pending++;
+    const run = queue.then(async () => {
+      try {
+        const result = await persistGarden(mutate, garden, {
+          readFromStorage: saved,
+          applyWhenUnsaved: options.applyWhenUnsaved,
+          expectedRaw: options.requireExpectedRaw ? (options.expectedRaw ?? null) : lastRaw,
+          expectedGarden: options.requireExpectedRaw ? options.expectedGarden : undefined,
+          requireExpectedRaw: options.requireExpectedRaw ?? false,
+        });
+        if (!disposed) {
+          const prevRaw = lastRaw;
+          garden = result.garden;
+          saved = result.saved;
+          storageError = result.conflict
+            ? storageError || result.storageError
+            : result.storageError;
+          if (result.raw !== null || !result.storageError) {
+            lastRaw = result.raw;
+          }
+          if (result.changed || result.conflict || lastRaw !== prevRaw) {
+            saveVersion++;
+          }
+          report(Date.now());
+        }
+        return result;
+      } finally {
+        pending--;
+      }
+    });
+    queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  function reconcileFromStorage(now: number) {
+    if (pending > 0 || disposed) return;
+    const entry = readGardenEntry();
+    if (entry.storageError) {
+      if (!storageError || saved) {
+        storageError = true;
+        saved = false;
+        report(now);
+      }
+      return;
+    }
+    if (entry.raw !== lastRaw) {
+      lastRaw = entry.raw;
+      storageError = false;
+      if (entry.garden) {
+        garden = entry.garden;
+        saved = true;
+      } else {
+        saved = false;
+      }
+      saveVersion++;
+      report(now);
     }
   }
-  save();
+
+  function onStorage(event: StorageEvent) {
+    if (event.key !== saveKey && event.key !== null) return;
+    reconcileFromStorage(Date.now());
+  }
+  window.addEventListener("storage", onStorage);
 
   let index = 0,
     zoomed = false,
@@ -83,6 +177,8 @@ export function farm(world: World): GameScene {
         zoomed,
         night,
         saved,
+        storageError,
+        saveVersion,
         rain,
         weatherSeconds,
         tab,
@@ -107,41 +203,95 @@ export function farm(world: World): GameScene {
   function action(command: FarmAction) {
     const now = Date.now();
     if (command === "previous" || command === "next") {
+      viewRevision++;
       index = (index + (command === "next" ? 1 : -1) + sites.length) % sites.length;
       focus();
     } else if (command === "lighting") {
       night = !night;
     } else if (command === "zoom") {
+      viewRevision++;
       zoomed = !zoomed;
       focus();
-    } else if (command === "focus") focus();
-    else if (command === "city" || command === "farm") {
+    } else if (command === "focus") {
+      viewRevision++;
+      focus();
+    } else if (command === "city" || command === "farm") {
+      viewRevision++;
       tab = command;
       focus();
     } else {
-      const current = saved ? (readGarden() ?? garden) : garden;
-      const next =
-        command === "dispatch" || command === "collect" || command === "build"
-          ? manage(current, index, command, now)
-          : tend(current, index, command, weather(current.epoch, now).growth);
-      garden = next;
-      if (next !== current) {
-        save();
-        if (command === "dispatch" || command === "build") {
+      const targetIndex = index;
+      const commandView = viewRevision;
+      void persist(
+        (current) => {
+          const actionTime = Date.now();
+          return command === "dispatch" || command === "collect" || command === "build"
+            ? manage(current, targetIndex, command, actionTime)
+            : tend(current, targetIndex, command, weather(current.epoch, actionTime).growth);
+        },
+        { applyWhenUnsaved: true },
+      ).then((result) => {
+        if (!result.changed || disposed) return;
+        if ((command === "dispatch" || command === "build") && commandView === viewRevision) {
           zoomed = true;
           focus();
         }
         tone(440, 0.55, 880);
-      }
+        report(Date.now());
+      });
+      return;
     }
     report(now);
+  }
+  async function snapshotGarden(): Promise<SaveSnapshot> {
+    await queue;
+    const entry = readGardenEntry();
+    if (entry.storageError) {
+      storageError = true;
+      saved = false;
+      report(Date.now());
+      return { garden: cloneGarden(garden), raw: lastRaw };
+    }
+    if (entry.garden && (saved || entry.raw !== lastRaw)) {
+      const changed = entry.raw !== lastRaw;
+      garden = entry.garden;
+      lastRaw = entry.raw;
+      saved = true;
+      storageError = false;
+      if (changed) {
+        saveVersion++;
+        report(Date.now());
+      }
+    } else if (!entry.garden && entry.raw !== lastRaw) {
+      lastRaw = entry.raw;
+      saved = false;
+      storageError = false;
+      saveVersion++;
+      report(Date.now());
+    }
+    return { garden: cloneGarden(garden), raw: lastRaw };
   }
   report(Date.now());
   return {
     camera,
     action,
+    exportGarden: snapshotGarden,
+    async restoreGarden(nextGarden, options) {
+      const result = await persist(() => cloneGarden(nextGarden), {
+        applyWhenUnsaved: false,
+        expectedRaw: options?.expectedRaw,
+        expectedGarden: options?.expectedGarden,
+        requireExpectedRaw:
+          options !== undefined &&
+          (Object.hasOwn(options, "expectedRaw") || Object.hasOwn(options, "expectedGarden")),
+      });
+      if (result.changed && !disposed) tone(440, 0.55, 880);
+      return result;
+    },
     shadows: true,
     dispose() {
+      disposed = true;
+      window.removeEventListener("storage", onStorage);
       earth.dispose();
       city.dispose();
     },
@@ -152,14 +302,15 @@ export function farm(world: World): GameScene {
     tick(dt, time) {
       const now = Date.now();
       if ((refresh -= dt) <= 0) {
-        if (saved) garden = readGarden() ?? garden;
+        reconcileFromStorage(now);
         refresh = 0.4;
         report(now);
       }
       const { growth, rain } = weather(garden.epoch, now);
       if (!zoomed && !dragging && !world.reduced && (idle += dt) > 12) toYaw += dt * 0.042;
       const speed = dragging ? 23 : 6;
-      const ease = (a: number, b: number) => (world.reduced ? b : T.MathUtils.damp(a, b, speed, dt));
+      const ease = (a: number, b: number) =>
+        world.reduced ? b : T.MathUtils.damp(a, b, speed, dt);
       yaw = ease(yaw, toYaw);
       pitch = ease(pitch, toPitch);
       azimuth = ease(azimuth, toAzimuth);
@@ -218,6 +369,7 @@ export function farm(world: World): GameScene {
       }
       if (Math.hypot(x - start.x, y - start.y) < 0.025 && !dragging) return;
       dragging = true;
+      viewRevision++;
       if (zoomed) {
         toAzimuth = originYaw - (x - start.x) * 1.3;
         toElevation = T.MathUtils.clamp(originPitch + (y - start.y) * 0.9, 0.22, 1.35);

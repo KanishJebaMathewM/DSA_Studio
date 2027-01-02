@@ -136,6 +136,8 @@ export function start(
       unlock();
       game.action?.(command);
     },
+    exportGarden: game.exportGarden,
+    restoreGarden: game.restoreGarden,
     pause(value) {
       if (value === paused) return;
       paused = value;
