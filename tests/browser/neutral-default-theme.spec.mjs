@@ -8,6 +8,27 @@ const routes = [
 
 const modes = ["light", "dark"];
 
+async function waitForRouteContent(page, path) {
+  if (path === "/") {
+    await expect(
+      page.getByRole("heading", { name: "What will you practice today?" }),
+    ).toBeVisible();
+    await expect(page.locator(".dashboard-hero")).toBeVisible();
+    await expect(page.locator(".dashboard-goal")).toBeVisible();
+    await expect(page.locator(".dashboard-stat")).toHaveCount(4);
+    await expect(page.locator(".dashboard-stat").first()).toBeVisible();
+    await expect(page.locator(".dashboard-progress")).toBeVisible();
+  } else if (path === "/practice") {
+    await expect(page.getByRole("heading", { name: "Topics", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Browse all problems" })).toBeVisible();
+  } else if (path === "/visualizations") {
+    await expect(
+      page.getByRole("heading", { name: "Visualization Lab", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Create a custom visualization" })).toBeVisible();
+  }
+}
+
 async function openWithCleanSlate(page, path, mode) {
   await page.addInitScript((selectedMode) => {
     localStorage.setItem("dsa-sheet-theme", selectedMode);
@@ -19,6 +40,7 @@ async function openWithCleanSlate(page, path, mode) {
   if (mode === "dark") {
     await expect(page.locator("html")).toHaveClass(/dark/);
   }
+  await waitForRouteContent(page, path);
 }
 
 async function blueIndigoAccents(page) {
@@ -118,6 +140,23 @@ async function neutralTokenChroma(page) {
       "--sidebar",
       "--sidebar-primary",
       "--sidebar-accent",
+      "--dashboard-sky",
+      "--dashboard-sky-bg",
+      "--dashboard-sky-surface",
+      "--dashboard-goal-surface",
+      "--dashboard-violet",
+      "--dashboard-violet-bg",
+      "--dashboard-violet-surface",
+      "--dashboard-green",
+      "--dashboard-green-bg",
+      "--dashboard-green-surface",
+      "--dashboard-amber",
+      "--dashboard-amber-bg",
+      "--dashboard-amber-surface",
+      "--dashboard-progress-ink",
+      "--dashboard-progress-wash",
+      "--dashboard-hero-bg",
+      "--dashboard-hero-action",
     ];
     const style = getComputedStyle(document.documentElement);
     return tokens.map((token) => {
@@ -153,10 +192,8 @@ test("Clean Slate stays neutral on a mobile viewport", async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test("Clean Slate keyboard focus ring is neutral", async ({ page }) => {
-  await openWithCleanSlate(page, "/", "dark");
-  await page.keyboard.press("Tab");
-  const focus = await page.evaluate(() => {
+async function readFocusRing(page) {
+  return page.evaluate(() => {
     const element = document.activeElement;
     if (!element || element === document.body) return null;
     const style = getComputedStyle(element);
@@ -172,6 +209,39 @@ test("Clean Slate keyboard focus ring is neutral", async ({ page }) => {
       style.outlineStyle !== "none" &&
       Number.parseFloat(style.outlineWidth) > 0 &&
       alphaOf(style.outlineColor) > 0;
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const channelSpreadOf = (value) => {
+      if (!context || !value) return null;
+      const sample = (sentinel) => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = sentinel;
+        context.fillStyle = value;
+        context.fillRect(0, 0, 1, 1);
+        return [...context.getImageData(0, 0, 1, 1).data];
+      };
+      const first = sample("#000000");
+      const second = sample("#ffffff");
+      if (first.some((channel, index) => channel !== second[index])) return null;
+      return Math.max(first[0], first[1], first[2]) - Math.min(first[0], first[1], first[2]);
+    };
+    const shadowLayers = style.boxShadow === "none" ? [] : style.boxShadow.split(/,(?![^(]*\))/);
+    const visibleShadowColors = shadowLayers
+      .filter((layer) => {
+        const lengths = [...layer.matchAll(/-?[\d.]+px/g)].map((match) =>
+          Number.parseFloat(match[0]),
+        );
+        return lengths.some((length) => length !== 0);
+      })
+      .map((layer) => {
+        const color = layer.match(
+          /(?:rgba?|oklch|oklab|lab|lch|hsl|hsla|color)\([^)]*\)|#[0-9a-f]{3,8}\b/i,
+        )?.[0];
+        return { layer: layer.trim(), color: color ?? null, spread: channelSpreadOf(color) };
+      })
+      .filter(({ color }) => !color || alphaOf(color) > 0);
     const shadowVisible =
       style.boxShadow !== "none" &&
       style.boxShadow.split(/,(?![^(]*\))/).some((layer) => {
@@ -199,11 +269,30 @@ test("Clean Slate keyboard focus ring is neutral", async ({ page }) => {
       outlineWidth: style.outlineWidth,
       outlineColor: style.outlineColor,
       boxShadow: style.boxShadow,
+      outlineSpread: outlineVisible ? channelSpreadOf(style.outlineColor) : null,
+      visibleShadowColors,
       focusVisible: outlineVisible || shadowVisible,
     };
   });
+}
+
+test("Clean Slate keyboard focus ring is neutral", async ({ page }) => {
+  await openWithCleanSlate(page, "/", "dark");
+  await page.keyboard.press("Tab");
+  const focus = await readFocusRing(page);
   expect(focus).not.toBeNull();
   expect(focus.focusVisible).toBe(true);
+  if (focus.outlineSpread !== null) {
+    expect(
+      focus.outlineSpread,
+      `focus outline should stay neutral, got ${focus.outlineColor}`,
+    ).toBeLessThanOrEqual(12);
+  }
+  for (const { layer, color, spread } of focus.visibleShadowColors) {
+    expect(color, `visible focus shadow layer should name a colour: ${layer}`).not.toBeNull();
+    expect(spread, `focus shadow should stay neutral, got ${color}`).not.toBeNull();
+    expect(spread, `focus shadow should stay neutral, got ${color}`).toBeLessThanOrEqual(12);
+  }
   expect(await blueIndigoAccents(page)).toEqual([]);
 });
 
@@ -238,4 +327,21 @@ test("Clean Slate scan reports colored SVG fill and stroke", async ({ page }) =>
       expect.objectContaining({ element: "line", property: "stroke" }),
     ]),
   );
+});
+
+test("Clean Slate focus scan reports a coloured shadow", async ({ page }) => {
+  await openWithCleanSlate(page, "/", "light");
+  await page.evaluate(() => {
+    const button = document.createElement("button");
+    button.textContent = "Coloured focus shadow";
+    button.style.boxShadow = "0 0 0 3px rgb(37, 99, 235)";
+    button.style.outline = "none";
+    document.querySelector("main").append(button);
+    button.focus();
+  });
+  const focus = await readFocusRing(page);
+  expect(focus.visibleShadowColors).toEqual(
+    expect.arrayContaining([expect.objectContaining({ spread: expect.any(Number) })]),
+  );
+  expect(focus.visibleShadowColors.some(({ spread }) => spread > 12)).toBe(true);
 });

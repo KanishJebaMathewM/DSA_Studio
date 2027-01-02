@@ -219,31 +219,11 @@ for (const mode of ["light", "dark"]) {
       const slate = {
         light: {
           canvas: "rgb(239, 239, 235)",
-          hero: "rgb(36, 57, 52)",
           accent: "rgb(37, 73, 65)",
-          selected: "rgb(224, 237, 207)",
-          goalIcon: "rgb(181, 216, 237)",
-          goalSurface: "rgb(222, 237, 247)",
-          stats: {
-            library: ["rgb(229, 213, 245)", "rgb(214, 191, 240)"],
-            solved: ["rgb(215, 233, 200)", "rgb(196, 222, 192)"],
-            remaining: ["rgb(207, 230, 243)", "rgb(181, 216, 237)"],
-            review: ["rgb(247, 227, 175)", "rgb(237, 208, 146)"],
-          },
         },
         dark: {
           canvas: "rgb(24, 28, 29)",
-          hero: "rgb(38, 61, 54)",
           accent: "rgb(181, 217, 176)",
-          selected: "rgb(44, 65, 49)",
-          goalIcon: "rgb(53, 83, 106)",
-          goalSurface: "rgb(37, 54, 64)",
-          stats: {
-            library: ["rgb(47, 40, 59)", "rgb(78, 65, 100)"],
-            solved: ["rgb(39, 56, 46)", "rgb(55, 87, 69)"],
-            remaining: ["rgb(37, 54, 64)", "rgb(53, 83, 106)"],
-            review: ["rgb(56, 47, 35)", "rgb(96, 74, 48)"],
-          },
         },
       };
       const palette = slate[mode];
@@ -266,6 +246,17 @@ for (const mode of ["light", "dark"]) {
             "--canvas",
             "--surface",
             "--sidebar-accent",
+            "--dashboard-hero-bg",
+            "--dashboard-hero-action",
+            "--dashboard-goal-surface",
+            "--dashboard-sky-bg",
+            "--dashboard-violet-surface",
+            "--dashboard-violet-bg",
+            "--dashboard-green-surface",
+            "--dashboard-green-bg",
+            "--dashboard-sky-surface",
+            "--dashboard-amber-surface",
+            "--dashboard-amber-bg",
           ]);
           for (const [token, { color, channelSpread }] of Object.entries(cleanSlateTokens)) {
             expect(
@@ -289,25 +280,37 @@ for (const mode of ["light", "dark"]) {
           await expect(banner).toHaveCSS("background-color", surface);
           await expect(banner).toHaveCSS("background-image", "none");
           const hero = page.locator(".dashboard-hero");
-          await expect(hero).toHaveCSS("background-color", palette.hero);
+          await expect(hero).toHaveCSS(
+            "background-color",
+            cleanSlateTokens["--dashboard-hero-bg"].color,
+          );
           await expect(hero.getByRole("link", { name: "Study sessions" })).toHaveCSS(
             "background-color",
-            "rgb(197, 230, 143)",
+            cleanSlateTokens["--dashboard-hero-action"].color,
           );
           const goal = page.locator(".dashboard-goal");
-          await expect(goal).toHaveCSS("background-color", palette.goalSurface);
+          await expect(goal).toHaveCSS(
+            "background-color",
+            cleanSlateTokens["--dashboard-goal-surface"].color,
+          );
           await expect(goal.locator(".dashboard-goal-icon")).toHaveCSS(
             "background-color",
-            palette.goalIcon,
+            cleanSlateTokens["--dashboard-sky-bg"].color,
           );
 
-          for (const [name, [surfaceColor, iconColor]] of Object.entries(palette.stats)) {
+          const statTokens = {
+            library: ["--dashboard-violet-surface", "--dashboard-violet-bg"],
+            solved: ["--dashboard-green-surface", "--dashboard-green-bg"],
+            remaining: ["--dashboard-sky-surface", "--dashboard-sky-bg"],
+            review: ["--dashboard-amber-surface", "--dashboard-amber-bg"],
+          };
+          for (const [name, [surfaceToken, iconToken]] of Object.entries(statTokens)) {
             const stat = page.locator(`.dashboard-stat[data-tone="${name}"]`);
-            await expect(stat).toHaveCSS("background-color", surfaceColor);
+            await expect(stat).toHaveCSS("background-color", cleanSlateTokens[surfaceToken].color);
             await expect(stat).toHaveCSS("background-image", "none");
             await expect(stat.locator(".dashboard-stat-icon")).toHaveCSS(
               "background-color",
-              iconColor,
+              cleanSlateTokens[iconToken].color,
             );
           }
           for (const panel of [hero, goal, progress]) {
