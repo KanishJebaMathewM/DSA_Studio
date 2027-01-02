@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/dialog";
 import { ThemeSelector } from "./ThemeSelector";
 import { SoundscapeControl } from "./SoundscapeControl";
+import { DailyChallengeButton } from "./DailyChallengeButton";
 import { MiniGames } from "./arcade/MiniGames";
 import { GitHubStarsButton } from "./GitHubStarsButton";
 import { useGlobalSearch } from "@/lib/search-context";
@@ -285,6 +286,7 @@ export function AppHeader({ title }: { title: string }) {
         </h1>
         <div className="col-span-full row-start-2 flex min-w-0 flex-wrap items-center gap-1.5 border-t pt-2 @min-[40rem]:col-span-1 @min-[40rem]:col-start-3 @min-[40rem]:row-start-1 @min-[40rem]:justify-end @min-[40rem]:border-t-0 @min-[40rem]:pt-0">
           <WorkspaceSearch title={title} />
+          <DailyChallengeButton />
           <MiniGames />
           <SoundscapeControl />
           <ThemeSelector />
