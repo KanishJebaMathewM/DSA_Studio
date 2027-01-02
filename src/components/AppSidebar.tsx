@@ -117,11 +117,26 @@ function SidebarSection({
   children: ReactNode;
 }) {
   const { state, isMobile } = useSidebar();
-  const expanded = open || (state === "collapsed" && !isMobile);
+  const isIconMode = state === "collapsed" && !isMobile;
+  const expanded = open || isIconMode;
+  const [shouldAnimate, setShouldAnimate] = useState(false);
+  const [prevIconMode, setPrevIconMode] = useState(isIconMode);
+
+  if (prevIconMode !== isIconMode) {
+    setPrevIconMode(isIconMode);
+    if (shouldAnimate) {
+      setShouldAnimate(false);
+    }
+  }
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setShouldAnimate(true);
+    onOpenChange(nextOpen);
+  };
 
   return (
     <nav aria-label={label}>
-      <Collapsible open={expanded} onOpenChange={onOpenChange}>
+      <Collapsible open={expanded} onOpenChange={handleOpenChange}>
         <SidebarGroup className="p-0">
           <SidebarGroupLabel
             asChild
@@ -134,12 +149,19 @@ function SidebarSection({
               {label}
               <ChevronRight
                 aria-hidden="true"
-                className="group-aria-expanded/section:rotate-90 motion-safe:transition-transform"
+                className="group-aria-expanded/section:rotate-90 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out"
               />
             </CollapsibleTrigger>
           </SidebarGroupLabel>
-          <CollapsibleContent asChild>
-            <SidebarGroupContent>{children}</SidebarGroupContent>
+          <CollapsibleContent
+            asChild
+            className={cn(
+              "overflow-hidden",
+              shouldAnimate &&
+                "motion-safe:data-[state=open]:animate-collapsible-down motion-safe:data-[state=closed]:animate-collapsible-up",
+            )}
+          >
+            <SidebarGroupContent inert={!expanded || undefined}>{children}</SidebarGroupContent>
           </CollapsibleContent>
         </SidebarGroup>
       </Collapsible>
