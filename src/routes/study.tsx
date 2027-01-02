@@ -64,7 +64,13 @@ const modeLabels: Record<StudyMode, string> = {
   new: "New problems",
   revision: "Revision only",
 };
-const defaultOptions: StudyOptions = { mode: "mixed", topic: "all", difficulty: "all", size: 5 };
+const defaultOptions: StudyOptions = {
+  mode: "mixed",
+  topic: "all",
+  difficulty: "all",
+  size: 5,
+  bookmarkedOnly: false,
+};
 const selectClass =
   "min-h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const panelClass = "rounded-xl border border-border/70 bg-card p-4 shadow-sm sm:p-6";
@@ -272,13 +278,26 @@ function StudyWorkspace({ owner, initialMode }: { owner: string; initialMode?: S
               </select>
             </label>
           </div>
+          <label className="mt-3 flex items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              className="h-4 w-4 rounded border-input"
+              checked={options.bookmarkedOnly ?? false}
+              onChange={(e) => setOptions({ ...options, bookmarkedOnly: e.target.checked })}
+            />
+            Bookmarked problems only
+          </label>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-4">
             <p className="text-sm text-muted-foreground" aria-live="polite">
               {preview.length > 0
                 ? `${preview.length} ${preview.length === 1 ? "problem" : "problems"} ready. Your session can be resumed in this tab.`
-                : options.mode === "revision"
-                  ? "No reviews are due for these filters. Newly flagged problems are due tomorrow."
-                  : "No problems match. Try another topic or difficulty."}
+                : options.bookmarkedOnly && options.mode === "revision"
+                  ? "No bookmarked reviews are due for these filters. Check back when a bookmarked review is due or adjust your filters."
+                  : options.bookmarkedOnly
+                    ? "No bookmarked problems match these filters. Bookmark some problems or adjust your filters."
+                    : options.mode === "revision"
+                      ? "No reviews are due for these filters. Newly flagged problems are due tomorrow."
+                      : "No problems match. Try another topic or difficulty."}
             </p>
             <Button type="submit" disabled={preview.length === 0}>
               Start session <ArrowRight aria-hidden="true" />
